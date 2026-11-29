@@ -355,12 +355,12 @@ def _gemini_once(model, prompt, max_tokens, json_mode, system, temperature, time
      url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
         f"{model}:generateContent?key={config.GEMINI_API_KEY}"
-    )
-    gen = {
-        "temperature": temperature,
-        "maxOutputTokens": int(max_tokens),
-        "topP": 0.95,
-    }
+      )
+      gen = {
+          "temperature": temperature,
+          "maxOutputTokens": int(max_tokens),
+          "topP": 0.95,
+      }
     if json_mode:
         gen["responseMimeType"] = "application/json"
     # 2.5 flash uchun "o'ylash"ni o'chiramiz - aks holda javob kesiladi
