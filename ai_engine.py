@@ -352,9 +352,7 @@ def _anthropic_once(model, prompt, max_tokens, json_mode, system, temperature, t
     return text
 
 def _gemini_once(model, prompt, max_tokens, json_mode, system, temperature, timeout=None):
-     if str(model).lower().startswith("claude"):
-        return _anthropic_once(model, prompt, max_tokens, json_mode, system, temperature, timeout=timeout)
-    url = (
+     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
         f"{model}:generateContent?key={config.GEMINI_API_KEY}"
     )
