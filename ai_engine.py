@@ -402,11 +402,11 @@ def _gemini_once(model, prompt, max_tokens, json_mode, system, temperature, time
 
 def _openai_once(model, prompt, max_tokens, json_mode, system, temperature, timeout=None,
                 base_url=None, api_key=None):
-     if str(model).lower().startswith("claude"):
+        if str(model).lower().startswith("claude"):
         return _anthropic_once(model, prompt, max_tokens, json_mode, system, temperature, timeout=timeout)
-    base = (base_url or config.OPENAI_BASE_URL).rstrip("/")
-    url = base + "/chat/completions"
-    payload = {
+        base = (base_url or config.OPENAI_BASE_URL).rstrip("/")
+        url = base + "/chat/completions"
+        payload = {
         "model": model,
         "temperature": temperature,
         "max_tokens": int(max_tokens),
