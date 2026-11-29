@@ -63,12 +63,13 @@ BOT_TOKEN = _read_token()
 #   https://aistudio.google.com/apikey
 # Asosiy model ishlamasa (model topilmadi / limit tugadi) navbat bilan sinaladi
 GEMINI_API_KEY = _get("GEMINI_API_KEY")
-GEMINI_MODEL = _get("GEMINI_MODEL", "gemini-2.5-flash")
+ANTHROPIC_API_KEY = _get("ANTHROPIC_API_KEY", "")
+GEMINI_MODEL = _get("GEMINI_MODEL", "claude-sonnet-4-5")
 GEMINI_MODEL_FALLBACKS = [
     m.strip()
     for m in _get(
         "GEMINI_MODEL_FALLBACKS",
-        "gemini-2.5-flash-lite,gemini-2.0-flash,gemini-flash-latest",
+        "claude-sonnet-4-5",
     ).split(",")
     if m.strip()
 ]
