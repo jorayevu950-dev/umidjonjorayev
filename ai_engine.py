@@ -301,7 +301,59 @@ def _gemini_models():
     return out
 
 
+def _anthropic_once(model, prompt, max_tokens, json_mode, system, temperature, timeout=None):
+    api_key = getattr(config, "ANTHROPIC_API_KEY", "") or ""
+    if not api_key:
+        raise AIError("ANTHROPIC_API_KEY topilmadi")
+    payload = {
+        "model": model,
+        "max_tokens": int(max_tokens),
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    if system:
+        payload["system"] = system
+    if temperature is not None:
+        payload["temperature"] = temperature
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1/messages",
+        data=data,
+        headers={
+            "Content-Type": "application/json",
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout or 60) as resp:
+            out = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read().decode("utf-8", "ignore")
+        except Exception:
+            pass
+        raise AIError(f"API xatosi {exc.code}: {detail}", status=exc.code) from exc
+    except Exception as exc:
+        raise AIError(f"Ulanish xatosi: {exc}") from exc
+    parts = []
+    for block in out.get("content", []) or []:
+        if isinstance(block, dict) and block.get("type") == "text":
+            parts.append(block.get("text", ""))
+    text = "".join(parts).strip()
+    if json_mode and text:
+        text = text.strip()
+        if text.startswith("```"):
+            text = text.split("\n", 1)[-1]
+            if text.rstrip().endswith("```"):
+                text = text.rstrip()[:-3]
+            text = text.strip()
+    return text
+
 def _gemini_once(model, prompt, max_tokens, json_mode, system, temperature, timeout=None):
+     if str(model).lower().startswith("claude"):
+        return _anthropic_once(model, prompt, max_tokens, json_mode, system, temperature, timeout=timeout)
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
         f"{model}:generateContent?key={config.GEMINI_API_KEY}"
