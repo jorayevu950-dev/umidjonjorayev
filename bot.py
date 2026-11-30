@@ -47,7 +47,7 @@ import obyektivka
 import photo3x4
 import tools
 import workflow
-from mustaqil_ptb import mustaqil_conv
+from mustaqil_ptb import mustaqil_conv, topup_conv, pay_admin_handler, balans_handler
 from ai_engine import (
     ai_available,
     ai_plan,
@@ -2508,6 +2508,9 @@ def main():
     )
 
     app.add_handler(mustaqil_conv)
+    app.add_handler(topup_conv)
+    app.add_handler(pay_admin_handler)
+    app.add_handler(balans_handler)
     app.add_handler(CallbackQueryHandler(lang_callback, pattern="^lang:"))
     # Zaxira: reja/rasm soni tugmalari suhbat holatidan qat'i nazar ishlaydi
     app.add_handler(
