@@ -17,11 +17,27 @@ from datetime import datetime
 # ---------------------------------------------------------------------------
 # 1. Shablon
 # ---------------------------------------------------------------------------
-TEMPLATE = """F.I.SH: 
-Sana: 
-Lavozim: 
-Mehnat: 
-"""
+TEMPLATE = """F.I.SH: Jorayev Navro'zbek Ikromovich
+Sana: 2026-yil 7-sentabrdan
+Lavozim: Toshkent davlat transport universiteti yurispridensiya yo'nalishi talabasi
+Tug'ilgan yili: 20.03.2007
+Tug'ilgan joyi: Buxoro viloyati Olot tumani
+Millati: O'zbek
+Partiyaviyligi: -
+Ma'lumoti: O'rta
+Tamomlagan: 2025-yil 26-maktab (11-sinf)
+Mutaxassisligi: -
+Ilmiy darajasi: yo'q
+Ilmiy unvoni: yo'q
+Chet tillari: Ingliz tili
+Mukofot: yo'q
+Deputat: yo'q
+Mehnat: 2013-2024 | Olot tumani 26-maktab o'quvchisi
+Mehnat: 2025-2026 | Muddatli harbiy xizmat
+Mehnat: 2026-now | Toshkent davlat transport universiteti talabasi
+Otasi: Bozorov Ikrom Jo'rayevich | 1983-yil 12-aprel, Buxoro viloyati Olot tumani | Usta | Buxoro viloyati Olot tumani Bo'ribek Chandir mfy
+Onasi: Rahmatova Maxfuza Boboqulovna | 1982-yil 26-yanvar, Buxoro viloyati Denov MFY | Uy bekasi | Buxoro viloyati Olot tumani Bo'ribek Chandir mfy
+Akasi: Jo'rayev Diyorbek Ikromovich | 2001-yil 1-sentabr, Buxoro viloyati Olot tumani | Toshkent metropoliteni xodimi | Buxoro viloyati Olot tumani Bo'ribek Chandir mfy"""
 
 
 def template_text():

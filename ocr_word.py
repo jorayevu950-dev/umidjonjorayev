@@ -13,7 +13,6 @@ import os
 import re
 import statistics
 import tempfile
-import uuid
 
 
 def _available():
@@ -74,7 +73,7 @@ def _word_bounds(px, W, H, x0, x1, y0, y1):
 def _read_lines(img):
     from rapidocr_onnxruntime import RapidOCR
 
-    tmp = os.path.join(tempfile.gettempdir(), "_ocr_word_%s.png" % uuid.uuid4().hex[:10])
+    tmp = os.path.join(tempfile.gettempdir(), "_ocr_word.png")
     try:
         img.save(tmp)
     except Exception:  # noqa: BLE001
@@ -203,7 +202,7 @@ def _fill_missing(img, gray, items):
             continue
         x0, x1 = min(xs), max(xs)
         crop = img.crop((max(0, x0 - 30), max(0, y0 - 12), min(W, x1 + 30), min(H, y1 + 12)))
-        p = os.path.join(tempfile.gettempdir(), "_ocr_band_%s.png" % uuid.uuid4().hex[:10])
+        p = os.path.join(tempfile.gettempdir(), "_ocr_band.png")
         if engine is None:
             engine = RapidOCR()
         text = ""
