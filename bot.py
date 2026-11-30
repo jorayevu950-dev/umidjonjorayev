@@ -2506,6 +2506,7 @@ def main():
         allow_reentry=True,
     )
 
+    app.add_handler(mustaqil_conv)
     app.add_handler(CallbackQueryHandler(lang_callback, pattern="^lang:"))
     # Zaxira: reja/rasm soni tugmalari suhbat holatidan qat'i nazar ishlaydi
     app.add_handler(
