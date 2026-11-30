@@ -47,6 +47,7 @@ import obyektivka
 import photo3x4
 import tools
 import workflow
+from mustaqil_ptb import mustaqil_conv
 from ai_engine import (
     ai_available,
     ai_plan,
