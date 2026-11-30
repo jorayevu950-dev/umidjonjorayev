@@ -47,7 +47,7 @@ import obyektivka
 import photo3x4
 import tools
 import workflow
-from mustaqil_ptb import mustaqil_conv, topup_conv, pay_admin_handler, balans_handler
+from mustaqil_ptb import mustaqil_conv
 from ai_engine import (
     ai_available,
     ai_plan,
