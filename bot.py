@@ -74,7 +74,7 @@ storage = Storage(config.DB_PATH)
 
 _LOCK_SOCKET = None
 
-VERSION = "v8.8"
+VERSION = "v8.9"
 MENU, TOPIC, FAN, SIZE, TITUL, INFO, PLAN, R_PHOTO, R_BG, R_DRESS, R_REF, FEEDBACK, \
     BOOK_ASK, BOOK_TEXT, SOLVE_SUB, SOLVE_TEXT, OCR_PHOTO, PDF_PHOTO, ZIP_FILES, OBY_ASK, OBY_WORK, OBY_REL, OBY_PHOTO = range(23)
 
@@ -314,7 +314,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await _safe_answer(query)
 
     if query.data == "help":
         mode = f"🤖 AI: <b>{provider_name()}</b>" if ai_available() else "📦 AI kaliti yo'q — oflayn rejim"
@@ -382,7 +382,7 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ---------------------------------------------------------------------------
 async def choose_kind(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await _safe_answer(query)
 
     kind = query.data.split(":", 1)[1]
     context.user_data.clear()
@@ -472,7 +472,7 @@ def _lang_text(current="uz"):
 
 async def lang_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await _safe_answer(query)
     lang = i18n.norm(query.data.split(":", 1)[1])
     storage.set_lang(update.effective_user.id, lang)
     await query.message.edit_text(
@@ -871,7 +871,7 @@ async def r_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def r_bg(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await _safe_answer(query)
     context.user_data["r_bg"] = query.data.split(":", 1)[1]
     await query.message.edit_text(
         "🎨 Fon tanlandi.\n\n<b>Qanday kiyimda bo'lsin?</b>",
@@ -883,7 +883,7 @@ async def r_bg(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def r_dress(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await _safe_answer(query)
     context.user_data["r_dress"] = query.data.split(":", 1)[1]
     if not context.user_data.get("r_raw"):
         await query.message.edit_text("Rasm yo'qolib qoldi. Pastdagi tugmadan qayta boshlang.")
@@ -903,7 +903,7 @@ async def r_dress(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def r_ref_choice(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Kiyim rasmini yuborishni tanlash."""
     query = update.callback_query
-    await query.answer()
+    await _safe_answer(query)
     if query.data == "ref:yes":
         await query.message.edit_text(
             "📷 Kiyim (kostyum/ko'ylak) rasmini yuboring.\nBekor qilish: /cancel"
@@ -1084,7 +1084,7 @@ async def get_pages(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def titul_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await _safe_answer(query)
     choice = query.data.split(":", 1)[1]
     fan = context.user_data.get("fan", "")
 
@@ -1321,7 +1321,7 @@ async def oby_work_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def oby_work_done(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = update.message if getattr(update, "message", None) else update.callback_query.message
     if getattr(update, "callback_query", None):
-        await update.callback_query.answer()
+        await _safe_answer(update.callback_query)
     st = _oby_state(context)
     await msg.reply_text(
         "<b>" + str(len(OBY_STEPS) + 2) + "/" + str(_OBY_TOTAL) + " — QARINDOSHLAR</b>\n\n"
@@ -1335,7 +1335,7 @@ async def oby_work_done(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def oby_rel_role(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await _safe_answer(query)
     role = (query.data or "").split(":", 1)[-1]
     st = _oby_state(context)
     st["rel"] = role
@@ -1370,7 +1370,7 @@ async def oby_rel_answer(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def oby_rel_done(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await _safe_answer(query)
     await query.message.edit_text(
         "<b>Yakuniy qadam — 3x4 rasm</b>\n\n"
         "Rasmni yuboring (jpg / png). Rasm kerak bo'lmasa — pastdagi tugmani bosing, "
@@ -1399,7 +1399,7 @@ async def oby_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def oby_nophoto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await _safe_answer(query)
     return await _oby_build(query.message, context, None)
 
 
@@ -1567,10 +1567,44 @@ async def _make_plan_step(message, context):
 # ---------------------------------------------------------------------------
 # 5. Generatsiya
 # ---------------------------------------------------------------------------
+# Tugma bosilishini takroran qayta ishlamaslik uchun (plan_callback ikki guruhda ro'yxatdan o'tgan)
+_SEEN_CB = {}
+
+
+def _first_time(query):
+    """Bu tugma bosilishi birinchi marta ko'rilyaptimi? Takroriy chaqiruv bo'lsa False."""
+    qid = getattr(query, "id", None)
+    if not qid:
+        return True
+    if qid in _SEEN_CB:
+        return False
+    _SEEN_CB[qid] = time.time()
+    while len(_SEEN_CB) > 500:
+        _SEEN_CB.pop(next(iter(_SEEN_CB)))
+    return True
+
+
+async def _safe_answer(query, *args, **kwargs):
+    """Tugmadagi "soat"ni to'xtatadi. Eskirgan so'rov xatosini e'tiborsiz qoldiradi."""
+    try:
+        await query.answer(*args, **kwargs)
+    except Exception as exc:  # noqa: BLE001
+        low = str(exc).lower()
+        if "too old" in low or "query id is invalid" in low or "timeout expired" in low:
+            return
+        raise
+
+
 async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
+    if not _first_time(query):
+        return None  # shu bosish allaqachon qayta ishlangan (ikkinchi guruh chaqirig'i)
     log.info("plan_callback: data=%s state=%s", query.data, context.user_data.get("kind"))
-    await query.answer()
+    await _safe_answer(query)
+    try:
+        await query.edit_message_reply_markup(reply_markup=None)  # qayta bosib bo'lmasin
+    except Exception:  # noqa: BLE001
+        pass
     img_n = 0
     if query.data.startswith("img:"):
         try:
@@ -1983,7 +2017,7 @@ async def _download(update, context):
 
 async def book_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await _safe_answer(query)
     if query.data == "book:yes":
         await query.message.edit_text(
             "📚 Manba matnini yuboring:\n\n"
@@ -2044,7 +2078,7 @@ async def book_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def solve_sub(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await _safe_answer(query)
     code = query.data.split(":", 1)[1]
     subject = SUBJECT_NAMES.get(code, "Matematika")
     context.user_data["solve_subject"] = subject
@@ -2200,7 +2234,7 @@ async def pdf_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def pdf_go(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await _safe_answer(query)
     imgs = context.user_data.get("pdf_imgs") or []
     if not imgs:
         await query.message.edit_text("Rasm topilmadi. Avval rasm yuboring.")
@@ -2260,7 +2294,7 @@ async def zip_file(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def zip_go(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await _safe_answer(query)
     files = context.user_data.get("zip_files") or []
     if not files:
         await query.message.edit_text("Fayl topilmadi. Avval fayl yuboring.")
@@ -2285,6 +2319,10 @@ async def zip_go(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def on_error(update, context):
+    _et = str(getattr(context, "error", "") or "").lower()
+    if "query is too old" in _et or "query id is invalid" in _et:
+        log.info("Eskirgan tugma bosilishi e'tiborsiz qoldirildi")
+        return
     log.exception("Kutilmagan xatolik", exc_info=context.error)
     try:
         if update and getattr(update, "effective_message", None):
