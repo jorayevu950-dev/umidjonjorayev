@@ -16,6 +16,8 @@ Kalit bo'lmasa yoki internet ishlamasa - content_engine (oflayn) ishlatiladi.
 """
 
 import contextvars
+import base64
+import random
 import json
 import re
 import threading
@@ -31,9 +33,10 @@ import i18n
 class AIError(Exception):
     """AI bilan aloqadagi xatolik. status - HTTP kodi (bo'lsa)."""
 
-    def __init__(self, message, status=None):
+    def __init__(self, message, status=None, retry_after=None):
         super().__init__(message)
         self.status = status
+        self.retry_after = retry_after
 
 
 # Oxirgi xatolik va statistika ( /ai buyrug'i uchun )
@@ -238,6 +241,8 @@ def ai_available():
 
 
 def provider_name():
+    if getattr(config, "ANTHROPIC_API_KEY", ""):
+        return f"Claude ({config.ANTHROPIC_MODEL})"
     if config.GEMINI_API_KEY:
         return f"Gemini ({config.GEMINI_MODEL})"
     if config.OPENAI_API_KEY:
@@ -256,7 +261,7 @@ def status_info():
     return {
         "enabled": ai_available(),
         "provider": provider_name(),
-        "key": mask_key(config.GEMINI_API_KEY or config.OPENAI_API_KEY),
+        "key": mask_key(getattr(config, "ANTHROPIC_API_KEY", "") or config.GEMINI_API_KEY or config.OPENAI_API_KEY),
         "model": _STATE["model"] or config.GEMINI_MODEL,
         "calls": _STATE["calls"],
         "last_error": _STATE["error"],
@@ -275,6 +280,10 @@ def _http_json(url, payload, headers, timeout=None):
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "ignore")[:500]
+        try:
+            _ra = float(exc.headers.get("retry-after")) if exc.headers.get("retry-after") else None
+        except (TypeError, ValueError):
+            _ra = None
         if exc.code in (401, 403) and (
             "ACCESS_TOKEN_TYPE_UNSUPPORTED" in detail or "API_KEY_INVALID" in detail
         ):
@@ -284,7 +293,7 @@ def _http_json(url, payload, headers, timeout=None):
                 "(OPENAI_API_KEY + OPENAI_BASE_URL) dan foydalanib ko'ring.",
                 status=exc.code,
             ) from exc
-        raise AIError(f"API xatosi {exc.code}: {detail}", status=exc.code) from exc
+        raise AIError(f"API xatosi {exc.code}: {detail}", status=exc.code, retry_after=_ra) from exc
     except urllib.error.URLError as exc:
         raise AIError(f"Internetga ulanmadi: {exc.reason}") from exc
     except Exception as exc:  # noqa: BLE001
@@ -300,56 +309,6 @@ def _gemini_models():
             out.append(m)
     return out
 
-
-def _anthropic_once(model, prompt, max_tokens, json_mode, system, temperature, timeout=None):
-    api_key = getattr(config, "ANTHROPIC_API_KEY", "") or ""
-    if not api_key:
-        raise AIError("ANTHROPIC_API_KEY topilmadi")
-    payload = {
-        "model": model,
-        "max_tokens": int(max_tokens),
-        "messages": [{"role": "user", "content": prompt}],
-    }
-    if system:
-        payload["system"] = system
-    if temperature is not None:
-        payload["temperature"] = temperature
-    data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
-        data=data,
-        headers={
-            "Content-Type": "application/json",
-            "x-api-key": api_key,
-            "anthropic-version": "2023-06-01",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout or 60) as resp:
-            out = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = ""
-        try:
-            detail = exc.read().decode("utf-8", "ignore")
-        except Exception:
-            pass
-        raise AIError(f"API xatosi {exc.code}: {detail}", status=exc.code) from exc
-    except Exception as exc:
-        raise AIError(f"Ulanish xatosi: {exc}") from exc
-    parts = []
-    for block in out.get("content", []) or []:
-        if isinstance(block, dict) and block.get("type") == "text":
-            parts.append(block.get("text", ""))
-    text = "".join(parts).strip()
-    if json_mode and text:
-        text = text.strip()
-        if text.startswith("```"):
-            text = text.split("\n", 1)[-1]
-            if text.rstrip().endswith("```"):
-                text = text.rstrip()[:-3]
-            text = text.strip()
-    return text
 
 def _gemini_once(model, prompt, max_tokens, json_mode, system, temperature, timeout=None):
     url = (
@@ -402,11 +361,9 @@ def _gemini_once(model, prompt, max_tokens, json_mode, system, temperature, time
 
 def _openai_once(model, prompt, max_tokens, json_mode, system, temperature, timeout=None,
                 base_url=None, api_key=None):
-        if str(model).lower().startswith("claude"):
-        return _anthropic_once(model, prompt, max_tokens, json_mode, system, temperature, timeout=timeout)
-        base = (base_url or config.OPENAI_BASE_URL).rstrip("/")
-        url = base + "/chat/completions"
-        payload = {
+    base = (base_url or config.OPENAI_BASE_URL).rstrip("/")
+    url = base + "/chat/completions"
+    payload = {
         "model": model,
         "temperature": temperature,
         "max_tokens": int(max_tokens),
@@ -454,20 +411,160 @@ def _mark_dead(name, reason=""):
         _DEAD[name] = reason or "xato"
 
 
+# Eski versiyalarda bo'lmagan yordamchilar (bo'lsa - tegilmaydi)
+if "_guard" not in globals():
+    def _guard():
+        return None
+if "_req_timeout" not in globals():
+    def _req_timeout(t):
+        return t
+if "_remaining" not in globals():
+    def _remaining():
+        return None
+
+
+def _anthropic_once(model, prompt, max_tokens, json_mode, system, temperature, timeout=None):
+    """Claude (Anthropic Messages API)."""
+    url = config.ANTHROPIC_BASE_URL.rstrip("/") + "/v1/messages"
+    sys_text = system or SYSTEM
+    if json_mode:
+        sys_text += (
+            " Javobni FAQAT bitta yaroqli JSON ob'ekti sifatida qaytar: "
+            "markdown, ``` belgilari va qo'shimcha izohsiz."
+        )
+    payload = {
+        "model": model,
+        "max_tokens": int(max_tokens),
+        "system": sys_text,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": temperature,
+    }
+    headers = {
+        "content-type": "application/json",
+        "x-api-key": config.ANTHROPIC_API_KEY,
+        "anthropic-version": config.ANTHROPIC_VERSION,
+    }
+    try:
+        data = _http_json(url, payload, headers, timeout=timeout)
+    except AIError as exc:
+        # ba'zi modellar temperature'ni qabul qilmasligi mumkin - usiz qayta urinamiz
+        if exc.status == 400 and "temperature" in str(exc).lower():
+            payload.pop("temperature", None)
+            data = _http_json(url, payload, headers, timeout=timeout)
+        else:
+            raise
+    blocks = data.get("content") or []
+    text = "".join(
+        b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"
+    )
+    if not text.strip():
+        raise AIError("AI bo'sh javob qaytardi")
+    if data.get("stop_reason") == "max_tokens":
+        raise AIError("Javob to'liq sig'madi (length)", status=-1)
+    return text
+
+
+# Bir vaqtda ketadigan so'rovlar soni cheklovi (barcha foydalanuvchilar uchun umumiy)
+_SEM = threading.BoundedSemaphore(max(1, int(config.AI_CONCURRENCY)))
+
+
+class _Slot:
+    """Navbat: bo'sh joy chiqquncha kutadi (bekor qilish/vaqt tugashini ham tekshiradi)."""
+
+    def __enter__(self):
+        while not _SEM.acquire(timeout=0.5):
+            _guard()
+        return self
+
+    def __exit__(self, *exc):
+        _SEM.release()
+        return False
+
+
+def _models_of(first, extra):
+    out = []
+    for m in [first] + list(extra or []):
+        m = (m or "").strip()
+        if m and m not in out:
+            out.append(m)
+    return out
+
+
+def _retry_wait(exc, attempt):
+    ra = getattr(exc, "retry_after", None)
+    wait = ra if ra else min(16, 2 * (2 ** attempt))
+    wait = min(float(wait), 30.0) + random.uniform(0, 1.5)
+    rem = _remaining()
+    if rem is not None:
+        wait = min(wait, max(0.0, rem - 5))
+    return wait
+
+
+def _is_billing(exc):
+    low = str(exc).lower()
+    return any(k in low for k in ("credit balance", "insufficient", "billing", "balance is too low"))
+
+
+def _ai_log(label, model, exc):
+    """AI xatosini logga yozadi (Railway/jurnalda ko'rinadi) - provayder almashsa ham sezilsin."""
+    try:
+        import logging
+        logging.getLogger("ai").warning("AI xato [%s%s]: %s", label, model, str(exc)[:300])
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _try_provider(label, models, once, prompt, max_tokens, json_mode, system,
+                  temperature, timeout, attempts, dead_name):
+    """Bitta provayderning modellarini sinaydi. (matn yoki None, xatolar)"""
+    errors = []
+    for model in models:
+        tokens = max_tokens
+        for attempt in range(max(1, attempts)):
+            _guard()
+            try:
+                with _Slot():
+                    _guard()
+                    text = once(model, prompt, tokens, json_mode, system, temperature,
+                                _req_timeout(timeout))
+                _remember(model=label + model)
+                _breaker_success()
+                return text, errors
+            except AIError as exc:
+                errors.append(f"{label}{model}: {exc}")
+                _ai_log(label, model, exc)
+                if exc.status == -1 and attempt < attempts - 1:
+                    tokens = int(tokens * 1.6)
+                    continue
+                if exc.status in (429, 500, 502, 503, 504, 529) and attempt < attempts - 1:
+                    wait = _retry_wait(exc, attempt)
+                    if wait > 0:
+                        time.sleep(wait)
+                        continue
+                if exc.status is None and not _budget_over():
+                    _breaker_fail()
+                if exc.status in (401, 402, 403) or _is_billing(exc):
+                    _mark_dead(dead_name, str(exc)[:120])
+                break
+    return None, errors
+
+
 def _call(prompt, max_tokens=8000, json_mode=True, system=None, temperature=None,
           timeout=None, models=None, attempts=None):
     """Bitta AI so'rovi.
 
+    Provayderlar tartibi: Claude (kalit bo'lsa) -> Gemini -> OpenAI-mos (asosiy, zaxira).
     timeout   - bitta so'rov uchun kutish vaqti (soniya)
-    models    - sinaladigan modellar ro'yxati (berilmasa - standart zaxiralar)
-    attempts  - har bir model uchun urinishlar soni
+    models    - sinaladigan modellar ro'yxati (faqat Gemini uchun)
+    attempts  - har bir model uchun urinishlar (429/5xx da kutib qayta urinadi)
 
-    Ketma-ket 2 marta internet uzilsa - 90 soniya davomida tez qaytaradi
-    (bot osilib qolmasligi uchun "avtomatik o'chirgich").
+    Ketma-ket uzilishlarda qisqa muddat "avtomatik o'chirgich" ishlaydi
+    (bot osilib qolmasligi uchun).
     """
     temperature = config.AI_TEMPERATURE if temperature is None else temperature
-    if attempts is None:
-        attempts = max(1, config.AI_ATTEMPTS)
+    explicit = attempts is not None
+    if not explicit:
+        attempts = max(2, config.AI_ATTEMPTS)
     timeout = timeout or config.AI_TIMEOUT
 
     _guard()
@@ -475,92 +572,58 @@ def _call(prompt, max_tokens=8000, json_mode=True, system=None, temperature=None
         raise AIError("AI vaqtincha ishlamaydi (internet yoki limit) - oflayn rejim")
 
     _bump_calls()
+    errors = []
 
-    last_status = None
-    if config.GEMINI_API_KEY:
-        errors = []
-        tokens = max_tokens
-        model_list = [m for m in (models or _gemini_models()[:2]) if m]
-        for model in model_list:
-            for attempt in range(max(1, attempts)):
-                _guard()
-                try:
-                    text = _gemini_once(
-                        model, prompt, tokens, json_mode, system, temperature, _req_timeout(timeout)
-                    )
-                    _remember(model=model)
-                    _breaker_success()
-                    return text
-                except AIError as exc:
-                    errors.append(f"{model}: {exc}")
-                    last_status = exc.status
-                    if exc.status == -1 and attempt < attempts - 1:
-                        tokens = int(tokens * 1.6)
-                        continue
-                    if exc.status in (429, 500, 502, 503, 504) and attempt < attempts - 1:
-                        time.sleep(3 * (attempt + 1))
-                        continue
-                    if exc.status is None and not _budget_over():
-                        _breaker_fail()
-                    break
-        msg = errors[-1] if errors else "AI javob bermadi"
-        _remember(error=msg[:400])
-        if not (config.OPENAI_API_KEY and last_status in (401, 403)):
-            raise AIError(msg)
-        # Gemini kaliti rad etildi (masalan, yangi "AQ." turi) - muqobil provayderga o'tamiz
-        _remember(error="Gemini kaliti qabul qilinmadi - zaxira provayder ishlatilmoqda")
+    # 1) Claude (Anthropic)
+    if config.ANTHROPIC_API_KEY and not _is_dead("claude"):
+        text, errs = _try_provider(
+            "claude: ", _models_of(config.ANTHROPIC_MODEL, config.ANTHROPIC_MODEL_FALLBACKS),
+            _anthropic_once, prompt, max_tokens, json_mode, system, temperature, timeout,
+            attempts if explicit else max(attempts, 3), "claude",
+        )
+        if text is not None:
+            return text
+        errors += errs
 
+    # 2) Gemini
+    if config.GEMINI_API_KEY and not _is_dead("gemini"):
+        text, errs = _try_provider(
+            "", [m for m in (models or _gemini_models()[:2]) if m],
+            _gemini_once, prompt, max_tokens, json_mode, system, temperature, timeout,
+            attempts, "gemini",
+        )
+        if text is not None:
+            return text
+        errors += errs
+
+    # 3) OpenAI-mos (asosiy va zaxira)
     if config.OPENAI_API_KEY:
-        models = []
-        for m in [config.AI_MODEL] + list(getattr(config, "AI_MODEL_FALLBACKS", []) or []):
-            m = (m or "").strip()
-            if m and m not in models:
-                models.append(m)
-        provs = [("", config.OPENAI_BASE_URL, config.OPENAI_API_KEY, models)]
+        provs = [("", config.OPENAI_BASE_URL, config.OPENAI_API_KEY,
+                  _models_of(config.AI_MODEL, getattr(config, "AI_MODEL_FALLBACKS", [])))]
         bk_key = getattr(config, "OPENAI_API_KEY_BACKUP", "")
         if bk_key and bk_key != config.OPENAI_API_KEY:
-            bk_models = []
-            for m in [config.AI_MODEL_BACKUP] + list(getattr(config, "AI_MODEL_BACKUP_FALLBACKS", []) or []):
-                m = (m or "").strip()
-                if m and m not in bk_models:
-                    bk_models.append(m)
-            provs.append(("zaxira: ", config.OPENAI_BASE_URL_BACKUP, bk_key, bk_models))
-
-        errors = []
+            provs.append(("zaxira: ", config.OPENAI_BASE_URL_BACKUP, bk_key,
+                          _models_of(config.AI_MODEL_BACKUP,
+                                     getattr(config, "AI_MODEL_BACKUP_FALLBACKS", []))))
         for pname, base_url, api_key, prov_models in provs:
-            if not prov_models:
+            dead_name = pname or "asosiy"
+            if not prov_models or _is_dead(dead_name):
                 continue
-            if _is_dead(pname or "asosiy"):
-                continue
-            for model in prov_models:
-                tokens = max_tokens
-                for attempt in range(max(1, attempts)):
-                    _guard()
-                    try:
-                        text = _openai_once(
-                            model, prompt, tokens, json_mode, system, temperature, _req_timeout(timeout),
-                            base_url=base_url, api_key=api_key,
-                        )
-                        _remember(model=pname + model)
-                        _breaker_success()
-                        return text
-                    except AIError as exc:
-                        errors.append(f"{pname}{model}: {exc}")
-                        if exc.status == -1 and attempt < attempts - 1:
-                            tokens = int(tokens * 1.6)
-                            continue
-                        if exc.status in (429, 500, 502, 503, 504) and attempt < attempts - 1:
-                            time.sleep(3 * (attempt + 1))
-                            continue
-                        if exc.status is None and not _budget_over():
-                            _breaker_fail()
-                        if exc.status in (401, 402, 403):
-                            _mark_dead(pname or "asosiy", str(exc)[:120])
-                        break
-        msg = errors[-1] if errors else "AI javob bermadi"
-        _remember(error=msg[:400])
-        raise AIError(msg)
 
+            def once(m, p, t, j, sy, temp, to, _b=base_url, _k=api_key):
+                return _openai_once(m, p, t, j, sy, temp, to, base_url=_b, api_key=_k)
+
+            text, errs = _try_provider(
+                pname, prov_models, once, prompt, max_tokens, json_mode, system,
+                temperature, timeout, attempts, dead_name,
+            )
+            if text is not None:
+                return text
+            errors += errs
+
+    if errors:
+        _remember(error=errors[-1][:400])
+        raise AIError(errors[-1])
     raise AIError("AI kaliti sozlanmagan")
 
 
@@ -894,9 +957,19 @@ def ai_document(topic, info, size=10, plan=None, kind="referat", lang="uz"):
     total_words = int(max(1200, (size - 3) * 300))
     words_per_sub = max(150, int(total_words / max(1, n_subs)))
 
-    # Boblarni parallel yozamiz (3 tadan - bepul limitga mos)
-    def work(ch):
+    # Boblar VA kirish/xulosa bir vaqtda (parallel) yoziladi: kirish/xulosa faqat
+    # bob nomlariga tayanadi, shuning uchun boblarni kutib o'tirmaymiz.
+    chapter_titles = [c["title"] for c in chapters]
+    progress_reset(f"matn yozilmoqda: {len(chapters)} bob + kirish/xulosa", total=len(chapters) + 1)
+
+    def work(task):
+        which, ch = task
         try:
+            if which == "intro":
+                try:
+                    return _intro_outro(topic, info, chapter_titles, keywords)
+                except AIError:
+                    return None
             if _budget_over():
                 return []
             return _write_chapter(
@@ -907,7 +980,9 @@ def ai_document(topic, info, size=10, plan=None, kind="referat", lang="uz"):
         finally:
             progress_step(plus=1)
 
-    written = _pmap(work, chapters, min(6, len(chapters) + 2))
+    tasks = [("intro", None)] + [("ch", ch) for ch in chapters]
+    results = _pmap(work, tasks, min(8, len(tasks)))
+    intro_res, written = results[0], results[1:]
 
     norm_chapters = []
     for ch, subs in zip(chapters, written):
@@ -920,12 +995,13 @@ def ai_document(topic, info, size=10, plan=None, kind="referat", lang="uz"):
     if len(norm_chapters) < max(1, (len(chapters) + 1) // 2):
         raise AIError("AI sekinlashdi - boblarning yarmidan ko'pi yozilmadi")
 
-    # Boblar tayyor: vaqt byudjeti tugagan bo'lsa ham ularni TASHLAB YUBORMAYMIZ,
-    # kirish va xulosa uchun alohida qisqa vaqt ajratamiz.
-    progress_reset("kirish va xulosa yozilmoqda")
-    _breaker_success()  # bu so'rov majburiy: avvalgi uzilishlar uni to'smasin
-    _start_budget(40)
-    intro, conclusion, refs = _intro_outro(topic, info, [c["title"] for c in norm_chapters], keywords)
+    if intro_res is None:
+        # Kirish/xulosa chiqmadi: boblar tayyor, shuning uchun uni alohida vaqt bilan qayta so'raymiz
+        progress_reset("kirish va xulosa yozilmoqda")
+        _breaker_success()
+        _start_budget(40)
+        intro_res = _intro_outro(topic, info, [c["title"] for c in norm_chapters], keywords)
+    intro, conclusion, refs = intro_res
 
     # Nomlarni akademik ko'rinishga keltiramiz
     romans = ["I", "II", "III", "IV", "V", "VI"]
@@ -974,7 +1050,7 @@ BOBILAR:
 Yoz:
 1) intro — 3 paragraf: (a) mavzuning dolzarbligi va 2-3 aniq muammo, (b) maqsad va vazifalar, (c) tadqiqot usullari. Har paragraf 80-120 so'z.
 2) conclusion — 3 paragraf: aniq natijalar, amaliy tavsiyalar, istiqbol. Har paragraf 80-110 so'z.
-3) references — 7-8 ta REAL mavjud manba (darslik, monografiya, ilmiy maqola, rasmiy sayt). Muallif, nom, shahar, nashriyot, yil. Uydirma manba yozma.
+3) references — 5-8 ta manba: FAQAT mavjudligiga 100% ishonchli bo'lganlar (mashhur darsliklar, qonunlar, rasmiy saytlar: lex.uz, stat.uz, uz.wikipedia.org va h.k.). Muallif, nom, shahar, nashriyot, yil. Ishonching komil bo'lmasa - o'sha manbani YOZMA, kamroq yoz. Uydirma manba, sahifa raqami yoki havola yozma.
 
 Matnda {must} atamalaridan foydalan, umumiy bo'sh gaplardan qoch.
 
@@ -1242,3 +1318,100 @@ JSON: {{"given": "...", "formula": "...", "steps": ["...", "..."], "final": "...
         "steps": steps,
         "final": final,
     }
+
+
+# ---------------------------------------------------------------------------
+# Rasmni Claude (ko'rish qobiliyati) bilan tekshirish
+# ---------------------------------------------------------------------------
+VISION_SYSTEM = (
+    "Sen ehtiyotkor rasm muharririsan. Hujjatga qo'yiladigan rasm mavzuga aniq mos "
+    "bo'lishini tekshirasan. Faqat bitta JSON ob'ekti qaytarasan."
+)
+
+
+def _anthropic_raw(model, content, max_tokens, system, timeout):
+    """Claude'ga tayyor mazmun bloklari (matn + rasm) bilan so'rov."""
+    url = config.ANTHROPIC_BASE_URL.rstrip("/") + "/v1/messages"
+    payload = {
+        "model": model,
+        "max_tokens": int(max_tokens),
+        "system": system,
+        "messages": [{"role": "user", "content": content}],
+        "temperature": 0.1,
+    }
+    headers = {
+        "content-type": "application/json",
+        "x-api-key": config.ANTHROPIC_API_KEY,
+        "anthropic-version": config.ANTHROPIC_VERSION,
+    }
+    try:
+        data = _http_json(url, payload, headers, timeout=timeout)
+    except AIError as exc:
+        if exc.status == 400 and "temperature" in str(exc).lower():
+            payload.pop("temperature", None)
+            data = _http_json(url, payload, headers, timeout=timeout)
+        else:
+            raise
+    blocks = data.get("content") or []
+    text = "".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
+    if not text.strip():
+        raise AIError("AI bo'sh javob qaytardi")
+    return text
+
+
+def vision_enabled():
+    return bool(
+        getattr(config, "ANTHROPIC_API_KEY", "")
+        and getattr(config, "IMAGE_CHECK", True)
+        and not _is_dead("claude")
+    )
+
+
+def ai_pick_image(caption, candidates, query=""):
+    """Nomzod rasmlardan izohga ANIQ mos keladiganini Claude ko'rib tanlaydi.
+
+    candidates: [(sarlavha, jpeg_baytlar), ...]
+    Qaytaradi: tanlangan indeks, -1 (hech biri mos emas) yoki None (tekshirib bo'lmadi).
+    """
+    if not candidates or not vision_enabled():
+        return None
+    prompt = (
+        f"Hujjatga qo'yiladigan rasm izohi: «{caption}»\n"
+        f"Qidiruv so'zi: «{query}»\n\n"
+        "Quyida nomzod rasmlar. Qaysi biri shu izohga ANIQ va to'g'ri mos? Qoidalar:\n"
+        "- Rasm aynan izohda aytilgan narsani ko'rsatsin (mavzuga tegishli, tushunarli, sifatli).\n"
+        "- Tasodifiy odamlar, logotip, matnli afisha, mavzudan uzoq yoki sifatsiz rasm MOS EMAS.\n"
+        "- Hech biri to'liq mos bo'lmasa -1 deb javob ber: noto'g'ri rasm qo'ygandan ko'ra "
+        "rasmsiz qolgani yaxshi.\n\n"
+        'Faqat JSON: {"best": <rasm raqami yoki -1>, "reason": "qisqa sabab"}'
+    )
+    content = [{"type": "text", "text": prompt}]
+    for i, (title, raw) in enumerate(candidates):
+        content.append({"type": "text", "text": f"Rasm {i} (fayl nomi: {str(title)[:80]}):"})
+        content.append({
+            "type": "image",
+            "source": {"type": "base64", "media_type": "image/jpeg",
+                       "data": base64.b64encode(raw).decode("ascii")},
+        })
+    models = _models_of(getattr(config, "ANTHROPIC_VISION_MODEL", ""), [config.ANTHROPIC_MODEL])
+    for model in models:
+        for attempt in range(2):
+            try:
+                _guard()
+                with _Slot():
+                    text = _anthropic_raw(model, content, 200, VISION_SYSTEM, 40)
+                data = _parse_json(text)
+                best = int(data.get("best", -1))
+                if best < -1 or best >= len(candidates):
+                    return None
+                return best
+            except AIError as exc:
+                if exc.status in (429, 500, 502, 503, 504, 529) and attempt == 0:
+                    time.sleep(min(8.0, _retry_wait(exc, 0)))
+                    continue
+                if exc.status in (401, 402, 403) or _is_billing(exc):
+                    _mark_dead("claude", str(exc)[:120])
+                break
+            except (ValueError, TypeError, AttributeError):
+                break
+    return None

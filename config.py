@@ -63,13 +63,12 @@ BOT_TOKEN = _read_token()
 #   https://aistudio.google.com/apikey
 # Asosiy model ishlamasa (model topilmadi / limit tugadi) navbat bilan sinaladi
 GEMINI_API_KEY = _get("GEMINI_API_KEY")
-ANTHROPIC_API_KEY = _get("ANTHROPIC_API_KEY", "")
-GEMINI_MODEL = _get("GEMINI_MODEL", "claude-sonnet-4-5")
+GEMINI_MODEL = _get("GEMINI_MODEL", "gemini-2.5-flash")
 GEMINI_MODEL_FALLBACKS = [
     m.strip()
     for m in _get(
         "GEMINI_MODEL_FALLBACKS",
-        "claude-sonnet-4-5",
+        "gemini-2.5-flash-lite,gemini-2.0-flash,gemini-flash-latest",
     ).split(",")
     if m.strip()
 ]
@@ -96,6 +95,25 @@ AI_MODEL_FALLBACKS = [
     if m.strip()
 ]
 
+# [CLAUDE-ULASH] Claude (Anthropic) - to'g'ridan-to'g'ri API. Kalit: https://console.anthropic.com
+# Kalit berilsa, Claude BIRINCHI ishlatiladi; ishlamasa pastdagi provayderlarga o'tiladi.
+ANTHROPIC_API_KEY = _get("ANTHROPIC_API_KEY")
+ANTHROPIC_BASE_URL = _get("ANTHROPIC_BASE_URL", "https://api.anthropic.com")
+ANTHROPIC_VERSION = _get("ANTHROPIC_VERSION", "2023-06-01")
+ANTHROPIC_MODEL = _get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+ANTHROPIC_MODEL_FALLBACKS = [
+    m.strip()
+    for m in _get("ANTHROPIC_MODEL_FALLBACKS", "claude-haiku-5-5").split(",")
+    if m.strip()
+]
+# Rasmlarni Claude ko'rib tekshiradi (mavzuga mos bo'lmasa - rasm qo'yilmaydi)
+ANTHROPIC_VISION_MODEL = _get("ANTHROPIC_VISION_MODEL", "claude-haiku-5-5")
+IMAGE_CHECK = _get("IMAGE_CHECK", "1") not in ("0", "false", "False")
+IMAGE_CANDIDATES = int(_get("IMAGE_CANDIDATES", "3"))
+
+# Bir vaqtda ketadigan AI so'rovlari soni (barcha foydalanuvchilar uchun umumiy).
+AI_CONCURRENCY = int(_get("AI_CONCURRENCY", "12"))
+
 AI_TEMPERATURE = float(_get("AI_TEMPERATURE", "0.6"))
 
 # Bitta so'rov uchun kutish vaqti (soniya)
@@ -115,7 +133,7 @@ GENERATE_TIMEOUT = int(_get("GENERATE_TIMEOUT", "180"))
 PLAN_TIMEOUT = int(_get("PLAN_TIMEOUT", "35"))
 
 # Kalit bo'lmasa: False -> oflayn shablon rejimida ishlaydi
-AI_ENABLED = bool(GEMINI_API_KEY or OPENAI_API_KEY)
+AI_ENABLED = bool(ANTHROPIC_API_KEY or GEMINI_API_KEY or OPENAI_API_KEY)
 
 
 # ---------------------------------------------------------------------------
@@ -130,7 +148,7 @@ MAX_IMAGES_SLIDES = int(_get("MAX_IMAGES_SLIDES", "5"))
 # ---------------------------------------------------------------------------
 # Fayllar va limitlar
 # ---------------------------------------------------------------------------
-DATA_DIR = os.path.join(BASE_DIR, "data")
+DATA_DIR = _get("DATA_DIR") or os.path.join(BASE_DIR, "data")  # Railway Volume uchun
 DB_PATH = os.path.join(DATA_DIR, "bot.db")
 OUT_DIR = os.path.join(DATA_DIR, "files")
 IMG_DIR = os.path.join(DATA_DIR, "images")

@@ -21,7 +21,7 @@ from PIL import Image
 
 UA = "TalabaYordamchisi/2.0 (talaba loyihasi; kontakt: student@example.com)"
 TIMEOUT = 25
-IMAGES_TOTAL_TIMEOUT = 40  # barcha rasmlar uchun umumiy chegara (soniya)
+IMAGES_TOTAL_TIMEOUT = 70  # barcha rasmlar uchun umumiy chegara (soniya)
 
 BAD_WORDS = (
     "logo", "icon", "coat of arms", "flag", "seal", "emblem",
@@ -148,8 +148,56 @@ def download(url, out_path, max_width=1400):
         return None
 
 
+def _thumb_bytes(path, side=480):
+    """Claude'ga yuboriladigan kichik JPEG."""
+    from PIL import Image
+
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+        im.thumbnail((side, side), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=80)
+        return buf.getvalue()
+
+
+def _verify_with_claude(cand, caption, query, out_dir, prefix, i):
+    """Nomzodlarni yuklab, Claude ko'rib tanlaydi.
+    Qaytaradi: (item, key, path) | None (mos rasm yo'q) | "skip" (tekshirib bo'lmadi)."""
+    import ai_engine
+    from concurrent.futures import ThreadPoolExecutor
+
+    tmp = [os.path.join(out_dir, "%s_%d_c%d.jpg" % (prefix, i, k)) for k in range(len(cand))]
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, len(cand))) as pool:
+            saved = list(pool.map(lambda a: download(a[0][1]["url"], a[1]), zip(cand, tmp)))
+        ok = [(c, p) for c, p in zip(cand, saved) if p]
+        if not ok:
+            return None
+        thumbs = []
+        for c, p in ok:
+            thumbs.append((c[1].get("title") or "", _thumb_bytes(p)))
+        pick = ai_engine.ai_pick_image(caption, thumbs, query)
+        if pick is None:
+            return "skip"
+        if pick < 0:
+            return None
+        c, p = ok[pick]
+        final = os.path.join(out_dir, "%s_%d.jpg" % (prefix, i))
+        os.replace(p, final)
+        return (c[1], c[2], final)
+    except Exception:  # noqa: BLE001
+        return "skip"
+    finally:
+        for p in tmp:
+            try:
+                if os.path.exists(p):
+                    os.remove(p)
+            except OSError:
+                pass
+
+
 def _one_task(args):
-    """Bitta so'rov: mos rasmni topib yuklaydi."""
+    """Bitta so'rov: mos rasmni topib yuklaydi (Claude bo'lsa - ko'rib tekshiradi)."""
     i, query, caption, out_dir, prefix, used = args
     query = re.sub(r"\s+", " ", query or "").strip()
     if not query:
@@ -162,9 +210,16 @@ def _one_task(args):
     for q in tries:
         qwords |= {w.lower() for w in re.split(r"[^A-Za-z0-9']+", q) if len(w) > 3}
 
+    try:
+        import ai_engine
+        use_ai = ai_engine.vision_enabled()
+    except Exception:  # noqa: BLE001
+        use_ai = False
+    n_cand = max(2, int(getattr(__import__("config"), "IMAGE_CANDIDATES", 3)))
+
     for q in tries:
         scored = []
-        for item in search(q, limit=4):
+        for item in search(q, limit=6 if use_ai else 4):
             title = item.get("title") or ""
             key = (title or item["url"])[:80]
             if key in used:
@@ -172,6 +227,23 @@ def _one_task(args):
             low = title.lower()
             scored.append((sum(1 for w in qwords if w in low), item, key))
         scored.sort(key=lambda x: -x[0])
+
+        if use_ai and scored:
+            res = _verify_with_claude(scored[:n_cand], caption or query, q, out_dir, prefix, i)
+            if res == "skip":
+                use_ai = False          # tekshirib bo'lmadi - eski usulga o'tamiz
+            elif res is None:
+                continue                # mos rasm yo'q - keyingi so'rov so'zi
+            else:
+                item, key, path = res
+                used.add(key)
+                return {
+                    "index": i,
+                    "path": path,
+                    "caption": caption or item.get("title") or query,
+                    "credit": item.get("credit", ""),
+                }
+
         if not scored or scored[0][0] == 0:
             continue  # mavzuga mos rasm yo'q - xato rasm qo'ymaymiz
         for score, item, key in scored:
