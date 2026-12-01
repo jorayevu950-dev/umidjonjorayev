@@ -49,6 +49,7 @@ import obyektivka
 import photo3x4
 import tools
 import workflow
+from mustaqil_ptb import mustaqil_conv, topup_conv, pay_admin_handler, balans_handler
 from ai_engine import (
     ai_available,
     ai_plan,
@@ -1873,11 +1874,12 @@ async def _generate(update, context, plan, use_images, via_message=None, img_tar
             )
 
         img_line = (f"\U0001f5bc Rasmlar: {img_count} ta\n" if img_count else "")
+        lang_name = i18n.LANG_NAMES.get(data.get("lang", "uz"), "O'zbekcha")
         caption = (
             "\u2705 <b>Tayyor!</b>\n\n"
             f"\U0001f4cc Mavzu: {topic}\n"
             f"\U0001f4e6 Tur: {KIND_TITLES.get(kind, kind)}\n"
-            f"\U0001f310 Til: {i18n.LANG_NAMES.get(data.get('lang', 'uz'), 'O\'zbekcha')}\n"
+            f"🌐 Til: {lang_name}\n"
             f"{img_line}"
             f"{img_note}\n"
             "Faylni ochib, o'z ma'lumotlaringiz bilan to'ldirishingiz mumkin.\n"
@@ -2772,6 +2774,10 @@ def main():
     app.add_handler(
         CallbackQueryHandler(plan_callback, pattern="^(go|img):"), group=1
     )
+    app.add_handler(mustaqil_conv)
+    app.add_handler(topup_conv)
+    app.add_handler(pay_admin_handler)
+    app.add_handler(balans_handler)
     app.add_handler(conv)
     app.add_handler(CommandHandler("help", help_cmd))
     app.add_handler(CommandHandler("ai", ai_cmd))
