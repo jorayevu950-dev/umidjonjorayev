@@ -72,6 +72,10 @@ logging.basicConfig(
 logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger(__name__)
 
+# Kunlik limit va bir martada qabul qilinadigan mavzular soni (config.py / Railway'dagi eski qiymatni bosib o'tadi)
+config.DAILY_LIMIT = 15
+config.BATCH_MAX = 15
+
 storage = Storage(config.DB_PATH)
 
 _LOCK_SOCKET = None
@@ -401,7 +405,7 @@ def _kind_prompt(kind):
     if kind != "prezentatsiya":
         multi = (
             "\n\n\U0001f4da <b>Bir nechta mavzu bo'lsa</b> - har birini yangi qatorga yozib, "
-            "hammasini BITTA xabarda yuboring. Barcha ishlar bitta ZIP fayl bo'lib keladi."
+            f"hammasini BITTA xabarda yuboring (ko'pi bilan {getattr(config, 'BATCH_MAX', 15)} ta). Barcha ishlar bitta ZIP fayl bo'lib keladi."
         )
     return (
         f"<b>{KIND_TITLES.get(kind, kind)}</b> tanlandi.\n\n"

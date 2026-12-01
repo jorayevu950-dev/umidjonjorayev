@@ -179,6 +179,8 @@ def _toc_styles(doc):
             st = doc.styles[name]
         except KeyError:
             st = doc.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+            # Word ichki uslub identifikatori: TOC1 / TOC2 (mundarija yangilanganda aynan shu ishlaydi)
+            st.element.set(qn("w:styleId"), "TOC%d" % level)
         st.base_style = normal
         _style_font(st, SIZE, bold=False)
         pf = st.paragraph_format

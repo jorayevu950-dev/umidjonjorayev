@@ -6,6 +6,7 @@ QOIDALAR (qat'iy):
 - Abzaslar: qator oralig'i = 1.0 (1.25 EMAS), abzasdan keyin 6pt
 - Formulalar: matn orasida qolib ketmaydi. Har bir formula
   alohida, markazda, oldi-orqasi bo'shliq bilan yoziladi.
+- MUNDARIJA / REJA: abzas (birinchi qator surilishi) YO'Q, chapga tekislangan.
 """
 import re
 from docx import Document
@@ -92,6 +93,17 @@ def add_formula(doc, formula):
     _set_font(r, bold=False)
     return p
 
+def add_toc_line(doc, text):
+    """Mundarija qatori: abzassiz (first_line=0), chapga tekis, formula ajratilmaydi."""
+    text = (text or '').strip()
+    if not text:
+        return
+    p = doc.add_paragraph()
+    _set_para(p, align=WD_ALIGN_PARAGRAPH.LEFT, before=0, after=6, line_spacing=1.0, first_line=0)
+    r = p.add_run(text)
+    _set_font(r)
+    return p
+
 def add_paragraph(doc, text):
     text = (text or '').strip()
     if not text:
@@ -111,15 +123,58 @@ def add_paragraph(doc, text):
             r = p.add_run(part)
             _set_font(r)
 
+_SECTION_HEADS = ('KIRISH', 'XULOSA', 'FOYDALANILGAN ADABIYOTLAR', 'REJA', 'MUNDARIJA')
+_TOC_HEADS = ('MUNDARIJA', 'REJA')
+_NUM_RE = re.compile(r"^\s*(\d+(\.\d+)*[.)]?|[IVXivx]+[.)])\s*")
+_PAGE_RE = re.compile(r"[\s.\u2026_]*\d*\s*$")
+
+def _is_section_head(line):
+    return line.upper().rstrip(':').strip() in _SECTION_HEADS and len(line) < 80
+
+def _toc_key(line):
+    """Mundarija qatorini solishtirish uchun normallashtiradi (raqam, nuqtalar, bet raqamisiz)."""
+    k = _NUM_RE.sub('', line.strip())
+    k = _PAGE_RE.sub('', k)
+    return k.strip().casefold()
+
+def _looks_like_toc_line(line):
+    """Mundarija bandi odatda qisqa va gap kabi nuqta bilan tugamaydi (bet raqami bo'lsa — tugaydi)."""
+    if len(line) > 150:
+        return False
+    if re.search(r"(\.{2,}|\u2026|\s)\d+\s*$", line):
+        return True
+    return not line.rstrip().endswith(('.', '!', '?', ':'))
+
 def add_text(doc, text):
+    in_toc = False
+    toc_seen = set()
+    toc_count = 0
     for line in (text or '').splitlines():
         line = line.strip()
         if not line:
             continue
+
+        if in_toc:
+            key = _toc_key(line)
+            ends = (
+                line.startswith('#')
+                or (_is_section_head(line) and key in toc_seen)   # asosiy matndagi haqiqiy sarlavha
+                or not _looks_like_toc_line(line)
+                or toc_count >= 60
+            )
+            if not ends:
+                add_toc_line(doc, line)
+                toc_seen.add(key)
+                toc_count += 1
+                continue
+            in_toc = False
+
         if line.startswith('#'):
             add_heading(doc, line)
-        elif line.upper().rstrip(':').strip() in ('KIRISH', 'XULOSA', 'FOYDALANILGAN ADABIYOTLAR', 'REJA', 'MUNDARIJA') and len(line) < 80:
+        elif _is_section_head(line):
             add_heading(doc, line)
+            if line.upper().rstrip(':').strip() in _TOC_HEADS:
+                in_toc, toc_seen, toc_count = True, set(), 0
         else:
             add_paragraph(doc, line)
 

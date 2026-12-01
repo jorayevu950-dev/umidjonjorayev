@@ -10,8 +10,10 @@ ULASH (bot.py):
 RAILWAY VARIABLES: PAY_CARD, PAY_CARD_OWNER, ADMIN_ID=8645825807
 Balans balances.json da saqlanadi.
 """
+import asyncio
 import json
 import os
+import tempfile
 import re
 import zipfile
 from io import BytesIO
@@ -35,6 +37,9 @@ LANGS = [
 ]
 LANG_NAME = dict(LANGS)
 _GENERATOR = None
+MAX_TOPICS = 15          # bir martada ko'pi bilan nechta mavzu
+MAX_PARALLEL = 5         # bir vaqtda nechta ish yoziladi
+_BUSY_USERS = set()      # bir foydalanuvchi bir vaqtda bitta buyurtma (ikki marta yechilmasin)
 ADMIN_ID = int(os.getenv("ADMIN_ID", "8645825807"))
 PAY_CARD = os.getenv("PAY_CARD", "KARTA_RAQAMINI_RAILWAY_VARIABLES_GA_YOZING")
 PAY_CARD_OWNER = os.getenv("PAY_CARD_OWNER", "EGA_ISMI")
@@ -75,7 +80,7 @@ def parse_topics(text):
         line = re.sub(r"^(\d+[.)\-]|\-|\•|\*)\s*", "", line)
         if line:
             out.append(line)
-    return out[:20]
+    return out
 
 def _cancel_kb():
     return InlineKeyboardMarkup([[InlineKeyboardButton("❌ Bekor qilish", callback_data="mq:cancel")]])
@@ -124,7 +129,7 @@ async def mq_subject_skip(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await q.answer()
     context.user_data["mq_subject"] = ""
     await q.edit_message_text(
-        "📝 Mavzu(lar)ni yuboring\n\nBitta mavzu yoki ro'yxat (ko'pi bilan 20 ta), har biri yangi qatorda:\n1. Birinchi mavzu\n2. Ikkinchi mavzu",
+        "📝 Mavzu(lar)ni yuboring\n\nBitta mavzu yoki ro'yxat (ko'pi bilan 15 ta), har biri yangi qatorda:\n1. Birinchi mavzu\n2. Ikkinchi mavzu",
         reply_markup=_cancel_kb(),
     )
     return MQ_TOPICS
@@ -132,7 +137,7 @@ async def mq_subject_skip(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def mq_subject_msg(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["mq_subject"] = (update.message.text or "").strip()
     await update.message.reply_text(
-        "📝 Mavzu(lar)ni yuboring\n\nBitta mavzu yoki ro'yxat (ko'pi bilan 20 ta), har biri yangi qatorda:\n1. Birinchi mavzu\n2. Ikkinchi mavzu",
+        "📝 Mavzu(lar)ni yuboring\n\nBitta mavzu yoki ro'yxat (ko'pi bilan 15 ta), har biri yangi qatorda:\n1. Birinchi mavzu\n2. Ikkinchi mavzu",
         reply_markup=_cancel_kb(),
     )
     return MQ_TOPICS
@@ -142,7 +147,11 @@ async def mq_topics(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not topics:
         await update.message.reply_text("Mavzu topilmadi. Qaytadan yuboring:", reply_markup=_cancel_kb())
         return MQ_TOPICS
+    extra = max(0, len(topics) - MAX_TOPICS)
+    topics = topics[:MAX_TOPICS]
     context.user_data["mq_topics"] = topics
+    note = f"⚠️ Bir martada {MAX_TOPICS} tagacha mavzu: oxirgi {extra} ta mavzu qabul qilinmadi.\n\n" if extra else ""
+    await update.message.reply_text(f"{note}📚 {len(topics)} ta mavzu qabul qilindi.")
     rows = [[InlineKeyboardButton("🚫 Rasmsiz", callback_data="mq:img:0")]]
     row = []
     for n in range(1, 7):
@@ -173,30 +182,72 @@ async def mq_images(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await q.edit_message_text("📄 Necha betlik bo'lsin?\n\n10 betdan 30 betgacha:", reply_markup=InlineKeyboardMarkup(rows))
     return MQ_PAGES
 
+def _make_one(i, topic, lang, subject, pages, image_count, uid):
+    """Bitta ishni yozadi va .docx yo'lini qaytaradi (alohida oqimda ishlaydi)."""
+    if _GENERATOR:
+        title, body = _GENERATOR(topic, lang, subject, pages, image_count)
+    else:
+        title = topic
+        body = ("KIRISH\n" f"Ushbu ish {topic} mavzusiga bag'ishlangan. Til: {LANG_NAME.get(lang, lang)}. "
+                f"Fan: {subject or 'korsatilmagan'}. Hajm: {pages} bet.\n"
+                f"Asosiy qism\n{topic} haqida asosiy matn. Bu bog'lanish I = U/R formulasi orqali yoziladi.\n"
+                "XULOSA\nXulosa matni.")
+    fd, tmp = tempfile.mkstemp(prefix=f"mq_{uid}_{i}_", suffix=".docx")
+    os.close(fd)
+    build_docx(title, body, tmp)
+    base = re.sub(r"[^\w\- ]", "", title)[:40].strip().replace(" ", "_") or "ish"
+    return tmp, f"{i:02d}_{base}.docx"
+
 async def mq_pages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query; await q.answer()
     pages = int(q.data.split(":")[-1]); d = context.user_data
     lang, subject = d.get("mq_lang", "uz"), d.get("mq_subject", "")
-    topics, image_count = d.get("mq_topics", []), d.get("mq_images", 0)
+    topics, image_count = d.get("mq_topics", [])[:MAX_TOPICS], d.get("mq_images", 0)
     user_id = update.effective_user.id; unit = price_for_pages(pages); total = unit * max(1, len(topics)); bal = get_balance(user_id)
     if bal < total:
         await q.edit_message_text(f"💰 Balans yetarli emas.\n\n📄 Bet: {pages} bet\n📝 Mavzu: {len(topics)} ta\n💵 Narx: {_fmt(unit)} x {len(topics)} = {_fmt(total)} so'm\n💳 Balansingiz: {_fmt(bal)} so'm\n❗ Yetishmayapti: {_fmt(total-bal)} so'm\n\nAvval balansni to'ldiring.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("💰 Balans to'ldirish", callback_data="mq:topup")],[InlineKeyboardButton("❌ Bekor qilish", callback_data="mq:cancel")]]))
         return ConversationHandler.END
-    await q.edit_message_text(f"⏳ Tayyorlanyapti...\n\n🌐 Til: {LANG_NAME.get(lang, lang)}\n📖 Fan: {subject or '—'}\n📝 Mavzu: {len(topics)} ta\n🖼️ Rasm: {image_count} ta\n📄 Bet: {pages}\n💵 To'lov: {_fmt(total)} so'm (ZIP tayyor bo'lgach yechiladi)\n\nBitta ZIP da yuboraman.")
-    buf = BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for i, topic in enumerate(topics, 1):
-            if _GENERATOR: title, body = _GENERATOR(topic, lang, subject, pages, image_count)
-            else:
-                title = topic; body = ("KIRISH\n" f"Ushbu ish {topic} mavzusiga bag'ishlangan. Til: {LANG_NAME.get(lang, lang)}. " f"Fan: {subject or 'korsatilmagan'}. Hajm: {pages} bet.\n" f"Asosiy qism\n{topic} haqida asosiy matn. Bu bog'lanish I = U/R formulasi orqali yoziladi.\n" "XULOSA\nXulosa matni.")
-            tmp = f"/tmp/mq_{update.effective_user.id}_{i}.docx"; build_docx(title, body, tmp)
-            base = re.sub(r"[^\w\- ]", "", title)[:40].strip().replace(" ", "_") or "ish"; z.write(tmp, arcname=f"{i:02d}_{base}.docx")
-    buf.seek(0)
-    if not deduct_balance(user_id, total):
-        await q.edit_message_text('❌ Balans yetarli emas. Qaytadan urinib ko\'ring.')
+    if user_id in _BUSY_USERS:
+        await q.edit_message_text("⏳ Oldingi buyurtmangiz hali tayyorlanmoqda. Tugashini kuting.")
         return ConversationHandler.END
-    await q.message.reply_document(document=InputFile(buf, filename="mustaqil_ishlar.zip"), caption=f"✅ Tayyor: {len(topics)} ta ish, {pages} betdan.\n💵 To'landi: {_fmt(total)} so'm.")
-    context.user_data.clear(); return ConversationHandler.END
+    _BUSY_USERS.add(user_id)
+    tmp_files = []
+    try:
+        await q.edit_message_text(f"⏳ Tayyorlanyapti...\n\n🌐 Til: {LANG_NAME.get(lang, lang)}\n📖 Fan: {subject or '—'}\n📝 Mavzu: {len(topics)} ta\n🖼️ Rasm: {image_count} ta\n📄 Bet: {pages}\n💵 To'lov: {_fmt(total)} so'm (faqat tayyor bo'lgan ishlar uchun, ZIP tayyor bo'lgach yechiladi)\n\nHammasi bitta ZIP da yuboriladi.")
+        sem = asyncio.Semaphore(MAX_PARALLEL)
+
+        async def run(i, topic):
+            async with sem:
+                try:
+                    return await asyncio.to_thread(_make_one, i, topic, lang, subject, pages, image_count, user_id)
+                except Exception as ex:
+                    return ex
+
+        results = await asyncio.gather(*(run(i, t) for i, t in enumerate(topics, 1)))
+        buf = BytesIO(); ok_count = 0; failed = []
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for i, (topic, res) in enumerate(zip(topics, results), 1):
+                if isinstance(res, Exception):
+                    failed.append(i); continue
+                tmp, arc = res; tmp_files.append(tmp); z.write(tmp, arcname=arc); ok_count += 1
+        if ok_count == 0:
+            await q.message.reply_text("❌ Ishlarni tayyorlab bo'lmadi. Balansingizdan pul yechilmadi. Birozdan keyin qayta urinib ko'ring.")
+            return ConversationHandler.END
+        charge = unit * ok_count
+        if not deduct_balance(user_id, charge):
+            await q.message.reply_text("❌ Balans yetarli emas. Qaytadan urinib ko'ring.")
+            return ConversationHandler.END
+        buf.seek(0)
+        cap = f"✅ Tayyor: {ok_count} ta ish, {pages} betdan.\n💵 To'landi: {_fmt(charge)} so'm."
+        if failed:
+            cap += "\n⚠️ Bajarilmagan mavzular (pul yechilmadi): " + ", ".join(f"{n}-mavzu" for n in failed) + ". Ularni qayta yuboring."
+        await q.message.reply_document(document=InputFile(buf, filename="mustaqil_ishlar.zip"), caption=cap, read_timeout=120, write_timeout=300)
+        context.user_data.clear(); return ConversationHandler.END
+    finally:
+        _BUSY_USERS.discard(user_id)
+        for t in tmp_files:
+            try: os.remove(t)
+            except OSError: pass
 
 async def balans_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id; txt = f"💰 Balansingiz: {_fmt(get_balance(uid))} so'm\n\nTo'ldirish uchun [💰 Balans to'ldirish] ni bosing."
