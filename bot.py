@@ -13,6 +13,7 @@ Ishga tushirish:  python bot.py
 
 import asyncio
 import datetime
+import html
 import io
 import logging
 import os
@@ -41,13 +42,13 @@ from telegram.ext import (
 )
 
 import ai_engine
+import batch
 import config
 import i18n
 import obyektivka
 import photo3x4
 import tools
 import workflow
-from mustaqil_ptb import mustaqil_conv, topup_conv, pay_admin_handler, balans_handler
 from ai_engine import (
     ai_available,
     ai_plan,
@@ -75,7 +76,7 @@ storage = Storage(config.DB_PATH)
 
 _LOCK_SOCKET = None
 
-VERSION = "v8.9"
+VERSION = "v9.0"
 MENU, TOPIC, FAN, SIZE, TITUL, INFO, PLAN, R_PHOTO, R_BG, R_DRESS, R_REF, FEEDBACK, \
     BOOK_ASK, BOOK_TEXT, SOLVE_SUB, SOLVE_TEXT, OCR_PHOTO, PDF_PHOTO, ZIP_FILES, OBY_ASK, OBY_WORK, OBY_REL, OBY_PHOTO = range(23)
 
@@ -396,9 +397,15 @@ async def choose_kind(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def _kind_prompt(kind):
+    multi = ""
+    if kind != "prezentatsiya":
+        multi = (
+            "\n\n\U0001f4da <b>Bir nechta mavzu bo'lsa</b> - har birini yangi qatorga yozib, "
+            "hammasini BITTA xabarda yuboring. Barcha ishlar bitta ZIP fayl bo'lib keladi."
+        )
     return (
         f"<b>{KIND_TITLES.get(kind, kind)}</b> tanlandi.\n\n"
-        f"Endi ish mavzusini yozing.\n{KIND_HINTS.get(kind, '')}\n\n"
+        f"Endi ish mavzusini yozing.\n{KIND_HINTS.get(kind, '')}{multi}\n\n"
         "Bekor qilish uchun /cancel"
     )
 
@@ -608,6 +615,41 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def get_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
     topic = (update.message.text or "").strip()
+    kind0 = context.user_data.get("kind", "referat")
+    context.user_data.pop("topics", None)
+
+    # Ko'p qatorli xabar = bir nechta mavzu (faqat hujjatlar uchun)
+    if "\n" in topic:
+        is_admin = update.effective_user.id == _admin_id()
+        limit = int(getattr(config, "BATCH_MAX_ADMIN", 30) if is_admin else getattr(config, "BATCH_MAX", 10))
+        topics, skipped, extra = batch.parse_topics(topic, limit=limit)
+        if kind0 == "prezentatsiya" and len(topics) >= 2:
+            await update.message.reply_text(
+                "Ko'p mavzu rejimi hujjatlar uchun (mustaqil ish, referat va h.k.).\n"
+                "Prezentatsiya mavzularini bittadan yuboring."
+            )
+            return TOPIC
+        if kind0 != "prezentatsiya" and len(topics) >= 2:
+            context.user_data["topics"] = topics
+            context.user_data["topic"] = topics[0]
+            context.user_data["source"] = ""
+            lines = "\n".join(f"{i}. {html.escape(t, quote=False)}" for i, t in enumerate(topics, start=1))
+            notes = ""
+            if extra:
+                notes += f"\n\u26a0\ufe0f Bir vaqtda {limit} tagacha mavzu: {extra} ta mavzu qabul qilinmadi."
+            if skipped:
+                notes += f"\n\u2139\ufe0f {skipped} ta qator (juda qisqa yoki takror) o'tkazib yuborildi."
+            await update.message.reply_text(
+                f"\U0001f4da <b>{len(topics)} ta mavzu qabul qilindi:</b>\n{lines}{notes}\n\n"
+                "Hammasi uchun bir xil sozlamalar (fan, hajm, titul) qo'llanadi. "
+                "Natija bitta ZIP fayl bo'ladi.",
+                parse_mode=ParseMode.HTML,
+            )
+            await _ask_fan(update.message)
+            return FAN
+        if len(topics) == 1:
+            topic = topics[0]
+
     if len(topic) < 5:
         await update.message.reply_text(
             "Mavzu juda qisqa. Iltimos, mavzuni to'liqroq yozing (kamida 5 belgi)."
@@ -1512,8 +1554,24 @@ def _make_plan_sync(topic, kind, size):
     return _offline_plan(), False
 
 
+async def _batch_ask_images(message, context):
+    """Ko'p mavzu: reja har bir mavzu uchun avtomatik tuziladi - faqat rasm sonini so'raymiz."""
+    topics = context.user_data.get("topics") or []
+    size = int(context.user_data.get("size") or 10)
+    await message.reply_text(
+        f"\u2705 <b>{len(topics)} ta mavzu</b> tayyor, har biri taxminan {size} bet.\n"
+        "Reja har bir mavzu uchun AI tomonidan avtomatik tuziladi.\n\n"
+        "<b>Har bir ishga nechta rasm qo'shamiz?</b> (1\u20136 yoki rasmsiz)",
+        reply_markup=_img_keyboard(),
+        parse_mode=ParseMode.HTML,
+    )
+    return PLAN
+
+
 async def _make_plan_step(message, context):
     """Hajm tanlangandan keyin reja tuzib, tasdiqlashga beradi."""
+    if context.user_data.get("topics"):
+        return await _batch_ask_images(message, context)
     kind = context.user_data.get("kind", "referat")
     topic = context.user_data.get("topic", "")
     size = int(context.user_data.get("size") or 10)
@@ -1616,6 +1674,9 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         img_n = 4 if query.data.endswith("1") else 0
     use_images = img_n > 0
+    if context.user_data.get("topics"):
+        await _generate_batch(update, context, use_images, img_n, via_message=query.message)
+        return MENU
     plan = context.user_data.get("plan")
     if not plan:
         try:
@@ -1636,6 +1697,9 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def plan_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = (update.message.text or "").strip()
+    if context.user_data.get("topics"):
+        await update.message.reply_text("Rasm sonini yuqoridagi tugmalardan tanlang.")
+        return PLAN
     plan = None
     if text.lower() not in ("/skip", "skip", "yo'q", "yoq", "-"):
         plan = [
@@ -1805,12 +1869,11 @@ async def _generate(update, context, plan, use_images, via_message=None, img_tar
             )
 
         img_line = (f"\U0001f5bc Rasmlar: {img_count} ta\n" if img_count else "")
-        lang_name = i18n.LANG_NAMES.get(data.get("lang", "uz"), "O'zbekcha")
         caption = (
             "\u2705 <b>Tayyor!</b>\n\n"
             f"\U0001f4cc Mavzu: {topic}\n"
             f"\U0001f4e6 Tur: {KIND_TITLES.get(kind, kind)}\n"
-            f"🌐 Til: {lang_name}\n"
+            f"\U0001f310 Til: {i18n.LANG_NAMES.get(data.get('lang', 'uz'), 'O\'zbekcha')}\n"
             f"{img_line}"
             f"{img_note}\n"
             "Faylni ochib, o'z ma'lumotlaringiz bilan to'ldirishingiz mumkin.\n"
@@ -1878,6 +1941,186 @@ async def _generate(update, context, plan, use_images, via_message=None, img_tar
 
     await context.bot.send_message(
         chat_id=update.effective_chat.id,
+        text="Yana biror ish kerakmi? Pastdagi tugmalardan tanlang.",
+        reply_markup=bottom_menu(),
+    )
+    context.user_data.clear()
+
+
+def _batch_err(exc):
+    text = str(exc).strip() or exc.__class__.__name__
+    return text[:90]
+
+
+async def _generate_batch(update, context, use_images, img_n, via_message=None):
+    """Bir nechta mavzu: parallel tayyorlaydi va hammasini bitta ZIP qilib yuboradi."""
+    user = update.effective_user
+    chat_id = update.effective_chat.id
+    kind = context.user_data.get("kind", "mustaqil")
+    topics = list(context.user_data.get("topics") or [])
+    info = dict(context.user_data.get("info") or {})
+    size = int(context.user_data.get("size") or 10)
+    lang = storage.get_lang(user.id)
+    is_admin = user.id == _admin_id()
+    daily = int(config.DAILY_LIMIT)
+    used_today = storage.today_count(user.id)
+
+    if not is_admin:
+        left = max(0, daily - used_today)
+        if left <= 0:
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=f"Bugungi bepul limit tugadi ({daily} ta).\nErtaga yana urinib ko'ring \U0001f64f",
+                reply_markup=main_menu(),
+            )
+            return
+        if len(topics) > left:
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=f"\u2139\ufe0f Bugungi limitdan {left} ta ish qoldi, shuning uchun birinchi {left} ta mavzu tayyorlanadi.",
+            )
+            topics = topics[:left]
+
+    _t0 = _BUSY.get(user.id)
+    if _t0 and time.time() - _t0 < 400:
+        await context.bot.send_message(
+            chat_id=chat_id, text="\u23f3 Oldingi ishingiz hali tayyorlanmoqda. Tugashini kuting."
+        )
+        return
+    _BUSY[user.id] = time.time() + 600   # ommaviy ish uzoqroq davom etadi
+
+    n = len(topics)
+    label = KIND_TITLES.get(kind, kind)
+    status = await context.bot.send_message(
+        chat_id=chat_id,
+        text=(
+            f"\u23f3 <b>{n} ta ish tayyorlanmoqda...</b>\n"
+            "Hammasi tayyor bo'lgach bitta ZIP fayl bo'lib yuboriladi (taxminan 2-5 daqiqa)."
+        ),
+        parse_mode=ParseMode.HTML,
+    )
+
+    base_stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S") + "_%d" % (user.id % 100000)
+    stamps = [f"{base_stamp}_{i + 1:02d}" for i in range(n)]
+    doc_timeout = int(getattr(config, "BATCH_DOC_TIMEOUT", 270))
+    parallel = int(getattr(config, "BATCH_PARALLEL", 10))
+    results = []
+    zips = []
+
+    async def make_one(i, topic):
+        ai_engine.progress_new()
+        # matn uchun byudjet (navbat kutish vaqtini ham o'z ichiga oladi); rasm va saqlashga zaxira qoladi
+        ai_engine.set_budget(max(60, doc_timeout - 90))
+        try:
+            data, mode, note = await asyncio.to_thread(
+                workflow.build_work, kind, topic, dict(info), size, None, use_images,
+                stamps[i], False, lang, img_n, "", False,
+            )
+            path = await asyncio.wait_for(asyncio.to_thread(_save_file, data, kind), timeout=90)
+            return {"ok": True, "path": path}
+        except asyncio.CancelledError:
+            ai_engine.cancel_current()
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Ommaviy: %d-mavzu bajarilmadi: %s", i + 1, exc)
+            return {"ok": False, "error": _batch_err(exc)}
+
+    async def on_update(s):
+        try:
+            await status.edit_text(
+                f"\u23f3 <b>{s['total']} ta ish tayyorlanmoqda</b>\n"
+                f"\u2705 tayyor: {s['ok']}   \U0001f504 yozilmoqda: {s['run']}   "
+                f"\u23f8 navbatda: {s['wait']}   \u274c xato: {s['fail']}\n"
+                f"\U0001f552 {batch.fmt_elapsed(s['elapsed'])}\n\n"
+                "<i>Hammasi tugagach bitta ZIP fayl yuboriladi.</i>",
+                parse_mode=ParseMode.HTML,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    try:
+        results, snap = await batch.run_batch(
+            topics, make_one, max_parallel=parallel, doc_timeout=doc_timeout, on_update=on_update
+        )
+        ok_items = [(i, r) for i, r in enumerate(results) if r and r.get("ok")]
+
+        if ok_items:
+            files = [
+                (f"{i + 1:02d}_{batch.safe_name(topics[i])}{os.path.splitext(r['path'])[1]}", r["path"])
+                for i, r in ok_items
+            ]
+            zip_base = f"{batch.safe_name(label)}_{len(ok_items)}ta_{base_stamp}"
+            zips = await asyncio.to_thread(batch.make_zip_parts, files, zip_base, config.OUT_DIR)
+            for k, zp in enumerate(zips, start=1):
+                part = f" ({k}/{len(zips)}-qism)" if len(zips) > 1 else ""
+                caption = (
+                    f"\u2705 <b>Tayyor!</b> {len(ok_items)} ta ish ZIP ichida{part}.\n"
+                    f"\U0001f4e6 Tur: {label}\n"
+                    f"\U0001f4c4 Hajm: taxminan {size} bet\n\n"
+                    "\U0001f4a1 Word'da mundarijani yangilash uchun F9 ni bosing."
+                )
+                with open(zp, "rb") as f:
+                    await context.bot.send_document(
+                        chat_id=chat_id,
+                        document=InputFile(f, filename=os.path.basename(zp)),
+                        caption=caption,
+                        parse_mode=ParseMode.HTML,
+                        read_timeout=120,
+                        write_timeout=300,
+                    )
+            for i, r in ok_items:
+                storage.log_work(user.id, kind, topics[i], os.path.basename(r["path"]))
+
+        lines = []
+        for i, t in enumerate(topics):
+            r = results[i] if i < len(results) else None
+            short = html.escape(t if len(t) <= 60 else t[:57] + "...", quote=False)
+            if r and r.get("ok"):
+                lines.append(f"{i + 1}. \u2705 {short}")
+            else:
+                why = html.escape((r or {}).get("error") or "bajarilmadi", quote=False)
+                lines.append(f"{i + 1}. \u274c {short} \u2014 <i>{why}</i>")
+        summary = f"\U0001f4cb <b>Natija: {len(ok_items)} / {n}</b>\n" + "\n".join(lines)
+        if len(ok_items) < n:
+            summary += (
+                "\n\n\u274c belgilangan mavzularni yangi xabar qilib qayta yuboring. "
+                "AI holatini /ai bilan tekshirishingiz mumkin."
+            )
+        if not is_admin:
+            summary += f"\n\nBugun yaratilgan ishlar: {used_today + len(ok_items)}/{daily}"
+        try:
+            await status.delete()
+        except Exception:  # noqa: BLE001
+            pass
+        await context.bot.send_message(chat_id=chat_id, text=summary[:4000], parse_mode=ParseMode.HTML)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("Ommaviy ish xatosi: %s", exc)
+        try:
+            await status.edit_text(
+                "Xatolik yuz berdi \U0001f614\nQaytadan urinib ko'ring yoki /cancel bilan boshidan boshlang."
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        return
+    finally:
+        _BUSY.pop(user.id, None)
+        for r in results:
+            p = (r or {}).get("path")
+            if p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+        for zp in zips:
+            try:
+                os.remove(zp)
+            except OSError:
+                pass
+        for st in stamps:
+            await asyncio.to_thread(workflow.cleanup_images, st)
+
+    await context.bot.send_message(
+        chat_id=chat_id,
         text="Yana biror ish kerakmi? Pastdagi tugmalardan tanlang.",
         reply_markup=bottom_menu(),
     )
@@ -2382,7 +2625,19 @@ def main():
     print(f"Jurnal fayli: {log_path}")
 
     # concurrent_updates: bir foydalanuvchining uzoq ishi boshqalarni kutdirmasin
-    app = ApplicationBuilder().token(config.BOT_TOKEN).concurrent_updates(16).build()
+    async def _post_init(application):
+        # asyncio.to_thread uchun standart oqimlar soni kam (kichik serverda 5-6 ta):
+        # ommaviy ishda hamma ish parallel yurishi uchun kattaroq hovuz beramiz
+        from concurrent.futures import ThreadPoolExecutor
+
+        asyncio.get_running_loop().set_default_executor(
+            ThreadPoolExecutor(max_workers=64, thread_name_prefix="bot")
+        )
+
+    app = (
+        ApplicationBuilder().token(config.BOT_TOKEN).concurrent_updates(16)
+        .post_init(_post_init).build()
+    )
 
     conv = ConversationHandler(
         entry_points=[CommandHandler("start", start)],
@@ -2508,10 +2763,6 @@ def main():
         allow_reentry=True,
     )
 
-    app.add_handler(mustaqil_conv)
-    app.add_handler(topup_conv)
-    app.add_handler(pay_admin_handler)
-    app.add_handler(balans_handler)
     app.add_handler(CallbackQueryHandler(lang_callback, pattern="^lang:"))
     # Zaxira: reja/rasm soni tugmalari suhbat holatidan qat'i nazar ishlaydi
     app.add_handler(

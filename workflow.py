@@ -36,7 +36,7 @@ def _safe(text, limit=40):
     return text[:limit].strip("_") or "rasm"
 
 
-def build_work(kind, topic, info, size, plan, use_images=True, stamp="", force_offline=False, lang="uz", img_target=None, source=""):
+def build_work(kind, topic, info, size, plan, use_images=True, stamp="", force_offline=False, lang="uz", img_target=None, source="", allow_offline=True):
     """
     Qaytaradi: (data, mode, note)
       mode: 'ai' yoki 'offline'
@@ -59,6 +59,10 @@ def build_work(kind, topic, info, size, plan, use_images=True, stamp="", force_o
             note = str(exc)[:300]
         except Exception as exc:  # noqa: BLE001
             note = f"Kutilmagan xato: {exc}"[:300]
+
+    if data is None and not allow_offline:
+        # Ommaviy rejim: sifatsiz oflayn shablon o'rniga aniq xato beramiz
+        raise AIError(note or "AI javob bermadi")
 
     if data is None:
         if lang and lang != "uz":

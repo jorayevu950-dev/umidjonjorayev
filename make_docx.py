@@ -18,7 +18,10 @@ import i18n
 from docx.shared import Cm, Pt, RGBColor
 
 FONT = "Times New Roman"
-SIZE = 14
+SIZE = 14            # asosiy matn
+HEADING_SIZE = 15    # barcha sarlavhalar (Times New Roman, qalin)
+INDENT_CM = 1.0      # abzats boshi (xat boshi)
+TEXT_WIDTH_CM = 16.5  # A4: 21 - 3 (chap) - 1.5 (o'ng)
 
 
 def _set_run_font(run, size=SIZE, bold=False, name=FONT):
@@ -47,6 +50,11 @@ def _style_font(style, size=SIZE, bold=False):
         rpr.append(rfonts)
     for attr in ("w:ascii", "w:hAnsi", "w:cs", "w:eastAsia"):
         rfonts.set(qn(attr), FONT)
+    # Mavzuli shrift (majorHAnsi va h.k.) oddiy shriftdan USTUN turadi - sarlavhalar
+    # Times New Roman bo'lmay qolardi. Ularni olib tashlaymiz.
+    for attr in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
+        if rfonts.get(qn(attr)) is not None:
+            del rfonts.attrib[qn(attr)]
 
 
 def _para(doc, text="", align=WD_ALIGN_PARAGRAPH.JUSTIFY, indent=True,
@@ -57,7 +65,7 @@ def _para(doc, text="", align=WD_ALIGN_PARAGRAPH.JUSTIFY, indent=True,
     pf.line_spacing = spacing
     pf.space_before = Pt(before)
     pf.space_after = Pt(after)
-    pf.first_line_indent = Cm(1.25) if indent else Cm(0)
+    pf.first_line_indent = Cm(INDENT_CM) if indent else Cm(0)
     if text:
         run = p.add_run(text)
         _set_run_font(run, size=size, bold=bold)
@@ -160,6 +168,28 @@ def _update_fields_on_open(doc):
     settings.append(update)
 
 
+def _toc_styles(doc):
+    """Word'ning "toc 1" va "toc 2" uslublari: abzats boshi YO'Q, Times New Roman."""
+    from docx.enum.style import WD_STYLE_TYPE
+
+    normal = doc.styles["Normal"]
+    for level, left in ((1, 0.0), (2, 0.5)):
+        name = "toc %d" % level
+        try:
+            st = doc.styles[name]
+        except KeyError:
+            st = doc.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+        st.base_style = normal
+        _style_font(st, SIZE, bold=False)
+        pf = st.paragraph_format
+        pf.first_line_indent = Cm(0)
+        pf.left_indent = Cm(left)
+        pf.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        pf.line_spacing = 1.5
+        pf.space_before = Pt(0)
+        pf.space_after = Pt(0)
+
+
 def _safe_filename(text, limit=40):
     text = re.sub(r"[\\/:*?\"<>|]", "", text)
     text = re.sub(r"\s+", "_", text.strip())
@@ -258,11 +288,11 @@ def create_document(data, out_dir):
     npf.line_spacing = 1.5
     npf.space_before = Pt(0)
     npf.space_after = Pt(0)
-    npf.first_line_indent = Cm(1.25)
+    npf.first_line_indent = Cm(INDENT_CM)
     npf.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
 
     h1 = doc.styles["Heading 1"]
-    _style_font(h1, SIZE, bold=True)
+    _style_font(h1, HEADING_SIZE, bold=True)
     h1.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
     h1.paragraph_format.first_line_indent = Cm(0)
     h1.paragraph_format.space_before = Pt(0)
@@ -271,13 +301,17 @@ def create_document(data, out_dir):
     h1.paragraph_format.keep_with_next = True
 
     h2 = doc.styles["Heading 2"]
-    _style_font(h2, SIZE, bold=True)
+    _style_font(h2, HEADING_SIZE, bold=True)
     h2.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
-    h2.paragraph_format.first_line_indent = Cm(1.25)
+    h2.paragraph_format.first_line_indent = Cm(INDENT_CM)
     h2.paragraph_format.space_before = Pt(12)
     h2.paragraph_format.space_after = Pt(6)
     h2.paragraph_format.line_spacing = 1.5
     h2.paragraph_format.keep_with_next = True
+
+    # Mundarija uslublari: Word mundarijani yangilaganda SHU uslublarni qo'llaydi,
+    # shuning uchun abzats boshi (chekinish) bo'lmaydi.
+    _toc_styles(doc)
 
     # Mualliflik ma'lumotlari
     cp = doc.core_properties
@@ -292,7 +326,8 @@ def create_document(data, out_dir):
 
     # 2. Mundarija
     _add_page_break(doc)
-    _para(doc, i18n.t(lang, "toc"), align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, bold=True, after=12)
+    _para(doc, i18n.t(lang, "toc"), align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, bold=True,
+          size=HEADING_SIZE, after=12)
     toc_para = doc.add_paragraph()
     toc_para.paragraph_format.first_line_indent = Cm(0)
     _add_field(toc_para, 'TOC \\o "1-2" \\h \\z \\u',

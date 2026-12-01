@@ -148,8 +148,15 @@ def progress_snapshot():
 
 
 # Umumiy vaqt byudjeti (ai_document / ai_presentation ichida tekshiriladi)
+def set_budget(seconds):
+    """Shu so'rov (kontekst) uchun matn yozish byudjetini belgilaydi (ommaviy rejimda katta)."""
+    _ctx()["budget"] = int(seconds)
+
+
 def _start_budget(seconds=None):
-    _ctx()["deadline"] = time.time() + max(30, int(seconds or config.AI_BUDGET))
+    ctx = _ctx()
+    sec = seconds or ctx.get("budget") or config.AI_BUDGET
+    ctx["deadline"] = time.time() + max(30, int(sec))
 
 
 def _stop_budget():
@@ -565,6 +572,7 @@ def _call(prompt, max_tokens=8000, json_mode=True, system=None, temperature=None
     explicit = attempts is not None
     if not explicit:
         attempts = max(2, config.AI_ATTEMPTS)
+    explicit_timeout = timeout is not None
     timeout = timeout or config.AI_TIMEOUT
 
     _guard()
@@ -578,7 +586,9 @@ def _call(prompt, max_tokens=8000, json_mode=True, system=None, temperature=None
     if config.ANTHROPIC_API_KEY and not _is_dead("claude"):
         text, errs = _try_provider(
             "claude: ", _models_of(config.ANTHROPIC_MODEL, config.ANTHROPIC_MODEL_FALLBACKS),
-            _anthropic_once, prompt, max_tokens, json_mode, system, temperature, timeout,
+            _anthropic_once, prompt, max_tokens, json_mode, system, temperature,
+            # uzun matn (bob) Claude'da 50 soniyadan oshishi mumkin - odatiy kutishni uzaytiramiz
+            timeout if explicit_timeout else max(timeout, int(getattr(config, "ANTHROPIC_TIMEOUT", 90))),
             attempts if explicit else max(attempts, 3), "claude",
         )
         if text is not None:
