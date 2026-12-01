@@ -20,6 +20,7 @@ import os
 import re
 import socket
 import time
+import zipfile
 
 from telegram import (
     Document,
@@ -33,6 +34,7 @@ from telegram import (
 from telegram.constants import ParseMode
 from telegram.ext import (
     ApplicationBuilder,
+    ApplicationHandlerStop,
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
@@ -62,6 +64,8 @@ from make_docx import create_document
 from make_pptx import create_presentation
 from storage import Storage
 
+import payments
+
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     level=logging.INFO,
@@ -80,32 +84,20 @@ storage = Storage(config.DB_PATH)
 
 _LOCK_SOCKET = None
 
-VERSION = "v9.0"
+VERSION = "v9.1-payments"
 MENU, TOPIC, FAN, SIZE, TITUL, INFO, PLAN, R_PHOTO, R_BG, R_DRESS, R_REF, FEEDBACK, \
     BOOK_ASK, BOOK_TEXT, SOLVE_SUB, SOLVE_TEXT, OCR_PHOTO, PDF_PHOTO, ZIP_FILES, OBY_ASK, OBY_WORK, OBY_REL, OBY_PHOTO = range(23)
 
 
 def _admin_id():
-    """Administrator ID: keys.txt dagi ADMIN_ID yoki birinchi /start qilgan egasi."""
-    aid = int(getattr(config, "ADMIN_ID", 0) or 0)
-    if aid:
-        return aid
     try:
-        val = storage.get_meta("admin_id", "")
-        return int(val) if str(val).strip() else 0
-    except Exception:  # noqa: BLE001
+        return int(os.environ.get("ADMIN_ID") or getattr(config, "ADMIN_ID", 0) or 0)
+    except (TypeError, ValueError):
         return 0
 
 
 def _claim_admin(user):
-    """Agar admin hali belgilanmagan bo'lsa - shu foydalanuvchini admin qiladi."""
-    if _admin_id():
-        return False
-    try:
-        storage.set_meta("admin_id", str(user.id))
-        return True
-    except Exception:  # noqa: BLE001
-        return False
+    return False  # Only the owner's explicit Railway ADMIN_ID grants admin rights.
 
 
 async def _notify_admin(context, text):
@@ -275,6 +267,7 @@ def main_menu(user_id=None):
         ],
         [InlineKeyboardButton("🌐 Til / Язык / Language", callback_data="lang_menu")],
         [InlineKeyboardButton("📁 Mening ishlarim", callback_data="my")],
+        [InlineKeyboardButton("💳 Balans va to'lov", callback_data="pay:balance")],
         [InlineKeyboardButton("🌐 Saytni ochish", url=SITE_URL)],
     ]
     if user_id and int(user_id) == _admin_id():
@@ -296,6 +289,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         HELLO, reply_markup=bottom_menu(), parse_mode=ParseMode.HTML
     )
 
+    await update.message.reply_text(_balance_text(user.id), reply_markup=_pay_kb(), parse_mode=ParseMode.HTML)
+    if user.id == _admin_id():
+        await update.message.reply_text("Admin: /tolovlar, /tasdiq USER_ID, /rad USER_ID, /balans USER_ID, /buyurtmalar. O‘zingiz uchun ishlar bepul.")
     if claimed:
         await update.message.reply_text(
             "🔐 Siz <b>administrator</b> etib belgilandingiz.\n\n"
@@ -333,7 +329,7 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "5️⃣ Bot rejani taklif qiladi — tasdiqlaysiz (yoki o'zgartirasiz)\n\n"
             "Natijada rasmlar bilan tayyor <b>.pptx</b> yoki <b>.docx</b> fayl keladi.\n\n"
             f"{mode}\n"
-            f"Kuniga bepul limit: <b>{config.DAILY_LIMIT} ta</b> ish.\n"
+            "Slayd va mustaqil ish — pullik. Narxlar: /narxlar. Balans: /balans.\n"
             "Bekor qilish uchun /cancel",
             reply_markup=main_menu(),
             parse_mode=ParseMode.HTML,
@@ -698,14 +694,11 @@ async def skip_fan(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def _ask_pages(message, context):
-    """Bet/slayd sonini foydalanuvchi o'zi yozadi (5-30)."""
     unit = "slayd" if context.user_data.get("kind") == "prezentatsiya" else "bet"
-    await message.reply_text(
-        "<b>Nechi " + unit + " kerak?</b>\n\n"
-        "5 dan 30 gacha raqam yozing (masalan: <code>12</code> yoki <code>30</code>).\n"
-        "Tugma yo'q — faqat o'zingiz xohlagan sonni yozasiz.",
-        parse_mode=ParseMode.HTML,
-    )
+    minimum = 10 if context.user_data.get("kind") in payments.PAID_KINDS else 5
+    await message.reply_text("Nechta %s kerak? %d–30 oralig‘ida raqam yozing." % (unit, minimum))
+    if minimum == 10:
+        await message.reply_text(payments.prices_html(), parse_mode=ParseMode.HTML)
     return SIZE
 
 
@@ -1115,10 +1108,15 @@ async def get_pages(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Faqat raqam yozing, masalan: 12")
         return SIZE
     size = int(m.group())
-    if not (5 <= size <= 30):
-        await update.message.reply_text("Hajm 5 dan 30 gacha bo'lishi kerak. Qayta yozing:")
+    minimum = 10 if context.user_data.get("kind") in payments.PAID_KINDS else 5
+    if not (minimum <= size <= 30):
+        await update.message.reply_text("Hajm %d dan 30 gacha bo‘lishi kerak. Qayta yozing:" % minimum)
         return SIZE
     context.user_data["size"] = size
+    if context.user_data.get("kind") in payments.PAID_KINDS:
+        count = len(context.user_data.get("topics") or []) or 1
+        await update.message.reply_text("💵 Buyurtma: %d ta ish × %s so‘m = %s so‘m."
+            % (count, _money(payments.price_for(size)), _money(payments.price_for(size) * count)))
     await update.message.reply_text(
         "Hajm: <b>" + str(size) + "</b> ✅\n\n<b>Titul varaq kerakmi?</b>\n"
         "Titul varaq — muassasa, F.I.Sh va guruh yoziladigan birinchi sahifa.\n"
@@ -1574,6 +1572,14 @@ async def _batch_ask_images(message, context):
 
 async def _make_plan_step(message, context):
     """Hajm tanlangandan keyin reja tuzib, tasdiqlashga beradi."""
+    _uid = getattr(getattr(message, "chat", None), "id", 0)
+    _price = _unit_price(context)
+    _cnt = max(1, len(context.user_data.get("topics") or []))
+    if (_price and _uid and _uid != _admin_id()
+            and payments.get_balance(_uid) < _price * _cnt):
+        await _not_enough(context, _uid, _uid, _price * _cnt)
+        return PLAN
+
     if context.user_data.get("topics"):
         return await _batch_ask_images(message, context)
     kind = context.user_data.get("kind", "referat")
@@ -1656,6 +1662,405 @@ async def _safe_answer(query, *args, **kwargs):
         if "too old" in low or "query id is invalid" in low or "timeout expired" in low:
             return
         raise
+
+
+# ---------------------------------------------------------------------------
+# 5a. To'lov va balans (qo'lda tasdiqlash)
+# ---------------------------------------------------------------------------
+PAY_TIERS = (3000, 4000, 5000, 6000)
+_DELIVERED = {}
+
+
+def _money(n):
+    return payments.fmt(n)
+
+
+def _pay_kb():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("➕ Hisobni to'ldirish", callback_data="pay:topup")],
+        [InlineKeyboardButton("\U0001f4dc To'lovlar tarixi", callback_data="pay:history")],
+    ])
+
+
+def _amount_kb():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(_money(p) + " so'm", callback_data="pay:amt:%d" % p)
+         for p in PAY_TIERS[:2]],
+        [InlineKeyboardButton(_money(p) + " so'm", callback_data="pay:amt:%d" % p)
+         for p in PAY_TIERS[2:]],
+        [InlineKeyboardButton("✍️ Boshqa summa", callback_data="pay:amt:other")],
+    ])
+
+
+def _card_text(amount=None):
+    card, owner = payments.card_info()
+    lines = ["\U0001f4b3 <b>To'lov kartasi</b>"]
+    if card:
+        lines.append("<code>%s</code>" % html.escape(card))
+        if owner:
+            lines.append("Egasi: <b>%s</b>" % html.escape(owner))
+    else:
+        lines.append("⚠️ Karta sozlanmagan — administratorga yozing.")
+    if amount:
+        lines.append("Summa: <b>%s so'm</b>" % _money(amount))
+    return "\n".join(lines)
+
+
+def _balance_text(uid):
+    return ("\U0001f4b3 <b>Balansingiz:</b> %s so'm\n\n" % _money(payments.get_balance(uid))
+            + payments.prices_html())
+
+
+async def _not_enough(context, chat_id, uid, price):
+    text = (
+        "\U0001f4b3 <b>Balans yetarli emas</b>\n\n"
+        "Kerak: <b>%s</b> so'm\nBalansda: <b>%s</b> so'm\n\n%s\n\n"
+        "To'lovni amalga oshirib, <b>chekni (skrinshot yoki PDF) shu chatga yuboring</b>. "
+        "Admin tasdiqlagach balansingiz to'ladi va ishni qayta boshlashingiz mumkin."
+        % (_money(price), _money(payments.get_balance(uid)), _card_text(price))
+    )
+    await context.bot.send_message(
+        chat_id=chat_id, text=text, parse_mode=ParseMode.HTML,
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("\U0001f4e4 Chek yuborish", callback_data="pay:amt:%d" % price)
+        ]]),
+    )
+
+
+def _unit_price(context):
+    if context.user_data.get("kind") not in payments.PAID_KINDS:
+        return 0
+    try:
+        size = int(context.user_data.get("size") or 10)
+    except (TypeError, ValueError):
+        size = 10
+    return payments.price_for(size)
+
+
+def _reserve(user, context, count=1):
+    """None = pul yetmadi, '' = bepul (admin), aks holda buyurtma ID."""
+    price = _unit_price(context)
+    if price <= 0 or user.id == _admin_id():
+        return ""
+    return payments.reserve(user.id, price, count)
+
+
+async def _notify_admin_topup(context, user, tid, amount, file_id, kind):
+    aid = _admin_id()
+    if not aid:
+        return
+    kb = InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ Tasdiqlash", callback_data="pay:ok:%d" % tid),
+        InlineKeyboardButton("❌ Rad etish", callback_data="pay:no:%d" % tid),
+    ]])
+    text = (
+        "\U0001f4b0 <b>Yangi to'lov cheki</b>\n\n"
+        "Foydalanuvchi: %s\nID: <code>%d</code>\nSumma: <b>%s so'm</b>\n"
+        "Balansda: %s so'm\nSo'rov: #%d"
+        % (html.escape(user.full_name or "-"), user.id, _money(amount),
+           _money(payments.get_balance(user.id)), tid)
+    )
+    try:
+        if kind == "photo":
+            await context.bot.send_photo(chat_id=aid, photo=file_id, caption=text,
+                                         reply_markup=kb, parse_mode=ParseMode.HTML)
+        else:
+            await context.bot.send_document(chat_id=aid, document=file_id, caption=text,
+                                            reply_markup=kb, parse_mode=ParseMode.HTML)
+    except Exception:  # noqa: BLE001
+        log.exception("Admin to'lov xabari yuborilmadi")
+        await context.bot.send_message(chat_id=aid, text=text, reply_markup=kb,
+                                       parse_mode=ParseMode.HTML)
+
+
+async def pay_callback(update, context):
+    query = update.callback_query
+    await _safe_answer(query)
+    uid = update.effective_user.id
+    data = query.data
+
+    if data == "pay:balance":
+        await query.message.reply_text(_balance_text(uid), reply_markup=_pay_kb(),
+                                       parse_mode=ParseMode.HTML)
+        return MENU
+    if data.startswith("pay:amt:") or data == "pay:topup":
+        if not _admin_id() or not payments.card_info()[0]:
+            await query.message.reply_text("To‘lov sozlamalari tayyor emas. Administratorga yozing.")
+            return MENU
+    if data == "pay:topup":
+        await query.message.reply_text(
+            "Qancha summa to'laysiz?\n<i>Kerakli summani tanlang yoki o'zingiz yozing.</i>",
+            reply_markup=_amount_kb(), parse_mode=ParseMode.HTML)
+        return MENU
+    if data == "pay:history":
+        rows = payments.user_topups(uid, 10)
+        if not rows:
+            text = "Hozircha to'lovlar yo'q."
+        else:
+            st = {"pending": "⏳ kutilmoqda", "approved": "✅ tasdiqlangan",
+                  "rejected": "❌ rad etilgan"}
+            text = "\U0001f4dc <b>So'nggi to'lovlaringiz</b>\n\n" + "\n".join(
+                "#%d — %s so'm — %s" % (r["id"], _money(r["amount"]),
+                                                st.get(r["status"], r["status"]))
+                for r in rows)
+        await query.message.reply_text(text, parse_mode=ParseMode.HTML)
+        return MENU
+    if data.startswith("pay:amt:"):
+        val = data.split(":", 2)[2]
+        context.user_data.pop("pay_wait_amount", None)
+        if val == "other":
+            context.user_data["pay_amount"] = None
+            context.user_data["pay_wait_amount"] = True
+            context.user_data["pay_amount_at"] = time.time()
+            await query.message.reply_text("Summani so'mda yozing (masalan: 3500).")
+            return MENU
+        try:
+            amount = int(val)
+        except ValueError:
+            return MENU
+        if not payments.TOPUP_MIN <= amount <= payments.TOPUP_MAX:
+            await query.message.reply_text("Summa 3 000 — 1 000 000 so'm oralig'ida bo'lsin.")
+            return MENU
+        context.user_data["pay_amount"] = amount
+        context.user_data["pay_amount_at"] = time.time()
+        await query.message.reply_text(
+            "%s\n\nChekni (skrinshot yoki PDF) shu chatga yuboring." % _card_text(amount),
+            parse_mode=ParseMode.HTML)
+        return MENU
+    return MENU
+
+
+async def pay_receipt_gate(update, context):
+    """Chekni qabul qilish. Faqat summa tanlanganda ishlaydi."""
+    msg = update.effective_message
+    if msg is None:
+        return
+    amount = context.user_data.get("pay_amount")
+    waiting = bool(context.user_data.get("pay_wait_amount"))
+    stamp = context.user_data.get("pay_amount_at") or 0
+    if amount is None and not waiting:
+        return
+    if not stamp or time.time() - stamp > 1800:
+        context.user_data.pop("pay_amount", None)
+        context.user_data.pop("pay_wait_amount", None)
+        context.user_data.pop("pay_amount_at", None)
+        return
+    uid = update.effective_user.id
+
+    if waiting and msg.text:
+        digits = re.sub(r"[^0-9]", "", msg.text)
+        if not digits or len(digits) > 7:
+            await msg.reply_text("Faqat raqam yozing, masalan: 3500")
+            raise ApplicationHandlerStop
+        amount = int(digits)
+        if not payments.TOPUP_MIN <= amount <= payments.TOPUP_MAX:
+            await msg.reply_text("Summa %s — %s so'm oralig'ida bo'lsin."
+                                 % (_money(payments.TOPUP_MIN), _money(payments.TOPUP_MAX)))
+            raise ApplicationHandlerStop
+        context.user_data["pay_amount"] = amount
+        context.user_data["pay_amount_at"] = time.time()
+        context.user_data.pop("pay_wait_amount", None)
+        await msg.reply_text(
+            "%s\n\nChekni (skrinshot yoki PDF) shu chatga yuboring." % _card_text(amount),
+            parse_mode=ParseMode.HTML)
+        raise ApplicationHandlerStop
+
+    file_id = kind = uniq = None
+    if msg.photo:
+        file_id, kind, uniq = msg.photo[-1].file_id, "photo", msg.photo[-1].file_unique_id
+    elif msg.document:
+        if msg.document.mime_type not in ("application/pdf", "image/jpeg", "image/png"):
+            await msg.reply_text("Chek JPG, PNG yoki PDF bo‘lsin.")
+            raise ApplicationHandlerStop
+        file_id, kind, uniq = msg.document.file_id, "document", msg.document.file_unique_id
+    if not file_id:
+        await msg.reply_text("Chekni rasm yoki PDF fayl qilib yuboring.")
+        raise ApplicationHandlerStop
+    if not amount:
+        await msg.reply_text("Avval summani tanlang: /balans → Hisobni to'ldirish")
+        raise ApplicationHandlerStop
+    try:
+        tid = payments.create_topup(uid, amount, file_id, kind, uniq)
+    except ValueError as exc:
+        await msg.reply_text("⚠️ " + str(exc))
+        raise ApplicationHandlerStop
+
+    context.user_data.pop("pay_amount", None)
+    context.user_data.pop("pay_wait_amount", None)
+    context.user_data.pop("pay_amount_at", None)
+    await msg.reply_text(
+        "✅ <b>Chek qabul qilindi</b>\nSo'rov: #%d\nSumma: <b>%s so'm</b>\n\n"
+        "Admin tekshirib tasdiqlaydi — tasdiqlangach xabar keladi."
+        % (tid, _money(amount)), parse_mode=ParseMode.HTML)
+    await _notify_admin_topup(context, update.effective_user, tid, amount, file_id, kind)
+    raise ApplicationHandlerStop
+
+
+async def pay_admin_decision(update, context):
+    query = update.callback_query
+    if update.effective_user.id != _admin_id():
+        await _safe_answer(query, "Bu faqat admin uchun", show_alert=True)
+        return MENU
+    await _safe_answer(query)
+    ok = query.data.startswith("pay:ok:")
+    try:
+        tid = int(query.data.rsplit(":", 1)[1])
+    except ValueError:
+        return MENU
+    res = payments.decide_topup(tid, update.effective_user.id, ok)
+    if res is None:
+        await query.message.reply_text("ℹ️ #%d allaqachon ko'rilgan." % tid)
+        return MENU
+    mark = "✅ Tasdiqlandi" if ok else "❌ Rad etildi"
+    try:
+        if query.message.caption is not None:
+            await query.message.edit_caption(
+                caption=(query.message.caption + "\n\n" + mark + " — #%d" % tid)[:1000])
+        else:
+            await query.message.edit_text((query.message.text or "") + "\n\n" + mark + " — #%d" % tid)
+    except Exception:  # noqa: BLE001
+        pass
+    if ok:
+        bal = payments.get_balance(res["user_id"])
+        await context.bot.send_message(
+            chat_id=res["user_id"],
+            text=("✅ <b>To'lov tasdiqlandi</b>\nSumma: <b>%s so'm</b>\n"
+                  "Balansingiz: <b>%s so'm</b>\n\nEndi ishni boshlashingiz mumkin."
+                  % (_money(res["amount"]), _money(bal))),
+            parse_mode=ParseMode.HTML)
+    else:
+        await context.bot.send_message(
+            chat_id=res["user_id"],
+            text=("❌ <b>To'lov rad etildi</b> (#%d)\nChek tasdiqlanmadi. "
+                  "Savol bo'lsa adminga yozing." % tid),
+            parse_mode=ParseMode.HTML)
+    return MENU
+
+
+async def balance_cmd(update, context):
+    uid = update.effective_user.id
+    arg = (context.args or [""])[0]
+    if arg and uid == _admin_id():
+        target = int(re.sub(r"[^0-9]", "", arg) or 0)
+        if target:
+            await update.message.reply_text(
+                "Foydalanuvchi <code>%d</code> balansi: <b>%s so'm</b>"
+                % (target, _money(payments.get_balance(target))),
+                parse_mode=ParseMode.HTML)
+            return MENU
+    await update.message.reply_text(_balance_text(uid), reply_markup=_pay_kb(),
+                                    parse_mode=ParseMode.HTML)
+    return MENU
+
+
+async def prices_cmd(update, context):
+    await update.message.reply_text(payments.prices_html(), parse_mode=ParseMode.HTML)
+
+
+async def tolovlar_cmd(update, context):
+    if update.effective_user.id != _admin_id():
+        return
+    rows = payments.pending_topups(limit=10)
+    if not rows:
+        await update.message.reply_text("⏳ Kutilayotgan to'lov yo'q.")
+        return
+    for r in rows:
+        kb = InlineKeyboardMarkup([[
+            InlineKeyboardButton("✅ Tasdiqlash", callback_data="pay:ok:%d" % r["id"]),
+            InlineKeyboardButton("❌ Rad etish", callback_data="pay:no:%d" % r["id"]),
+        ]])
+        text = "#%d — ID <code>%d</code>, <b>%s so'm</b>" % (r["id"], r["user_id"], _money(r["amount"]))
+        try:
+            if r.get("file_kind") == "photo":
+                await update.message.reply_photo(photo=r["file_id"], caption=text,
+                                                 reply_markup=kb, parse_mode=ParseMode.HTML)
+            else:
+                await update.message.reply_document(document=r["file_id"], caption=text,
+                                                    reply_markup=kb, parse_mode=ParseMode.HTML)
+        except Exception:  # noqa: BLE001
+            await update.message.reply_text(text, reply_markup=kb, parse_mode=ParseMode.HTML)
+
+
+async def confirm_cmd(update, context):
+    if update.effective_user.id != _admin_id():
+        await update.message.reply_text("Bu buyruq faqat admin uchun.")
+        return
+    try:
+        uid = int(context.args[0])
+        tid = int(context.args[1]) if len(context.args) > 1 else None
+    except (IndexError, ValueError):
+        await update.message.reply_text("Format: /tasdiq USER_ID [CHEK_ID] yoki /rad USER_ID [CHEK_ID]")
+        return
+    rows = payments.pending_topups(uid)
+    if tid is None:
+        if len(rows) != 1:
+            await update.message.reply_text("Bu ID uchun %d ta kutilayotgan chek bor. /tolovlar orqali CHEK_ID ni tanlang." % len(rows))
+            return
+        tid = rows[0]["id"]
+    request = payments.get_topup(tid)
+    if not request or request["user_id"] != uid:
+        await update.message.reply_text("Chek ID va foydalanuvchi ID mos emas.")
+        return
+    approve = update.message.text.split()[0].split("@")[0] == "/tasdiq"
+    row = payments.decide_topup(tid, _admin_id(), approve)
+    if row is None:
+        await update.message.reply_text("Chek avval ko‘rilgan yoki topilmadi.")
+        return
+    await update.message.reply_text("✅ Tasdiqlandi." if approve else "❌ Rad etildi.")
+    try:
+        await context.bot.send_message(chat_id=uid, text=(
+            "✅ To‘lov tasdiqlandi: %s so‘m. Balans: %s so‘m. /start bilan ishni boshlang."
+            % (_money(row["amount"]), _money(payments.get_balance(uid)))) if approve else
+            "❌ Chek rad etildi. Balansingiz o‘zgarmadi.")
+    except Exception:
+        log.warning("Foydalanuvchiga tasdiq xabari yuborilmadi")
+
+
+async def unfinished_cmd(update, context):
+    if update.effective_user.id != _admin_id():
+        return
+    rows = payments.held_orders()
+    if not rows:
+        await update.message.reply_text("Tugallanmagan buyurtma yo‘q.")
+        return
+    for r in rows:
+        await update.message.reply_text("Buyurtma: %s\nID: %d, band: %s so‘m.\nServer uzilgan bo‘lsa, fayl yuborilganini tekshiring.\nQaytarish: /qaytar %s"
+            % (r["id"], r["user_id"], _money(r["quantity"] * r["unit_price"]), r["id"]))
+
+
+async def refund_cmd(update, context):
+    if update.effective_user.id != _admin_id():
+        return
+    if not context.args:
+        await update.message.reply_text("Format: /qaytar BUYURTMA_ID. Avval /buyurtmalar orqali tekshiring.")
+        return
+    oid = context.args[0]
+    if oid in _ACTIVE_ORDERS:
+        await update.message.reply_text("Bu buyurtma hozir ishlanmoqda. Tugashini kuting.")
+        return
+    amount = payments.settle(oid, 0)
+    await update.message.reply_text("Qaytarildi: %s so‘m." % _money(amount))
+
+
+async def pay_dispatch(update, context):
+    try:
+        if update.effective_chat.type != "private":
+            await update.effective_message.reply_text("To‘lov uchun botning shaxsiy chatiga yozing.")
+            return
+        if update.callback_query:
+            if re.match(r"^pay:(ok|no):", update.callback_query.data):
+                await pay_admin_decision(update, context)
+            else:
+                await pay_callback(update, context)
+        else:
+            command = update.message.text.split()[0].split("@")[0]
+            handlers = {"/balans": balance_cmd, "/narxlar": prices_cmd,
+                        "/tolovlar": tolovlar_cmd, "/tasdiq": confirm_cmd,
+                        "/rad": confirm_cmd, "/buyurtmalar": unfinished_cmd,
+                        "/qaytar": refund_cmd}
+            await handlers[command](update, context)
+    finally:
+        raise ApplicationHandlerStop
 
 
 async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1779,7 +2184,7 @@ async def _heartbeat(status, started, stop_evt):
 _BUSY = {}  # user_id -> boshlangan vaqt (bir foydalanuvchi bir vaqtda bitta ish)
 
 
-async def _generate(update, context, plan, use_images, via_message=None, img_target=None, **kwargs):
+async def _generate_inner(update, context, plan, use_images, via_message=None, img_target=None, **kwargs):
     source_text = (context.user_data.get("source") or "")[:8000]
     user = update.effective_user
     kind = context.user_data.get("kind", "referat")
@@ -1788,7 +2193,7 @@ async def _generate(update, context, plan, use_images, via_message=None, img_tar
     size = context.user_data.get("size", 10)
 
     used_today = storage.today_count(user.id)
-    if used_today >= config.DAILY_LIMIT:
+    if user.id != _admin_id() and kind not in payments.PAID_KINDS and used_today >= config.DAILY_LIMIT:
         await context.bot.send_message(
             chat_id=update.effective_chat.id,
             text=f"Bugungi bepul limit tugadi ({config.DAILY_LIMIT} ta).\nErtaga yana urinib ko'ring \U0001f64f",
@@ -1831,30 +2236,10 @@ async def _generate(update, context, plan, use_images, via_message=None, img_tar
                 timeout=config.GENERATE_TIMEOUT,
             )
         except asyncio.TimeoutError:
-            ai_engine.cancel_current()  # orqa fondagi AI so'rovlari davom etmasin
-            log.warning(
-                "AI %s soniyada javob bermadi - oflayn rejimga o'tildi",
-                config.GENERATE_TIMEOUT,
-            )
-            stop_evt.set()
-            hb.cancel()
-            ai_engine.progress_reset("tez rejimda tayyorlanmoqda")
-            stop_evt = asyncio.Event()
-            hb = asyncio.create_task(_heartbeat(status, started, stop_evt))
-            try:
-                await status.edit_text(
-                    "\u26a0\ufe0f AI sekinlashdi. Endi tez rejimda tayyorlanadi - 20-40 soniya..."
-                )
-            except Exception:  # noqa: BLE001
-                pass
-            data, mode, note = await asyncio.to_thread(
-                workflow.build_work, kind, topic, info, size, plan, use_images, stamp, True, lang, img_target, source_text
-            )
-            mode = "offline"
-            note = (
-                f"AI {config.GENERATE_TIMEOUT} soniyada javob bermadi "
-                "(sekin internet yoki xizmat bloklangan)"
-            )
+            ai_engine.cancel_current()
+            raise ai_engine.AIError("AI vaqtida javob bermadi. Oflayn fayl berilmaydi.")
+        if mode != "ai":
+            raise ai_engine.AIError("AI ishlamadi. Oflayn fayl berilmaydi.")
 
         path = await asyncio.wait_for(
             asyncio.to_thread(_save_file, data, kind), timeout=90
@@ -1868,8 +2253,7 @@ async def _generate(update, context, plan, use_images, via_message=None, img_tar
         if img_count == 0 and data.get("images_planned"):
             img_note = (
                 "\n\u26a0\ufe0f Rasmlar topilmadi (internet yoki Wikimedia ochilmadi).\n"
-                "Rasmni o'zingiz qo'shishingiz mumkin, yoki 3_DIAGNOSTIKA.bat ni ishlatib "
-                "tekshiring.\n"
+                "Mos rasm topilmasa, noto‘g‘ri rasm qo‘yilmaydi.\n"
             )
 
         img_line = (f"\U0001f5bc Rasmlar: {img_count} ta\n" if img_count else "")
@@ -1882,7 +2266,7 @@ async def _generate(update, context, plan, use_images, via_message=None, img_tar
             f"{img_note}\n"
             "Faylni ochib, o'z ma'lumotlaringiz bilan to'ldirishingiz mumkin.\n"
             "\U0001f4a1 Word'da mundarija uchun F9 ni bosing.\n\n"
-            f"Bugun yaratilgan ishlar: {used_today + 1}/{config.DAILY_LIMIT}"
+            f"Bugun yaratilgan ishlar: {used_today + 1}"
         )
 
         with open(path, "rb") as f:
@@ -1893,6 +2277,7 @@ async def _generate(update, context, plan, use_images, via_message=None, img_tar
                 parse_mode=ParseMode.HTML,
             )
 
+        _DELIVERED[user.id] = 1
         storage.log_work(user.id, kind, topic, os.path.basename(path))
         await status.delete()
 
@@ -1956,7 +2341,56 @@ def _batch_err(exc):
     return text[:90]
 
 
-async def _generate_batch(update, context, use_images, img_n, via_message=None):
+_PAY_BUSY = set()
+_ACTIVE_ORDERS = set()
+
+
+async def _paid_run(update, context, count, action):
+    uid = update.effective_user.id
+    if uid in _PAY_BUSY:
+        await context.bot.send_message(chat_id=update.effective_chat.id,
+            text="⏳ Oldingi ishingiz tayyorlanmoqda. Tugashini kuting.")
+        return False
+    _PAY_BUSY.add(uid)
+    order = None
+    price = 0
+    _DELIVERED[uid] = 0
+    try:
+        try:
+            price = _unit_price(context)
+        except (TypeError, ValueError):
+            await context.bot.send_message(chat_id=update.effective_chat.id,
+                text="Pullik ish uchun 10–30 bet/slayd tanlang. /start")
+            return False
+        order = _reserve(update.effective_user, context, count)
+        if order is None:
+            await _not_enough(context, update.effective_chat.id, uid, price * count)
+            return False
+        if order:
+            _ACTIVE_ORDERS.add(order)
+        return await action()
+    finally:
+        delivered = int(_DELIVERED.pop(uid, 0))
+        _PAY_BUSY.discard(uid)
+        _BUSY.pop(uid, None)
+        if order:
+            _ACTIVE_ORDERS.discard(order)
+            returned = payments.settle(order, delivered)
+            try:
+                await context.bot.send_message(chat_id=update.effective_chat.id,
+                    text="💳 Hisob: %s so‘m. Qaytarildi: %s so‘m. Balans: %s so‘m."
+                    % (_money(delivered * price), _money(returned), _money(payments.get_balance(uid))))
+            except Exception:
+                log.warning("Balans xabari yuborilmadi")
+
+
+async def _generate(update, context, plan, use_images, via_message=None, img_target=None, **kwargs):
+    return await _paid_run(update, context, 1, lambda: _generate_inner(
+        update, context, plan, use_images, via_message=via_message,
+        img_target=img_target, **kwargs))
+
+
+async def _generate_batch_inner(update, context, use_images, img_n, via_message=None):
     """Bir nechta mavzu: parallel tayyorlaydi va hammasini bitta ZIP qilib yuboradi."""
     user = update.effective_user
     chat_id = update.effective_chat.id
@@ -1969,7 +2403,7 @@ async def _generate_batch(update, context, use_images, img_n, via_message=None):
     daily = int(config.DAILY_LIMIT)
     used_today = storage.today_count(user.id)
 
-    if not is_admin:
+    if not is_admin and kind not in payments.PAID_KINDS:
         left = max(0, daily - used_today)
         if left <= 0:
             await context.bot.send_message(
@@ -2020,6 +2454,8 @@ async def _generate_batch(update, context, use_images, img_n, via_message=None):
                 workflow.build_work, kind, topic, dict(info), size, None, use_images,
                 stamps[i], False, lang, img_n, "", False,
             )
+            if mode != "ai":
+                raise ai_engine.AIError("AI ishlamadi. Oflayn fayl berilmaydi.")
             path = await asyncio.wait_for(asyncio.to_thread(_save_file, data, kind), timeout=90)
             return {"ok": True, "path": path}
         except asyncio.CancelledError:
@@ -2056,6 +2492,8 @@ async def _generate_batch(update, context, use_images, img_n, via_message=None):
             zip_base = f"{batch.safe_name(label)}_{len(ok_items)}ta_{base_stamp}"
             zips = await asyncio.to_thread(batch.make_zip_parts, files, zip_base, config.OUT_DIR)
             for k, zp in enumerate(zips, start=1):
+                with zipfile.ZipFile(zp) as sent_zip:
+                    delivered_in_part = sum(not item.is_dir() for item in sent_zip.infolist())
                 part = f" ({k}/{len(zips)}-qism)" if len(zips) > 1 else ""
                 caption = (
                     f"\u2705 <b>Tayyor!</b> {len(ok_items)} ta ish ZIP ichida{part}.\n"
@@ -2072,6 +2510,7 @@ async def _generate_batch(update, context, use_images, img_n, via_message=None):
                         read_timeout=120,
                         write_timeout=300,
                     )
+                _DELIVERED[user.id] = min(len(ok_items), _DELIVERED.get(user.id, 0) + delivered_in_part)
             for i, r in ok_items:
                 storage.log_work(user.id, kind, topics[i], os.path.basename(r["path"]))
 
@@ -2129,6 +2568,14 @@ async def _generate_batch(update, context, use_images, img_n, via_message=None):
         reply_markup=bottom_menu(),
     )
     context.user_data.clear()
+
+
+async def _generate_batch(update, context, use_images, img_n, via_message=None):
+    count = len(context.user_data.get("topics") or [])
+    if not count:
+        return False
+    return await _paid_run(update, context, count, lambda: _generate_batch_inner(
+        update, context, use_images, img_n, via_message=via_message))
 
 
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2600,6 +3047,9 @@ def main():
         print("=" * 62)
         return
 
+    if not _admin_id():
+        raise RuntimeError("Railway Variables da ADMIN_ID ni o‘z Telegram ID ingizga sozlang.")
+
     # Tarmoq javob bermasa cheksiz kutmaslik uchun umumiy chegara
     socket.setdefaulttimeout(45)
 
@@ -2767,6 +3217,11 @@ def main():
         allow_reentry=True,
     )
 
+    app.add_handler(CallbackQueryHandler(pay_dispatch, pattern="^pay:"), group=-2)
+    app.add_handler(CommandHandler(["balans", "narxlar", "tolovlar", "tasdiq", "rad", "buyurtmalar", "qaytar"],
+                                   pay_dispatch), group=-2)
+    app.add_handler(MessageHandler((filters.PHOTO | filters.Document.ALL | filters.TEXT)
+                                   & ~filters.COMMAND, pay_receipt_gate), group=-1)
     app.add_handler(CallbackQueryHandler(lang_callback, pattern="^lang:"))
     # Zaxira: reja/rasm soni tugmalari suhbat holatidan qat'i nazar ishlaydi
     app.add_handler(
