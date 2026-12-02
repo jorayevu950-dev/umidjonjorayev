@@ -1,11 +1,10 @@
 """Qo'lda to'lov, balans va atomar buyurtma hisobi. Telegramga bog'liq emas."""
-import contextlib
 import datetime
 import os
-import sqlite3
 import threading
 import uuid
 import config
+import db
 
 PAID_KINDS = {'prezentatsiya', 'mustaqil'}
 PRICE_TIERS = [(10, 11, 3000), (12, 17, 4000), (18, 24, 5000), (25, 30, 6000)]
@@ -14,6 +13,7 @@ _lock = threading.RLock()
 _DB_PATH = os.environ.get('PAYMENTS_DB_PATH') or os.path.join(
     os.environ.get('RAILWAY_VOLUME_MOUNT_PATH') or os.path.dirname(os.path.abspath(config.DB_PATH)),
     'payments.db')
+db.set_sqlite_path(config.DB_PATH)  # faqat DATABASE_URL bo'lmaganda (kompyuterda) ishlatiladi
 
 def fmt(n):
     return f'{int(n):,}'.replace(',', ' ')
@@ -43,38 +43,23 @@ def card_info():
         card = ' '.join(digits[i:i+4] for i in range(0, 16, 4))
     return card, owner
 
-@contextlib.contextmanager
-def _conn():
-    os.makedirs(os.path.dirname(os.path.abspath(_DB_PATH)), exist_ok=True)
-    con = sqlite3.connect(_DB_PATH, timeout=30)
-    con.row_factory = sqlite3.Row
-    try:
-        con.execute('BEGIN IMMEDIATE')
-        yield con
-        con.commit()
-    except BaseException:
-        con.rollback()
-        raise
-    finally:
-        con.close()
+_conn = db.tx
 
 def _now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
 
 def init():
     with _lock, _conn() as c:
-        c.execute('CREATE TABLE IF NOT EXISTS balances (user_id INTEGER PRIMARY KEY, balance INTEGER NOT NULL DEFAULT 0)')
-        c.execute("CREATE TABLE IF NOT EXISTS topups (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', file_id TEXT, file_kind TEXT, created_at TEXT)")
-        cols = {r['name'] for r in c.execute('PRAGMA table_info(topups)')}
-        for name, typ in [('receipt_key', 'TEXT'), ('admin_id', 'INTEGER'), ('decided_at', 'TEXT')]:
-            if name not in cols:
-                c.execute(f'ALTER TABLE topups ADD COLUMN {name} {typ}')
+        c.execute('CREATE TABLE IF NOT EXISTS balances (user_id BIGINT PRIMARY KEY, balance BIGINT NOT NULL DEFAULT 0)')
+        c.execute("CREATE TABLE IF NOT EXISTS topups (id %s, user_id BIGINT NOT NULL, amount BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', file_id TEXT, file_kind TEXT, created_at TEXT)" % db.ID_PK)
+        for name, typ in [('receipt_key', 'TEXT'), ('admin_id', 'BIGINT'), ('decided_at', 'TEXT')]:
+            db.ensure_column(c, 'topups', name, typ)
         c.execute('CREATE UNIQUE INDEX IF NOT EXISTS receipt_once ON topups(receipt_key) WHERE receipt_key IS NOT NULL')
-        c.execute('CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, delta INTEGER NOT NULL, reason TEXT, created_at TEXT)')
-        c.execute('CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, unit_price INTEGER NOT NULL, quantity INTEGER NOT NULL, status TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0, created_at TEXT, settled_at TEXT)')
+        c.execute('CREATE TABLE IF NOT EXISTS ledger (id %s, user_id BIGINT NOT NULL, delta BIGINT NOT NULL, reason TEXT, created_at TEXT)' % db.ID_PK)
+        c.execute('CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, user_id BIGINT NOT NULL, unit_price BIGINT NOT NULL, quantity INTEGER NOT NULL, status TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0, created_at TEXT, settled_at TEXT)')
 
 def _add(c, uid, amount, reason):
-    c.execute('INSERT INTO balances(user_id,balance) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance', (uid, amount))
+    c.execute('INSERT INTO balances(user_id,balance) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET balance=balances.balance+excluded.balance', (uid, amount))
     c.execute('INSERT INTO ledger(user_id,delta,reason,created_at) VALUES(?,?,?,?)', (uid, amount, reason, _now()))
 
 def get_balance(user_id):
@@ -94,8 +79,8 @@ def create_topup(user_id, amount, file_id, file_kind, receipt_key=None):
         pending = c.execute("SELECT COUNT(*) FROM topups WHERE user_id=? AND status='pending'", (uid,)).fetchone()[0]
         if pending >= 3:
             raise ValueError('3 ta chekingiz tasdiq kutmoqda. Admin javobini kuting.')
-        cur = c.execute('INSERT INTO topups(user_id,amount,file_id,file_kind,created_at,receipt_key) VALUES(?,?,?,?,?,?)', (uid, amount, file_id, file_kind, _now(), receipt_key))
-        return cur.lastrowid
+        cur = c.execute('INSERT INTO topups(user_id,amount,file_id,file_kind,created_at,receipt_key) VALUES(?,?,?,?,?,?) RETURNING id', (uid, amount, file_id, file_kind, _now(), receipt_key))
+        return int(cur.fetchone()[0])
 
 def get_topup(topup_id):
     with _lock, _conn() as c:
@@ -113,7 +98,7 @@ def pending_topups(user_id=None, limit=20):
 def decide_topup(topup_id, admin_id, approve):
     """Holat va balans BITTA tranzaksiyada. Ikki bosish ikki marta pul qo'shmaydi."""
     with _lock, _conn() as c:
-        row = c.execute('SELECT * FROM topups WHERE id=?', (int(topup_id),)).fetchone()
+        row = c.execute('SELECT * FROM topups WHERE id=?' + db.FOR_UPDATE, (int(topup_id),)).fetchone()
         if not row or row['status'] != 'pending':
             return None
         c.execute('UPDATE topups SET status=?,admin_id=?,decided_at=? WHERE id=?', ('approved' if approve else 'rejected', int(admin_id), _now(), int(topup_id)))
@@ -139,7 +124,7 @@ def reserve(user_id, unit_price, quantity=1):
 def settle(order_id, delivered):
     """Yuborilgan fayllar uchun pul qoldiradi, qolganini bir marta qaytaradi."""
     with _lock, _conn() as c:
-        row = c.execute('SELECT * FROM orders WHERE id=?', (order_id,)).fetchone()
+        row = c.execute('SELECT * FROM orders WHERE id=?' + db.FOR_UPDATE, (order_id,)).fetchone()
         if not row or row['status'] != 'held':
             return 0
         n = max(0, min(int(delivered), row['quantity']))
