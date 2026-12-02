@@ -1,0 +1,226 @@
+# -*- coding: utf-8 -*-
+"""
+Slaydlar uchun rasm topuvchi (kalitsiz, bepul manbalar: Wikimedia Commons va Openverse).
+
+fill_images(data, img_dir, stamp, target) - data["slides"] ichidagi har bir slaydning
+image_query'i bo'yicha rasm qidiradi, yuklaydi, kichraytiradi va slaydga "image" sifatida qo'shadi.
+Rasmlar bir-birini takrorlamaydi. Internet yoki manba ishlamasa - jim o'tib ketadi
+(prezentatsiya rasmsiz ham tayyor bo'ladi).
+"""
+
+import hashlib
+import io
+import json
+import logging
+import os
+import re
+import threading
+import time
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+log = logging.getLogger("slide_images")
+
+USER_AGENT = "TalabaYordamchisiBot/1.0 (education; Telegram bot) python-urllib"
+HTTP_TIMEOUT = 12
+MAX_DOWNLOAD = 8 * 1024 * 1024
+TOTAL_BUDGET = 60  # soniya
+
+_BAD_WORDS = re.compile(
+    r"\b(logo|flag|coat[ _]of[ _]arms|signature|icon|symbol|seal|emblem|stamp|banner|"
+    r"map|locator|diagram|chart|graph|screenshot|poster|cover|portrait of|scan)\b",
+    re.I,
+)
+
+
+def _http_get(url, timeout=HTTP_TIMEOUT, limit=MAX_DOWNLOAD):
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = resp.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("fayl juda katta")
+    return data
+
+
+def _json_get(url):
+    return json.loads(_http_get(url, limit=2 * 1024 * 1024).decode("utf-8", "replace"))
+
+
+# ---------------------------------------------------------------------------
+# Qidiruv manbalari
+# ---------------------------------------------------------------------------
+def _search_wikimedia(query, limit=10):
+    params = {
+        "action": "query", "format": "json", "generator": "search",
+        "gsrsearch": f"{query} filetype:bitmap", "gsrnamespace": "6", "gsrlimit": str(limit),
+        "prop": "imageinfo", "iiprop": "url|size|mime", "iiurlwidth": "1400",
+    }
+    url = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(params)
+    data = _json_get(url)
+    pages = list((data.get("query") or {}).get("pages", {}).values())
+    pages.sort(key=lambda p: p.get("index", 0))
+    out = []
+    for page in pages:
+        info = (page.get("imageinfo") or [{}])[0]
+        title = page.get("title", "")
+        mime = info.get("mime", "")
+        if mime not in ("image/jpeg", "image/png"):
+            continue
+        w, h = int(info.get("width") or 0), int(info.get("height") or 0)
+        out.append({
+            "key": "wm:" + title, "title": title, "w": w, "h": h,
+            "url": info.get("thumburl") or info.get("url"),
+        })
+    return out
+
+
+def _search_openverse(query, limit=10):
+    params = {"q": query, "page_size": str(limit), "mature": "false", "category": "photograph"}
+    url = "https://api.openverse.org/v1/images/?" + urllib.parse.urlencode(params)
+    data = _json_get(url)
+    out = []
+    for r in data.get("results") or []:
+        if str(r.get("filetype", "")).lower() not in ("jpg", "jpeg", "png"):
+            continue
+        out.append({
+            "key": "ov:" + str(r.get("id") or r.get("url")), "title": r.get("title") or "",
+            "w": int(r.get("width") or 0), "h": int(r.get("height") or 0),
+            "url": r.get("thumbnail") or r.get("url"),
+            "alt_url": r.get("url"),
+        })
+    return out
+
+
+def _acceptable(c):
+    if not c.get("url"):
+        return False
+    if _BAD_WORDS.search(c.get("title", "")):
+        return False
+    w, h = c.get("w", 0), c.get("h", 0)
+    if w and h:
+        if w < 600 or h < 380:
+            return False
+        ratio = w / h
+        if ratio < 0.7 or ratio > 2.3:
+            return False
+    return True
+
+
+def _candidates(query):
+    found = []
+    for fn in (_search_wikimedia, _search_openverse):
+        try:
+            found.extend(c for c in fn(query) if _acceptable(c))
+        except Exception as exc:  # noqa: BLE001
+            log.info("Rasm qidiruvi xato (%s): %s", fn.__name__, exc)
+    return found
+
+
+def _simplify(query):
+    words = re.findall(r"[A-Za-z][A-Za-z\-]+", query or "")
+    return " ".join(words[:3])
+
+
+# ---------------------------------------------------------------------------
+# Yuklash
+# ---------------------------------------------------------------------------
+def _download(url, path):
+    from PIL import Image
+
+    raw = _http_get(url)
+    with Image.open(io.BytesIO(raw)) as im:
+        im = im.convert("RGB")
+        w, h = im.size
+        if w < 500 or h < 320:
+            raise ValueError("rasm juda kichik")
+        if max(w, h) > 1400:
+            scale = 1400 / max(w, h)
+            im = im.resize((int(w * scale), int(h * scale)))
+        im.save(path, "JPEG", quality=86)
+    return path
+
+
+def _pick_for(query, used, rng_seed):
+    """Takrorlanmagan, mos keladigan rasmni topadi: [(candidate), ...] tartibda."""
+    tried = []
+    for q in (query, _simplify(query)):
+        if not q or q in tried:
+            continue
+        tried.append(q)
+        cands = [c for c in _candidates(q) if c["key"] not in used]
+        if cands:
+            # Tepa natijalar orasidan mavzuga qarab turlicha tanlaymiz (barcha ishlarda bir xil chiqmasin)
+            top = cands[:4]
+            shift = rng_seed % len(top)
+            return top[shift:] + top[:shift] + cands[4:]
+    return []
+
+
+def fill_images(data, img_dir, stamp, target):
+    """
+    Slaydlarga rasm qo'shadi. target - nechta rasm kerak (0 yoki kam - hech narsa).
+    Qo'shilgan rasmlar soni qaytariladi.
+    """
+    slides = data.get("slides") or []
+    if target <= 0 or not slides:
+        return 0
+    os.makedirs(img_dir, exist_ok=True)
+
+    existing = sum(1 for s in slides if s.get("image") and os.path.exists(s.get("image", "")))
+    need = max(0, min(target, len(slides)) - existing)
+    if need <= 0:
+        return 0
+
+    # Rasm so'rovi bor, lekin rasmi yo'q slaydlar; teng oraliqda tanlanadi
+    pool = [i for i, s in enumerate(slides)
+            if not (s.get("image") and os.path.exists(s.get("image", ""))) and (s.get("image_query") or s.get("title"))]
+    if not pool:
+        return 0
+    if need < len(pool):
+        step = len(pool) / need
+        pool = [pool[int(k * step)] for k in range(need)]
+
+    seed = int(hashlib.md5((data.get("topic") or "").encode("utf-8")).hexdigest()[:6], 16)
+    used = set()
+    lock = threading.Lock()
+    deadline = time.time() + TOTAL_BUDGET
+    results = {}
+
+    def work(idx):
+        if time.time() > deadline:
+            return
+        item = slides[idx]
+        query = item.get("image_query") or item.get("title")
+        cands = _pick_for(query, used, seed + idx)
+        for c in cands[:5]:
+            if time.time() > deadline:
+                return
+            with lock:
+                if c["key"] in used:
+                    continue
+                used.add(c["key"])
+            path = os.path.join(img_dir, f"{stamp}_s{idx}.jpg")
+            for url in (c["url"], c.get("alt_url")):
+                if not url:
+                    continue
+                try:
+                    _download(url, path)
+                except Exception as exc:  # noqa: BLE001
+                    log.info("Rasm yuklanmadi: %s", exc)
+                    continue
+                results[idx] = path
+                return
+            with lock:
+                used.discard(c["key"])
+
+    with ThreadPoolExecutor(max_workers=4) as pool_exec:
+        list(pool_exec.map(work, pool))
+
+    added = 0
+    for idx, path in results.items():
+        slides[idx]["image"] = path
+        if not slides[idx].get("image_caption"):
+            slides[idx]["image_caption"] = slides[idx].get("title", "")
+        added += 1
+    return added

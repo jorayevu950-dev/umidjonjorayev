@@ -67,6 +67,7 @@ from storage import Storage
 
 import make_pptx
 import payments
+import slide_images
 import persistence
 
 logging.basicConfig(
@@ -87,7 +88,7 @@ storage = Storage(config.DB_PATH)
 
 _LOCK_SOCKET = None
 
-VERSION = "v9.6-templates"
+VERSION = "v9.7-premium-slides"
 MENU, TOPIC, FAN, SIZE, TITUL, INFO, PLAN, R_PHOTO, R_BG, R_DRESS, R_REF, FEEDBACK, \
     BOOK_ASK, BOOK_TEXT, SOLVE_SUB, SOLVE_TEXT, OCR_PHOTO, PDF_PHOTO, ZIP_FILES, OBY_ASK, OBY_WORK, OBY_REL, OBY_PHOTO, WLANG, TPL = range(25)
 
@@ -2495,6 +2496,16 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
 
         if kind == "prezentatsiya":
             data["theme"] = context.user_data.get("theme") or make_pptx.DEFAULT_THEME
+            want = int(img_target or 0)
+            want = 6 if want < 0 else min(want, 6)
+            if want > 0:
+                try:
+                    await asyncio.wait_for(
+                        asyncio.to_thread(slide_images.fill_images, data, config.IMG_DIR, stamp, want),
+                        timeout=80,
+                    )
+                except Exception:  # noqa: BLE001
+                    log.warning("Slayd rasmlarini qo'shib bo'lmadi", exc_info=True)
         path = await asyncio.wait_for(
             asyncio.to_thread(_save_file, data, kind), timeout=90
         )
@@ -2577,6 +2588,12 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
             except OSError:
                 pass
         await asyncio.to_thread(workflow.cleanup_images, stamp)
+        try:
+            import glob as _glob
+            for _f in _glob.glob(os.path.join(config.IMG_DIR, "%s_s*.jpg" % stamp)):
+                os.remove(_f)
+        except OSError:
+            pass
 
     await context.bot.send_message(
         chat_id=update.effective_chat.id,

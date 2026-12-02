@@ -229,7 +229,7 @@ SYSTEM = (
     "tomonlarini yoz, to'qima. "
     "FORMULA QOIDASI: matematika, fizika, kimyo va texnika fanlarida formula kerak bo'lsa, "
     "uni gap ichiga YOZMA. Formulani alohida, ikkita dollar belgisi orasida LaTeX ko'rinishida yoz, "
-    "lekin teskari chiziq (\\) o'rniga '@' belgisini ishlat, masalan: "
+    "lekin teskari chiziq o'rniga '@' belgisini ishlat, masalan: "
     "$$S=@int_{a}^{b}@left(f(x)-g(x)@right)dx$$ yoki $$x=@frac{-b@pm@sqrt{b^{2}-4ac}}{2a}$$. "
     "Formuladan keyin yangi gapda belgilarini tushuntir («bu yerda ...»). "
     "Faqat haqiqatan kerakli formulalarni yoz, har bir kichik bo'limda ko'pi bilan 1-2 ta. "
@@ -697,6 +697,21 @@ def _list(value, max_items=None):
         value = [value]
     out = [_s(v) for v in (value or []) if _s(v)]
     return out[:max_items] if max_items else out
+
+
+def _stats(value, max_items=3):
+    """Slayd ko'rsatkichlari: [{"value": "70 %", "label": "..."}] (faqat to'liq juftliklar)."""
+    out = []
+    for item in (value or []):
+        if not isinstance(item, dict):
+            continue
+        val = _s(item.get("value"), 14)
+        label = _s(item.get("label"), 46)
+        if val and label and len(val) <= 14:
+            out.append({"value": val, "label": label})
+        if len(out) >= max_items:
+            break
+    return out
 
 
 def _clean_topic(topic):
@@ -1179,14 +1194,16 @@ def _slide_batches(topic, info, titles, keywords, lang="uz"):
 SLAYDLAR:
 {lst}
 
-Har bir slayd uchun 4-5 punkt yoz (har punkt 6-12 so'z). Punktlar ANIQ bo'lsin: atama, texnologiya nomi, raqam yoki xulosa.
+Har bir slayd uchun 3-4 punkt yoz. HAR PUNKT shu shaklda bo'lsin: qisqa kalit ibora (1-3 so'z), nuqta, so'ng 1-2 gapli aniq izoh (jami 14-26 so'z). Masalan: «Mahalliylashtirish. Ehtiyot qismlarning katta qismi mamlakat ichida ishlab chiqariladi.»
+Punktlar ANIQ bo'lsin: atama, texnologiya nomi, haqiqiy fakt yoki xulosa. Bir fikrni takrorlama.
+stats: 0-3 ta ko'rsatkich (value va label). FAQAT haqiqatan ishonchli, keng ma'lum yoki manba matnida bor raqamlarni yoz. Ishonching komil bo'lmasa stats ni BO'SH ro'yxat qil, raqam o'ylab topma. value juda qisqa (1-12 belgi): «70 %», «66 t», «2026-yil»; label 2-6 so'z.
 TAQIQLANADI: «katta ahamiyatga ega», «dolzarb hisoblanadi» kabi bo'sh gaplar.
 {must} atamalaridan foydalan.
 Har slaydga inglizcha image_query (2-5 so'z) va o'zbekcha image_caption yoz.
 
 {i18n.ai_directive(lang)}
 
-JSON: {{"slides": [{{"title": "...", "bullets": ["..."], "image_query": "...", "image_caption": "..."}}]}}"""
+JSON: {{"slides": [{{"title": "...", "bullets": ["..."], "stats": [{{"value": "...", "label": "..."}}], "image_query": "...", "image_caption": "..."}}]}}"""
         try:
             data = _json_call(prompt, max_tokens=2600, temperature=0.6)
         except AIError:
@@ -1201,6 +1218,7 @@ JSON: {{"slides": [{{"title": "...", "bullets": ["..."], "image_query": "...", "
                 out.append({
                     "title": title,
                     "bullets": bullets,
+                    "stats": _stats(s.get("stats")),
                     "image_query": _s(s.get("image_query"), 80),
                     "image_caption": _s(s.get("image_caption"), 120),
                 })
@@ -1228,11 +1246,12 @@ def _slide_one(topic, title, must):
     prompt = f"""MAVZU: «{topic}»
 SLAYD: «{title}»
 
-Shu slayd uchun 4-5 punkt yoz (har punkt 6-12 so'z), aniq atama va xulosa bilan.
+Shu slayd uchun 3-4 punkt yoz: har punkt «qisqa kalit ibora. 1-2 gapli aniq izoh» shaklida (14-26 so'z).
+stats: 0-3 ta ishonchli ko'rsatkich (value 1-12 belgi, label 2-6 so'z); ishonching komil bo'lmasa bo'sh ro'yxat, raqam o'ylab topma.
 {must} atamalaridan foydalan.
 Inglizcha image_query (2-5 so'z) va o'zbekcha image_caption yoz.
 
-JSON: {{"slides": [{{"title": "{title}", "bullets": ["..."], "image_query": "...", "image_caption": "..."}}]}}"""
+JSON: {{"slides": [{{"title": "{title}", "bullets": ["..."], "stats": [{{"value": "...", "label": "..."}}], "image_query": "...", "image_caption": "..."}}]}}"""
     try:
         data = _json_call(prompt, max_tokens=1000, temperature=0.6)
     except AIError:
@@ -1245,6 +1264,7 @@ JSON: {{"slides": [{{"title": "{title}", "bullets": ["..."], "image_query": "...
             return {
                 "title": _s(s.get("title"), 70) or title,
                 "bullets": bullets,
+                "stats": _stats(s.get("stats")),
                 "image_query": _s(s.get("image_query"), 80),
                 "image_caption": _s(s.get("image_caption"), 120),
             }

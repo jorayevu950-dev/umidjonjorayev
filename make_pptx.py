@@ -35,6 +35,11 @@ def _c(hex6):
 #   cards:  punktlar rangli kartochkalarda (True) yoki oddiy ro'yxat (False)
 # ---------------------------------------------------------------------------
 THEMES = {
+    "premium": dict(
+        name="Premium", emoji="💎", engine="premium", header="band", title="center", cards=True,
+        bg="E6EEF9", head_bg="0B2447", head_text="0B2447", accent="F7931E",
+        text="1B2A41", muted="5B6B82", line="D3DEEE", card_bg="FFFFFF",
+        title_bg="0B2447", title_text="FFFFFF", title_sub="BFD0EA", font="Calibri"),
     "classic": dict(
         name="Klassik", emoji="🏛", header="band", title="center", cards=False,
         bg="FFFFFF", head_bg="10375C", head_text="FFFFFF", accent="F2A93B",
@@ -76,7 +81,7 @@ THEMES = {
         text="431407", muted="8A5A44", line="F5DCCB", card_bg="FFEDD5",
         title_bg="9A3412", title_text="FFFFFF", title_sub="FED7AA", font="Arial"),
 }
-DEFAULT_THEME = "classic"
+DEFAULT_THEME = "premium"
 
 SLIDE_W = 13.333
 SLIDE_H = 7.5
@@ -411,6 +416,8 @@ def _title_slide(prs, th, data, work_title, lang="uz"):
 def create_presentation(data, out_dir, stamp="", theme=None):
     """Tayyor tuzilma asosida .pptx yaratadi va fayl yo'lini qaytaradi."""
     th = get_theme(theme or data.get("theme"))
+    if th.get("engine") == "premium":
+        return _create_premium(data, out_dir, stamp, th)
     lang = data.get("lang", "uz")
     work_title = i18n.kind_title(lang, data.get("kind") or "prezentatsiya")
     topic = data["topic"]
@@ -503,6 +510,422 @@ def create_presentation(data, out_dir, stamp="", theme=None):
     _rect(slide, 6.17, 4.0, 1.0, 0.06, th["accent"])
     _textbox(slide, 0.9, 4.3, 11.5, 0.6, i18n.t(lang, "thanks_sub"),
              size=16, color=th["title_sub"], align=PP_ALIGN.CENTER, font=font)
+
+    os.makedirs(out_dir, exist_ok=True)
+    fname = f"{work_title.replace(' ', '_')}_{_safe_filename(topic)}_{stamp}.pptx".replace("__", "_")
+    path = os.path.join(out_dir, fname)
+    prs.save(path)
+    return path
+
+
+# ===========================================================================
+# PREMIUM dizayn: gradient fon, oq kartochkalar, ko'rsatkich "bulutlari", yumaloq rasmlar
+# ===========================================================================
+P_COLORS = ["F7931E", "1B9AAA", "3A6EA5", "4CAF50", "E5484D"]
+P_LIGHT = ("EEF4FC", "C9DBF2")
+P_DARK = ("0A1F44", "1C4E9A")
+P_HEAD_FONT = "Georgia"
+
+
+def _gradient(slide, c1, c2, angle=315):
+    fill = slide.background.fill
+    fill.gradient()
+    fill.gradient_angle = angle
+    stops = fill.gradient_stops
+    stops[0].color.rgb = _c(c1)
+    stops[0].position = 0
+    stops[1].color.rgb = _c(c2)
+    stops[1].position = 1
+
+
+def _shadow(shape, alpha=16):
+    sppr = shape._element.spPr
+    for old in sppr.findall(qn("a:effectLst")):
+        sppr.remove(old)
+    eff = etree.SubElement(sppr, qn("a:effectLst"))
+    sh = etree.SubElement(eff, qn("a:outerShdw"))
+    sh.set("blurRad", "140000")
+    sh.set("dist", "45000")
+    sh.set("dir", "5400000")
+    sh.set("algn", "t")
+    sh.set("rotWithShape", "0")
+    clr = etree.SubElement(sh, qn("a:srgbClr"))
+    clr.set("val", "0A1F44")
+    etree.SubElement(clr, qn("a:alpha")).set("val", str(alpha * 1000))
+
+
+def _card(slide, left, top, width, height, color="FFFFFF", radius=0.07, alpha=None, shadow=True):
+    s = _rect(slide, left, top, width, height, color, alpha_pct=alpha,
+              shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=radius)
+    if shadow and alpha is None:
+        _shadow(s)
+    return s
+
+
+def _rich_text(slide, left, top, width, height, items, size=15, color="1B2A41",
+               lead_color="2F6BC2", gap=9, font="Calibri", anchor=MSO_ANCHOR.TOP):
+    """Punktlar: «Kalit ibora. Izoh» - kalit ibora qalin va rangli."""
+    box = slide.shapes.add_textbox(Inches(left), Inches(top), Inches(width), Inches(height))
+    tf = box.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = anchor
+    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+    for i, raw in enumerate(items):
+        text = _plain(raw)
+        p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+        p.line_spacing = 1.1
+        p.space_after = Pt(gap)
+        m = re.match(r"^(.{3,48}?[.:])\s+(\S.*)$", text)
+        if m and len(m.group(2)) > 8:
+            r1 = p.add_run()
+            r1.text = m.group(1) + " "
+            r1.font.bold = True
+            r1.font.size = Pt(size)
+            r1.font.name = font
+            r1.font.color.rgb = _c(lead_color)
+            r2 = p.add_run()
+            r2.text = m.group(2)
+            r2.font.size = Pt(size)
+            r2.font.name = font
+            r2.font.color.rgb = _c(color)
+        else:
+            r = p.add_run()
+            r.text = text
+            r.font.size = Pt(size)
+            r.font.name = font
+            r.font.color.rgb = _c(color)
+    return box
+
+
+def _bubble(slide, left, top, width, height, value, label, color):
+    """Ko'rsatkich «buluti»: katta raqam + qisqa izoh."""
+    shp = slide.shapes.add_shape(MSO_SHAPE.CLOUD, Inches(left), Inches(top), Inches(width), Inches(height))
+    _solid(shp, color)
+    shp.shadow.inherit = False
+    tf = shp.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    tf.margin_left = tf.margin_right = Inches(0.18)
+    tf.margin_top = tf.margin_bottom = Inches(0.05)
+    p1 = tf.paragraphs[0]
+    p1.alignment = PP_ALIGN.CENTER
+    r = p1.add_run()
+    r.text = str(value)
+    r.font.bold = True
+    r.font.name = "Calibri"
+    r.font.size = Pt(22 if len(str(value)) <= 8 else 17)
+    r.font.color.rgb = _c("FFFFFF")
+    p2 = tf.add_paragraph()
+    p2.alignment = PP_ALIGN.CENTER
+    r2 = p2.add_run()
+    r2.text = str(label)
+    r2.font.name = "Calibri"
+    r2.font.size = Pt(10)
+    r2.font.color.rgb = _c("FFFFFF")
+    return shp
+
+
+def _round_picture(slide, path, left, top, width, height, radius=7000):
+    """Rasmni kvadrat-yumaloq ramkaga «to'ldirib» joylaydi (kesib)."""
+    from PIL import Image
+
+    try:
+        with Image.open(path) as im:
+            iw, ih = im.size
+    except Exception:  # noqa: BLE001
+        return None
+    try:
+        pic = slide.shapes.add_picture(path, Inches(left), Inches(top), Inches(width), Inches(height))
+    except Exception:  # noqa: BLE001
+        return None
+    frame, img = width / height, iw / ih
+    if img > frame:  # rasm kengroq - yon tomondan kesamiz
+        cut = (1 - frame / img) / 2
+        pic.crop_left = pic.crop_right = cut
+    else:
+        cut = (1 - img / frame) / 2
+        pic.crop_top = pic.crop_bottom = cut
+    try:
+        pic.auto_shape_type = MSO_SHAPE.ROUNDED_RECTANGLE
+        geom = pic._element.spPr.find(qn("a:prstGeom"))
+        av = geom.find(qn("a:avLst"))
+        if av is None:
+            av = etree.SubElement(geom, qn("a:avLst"))
+        for g in list(av):
+            av.remove(g)
+        gd = etree.SubElement(av, qn("a:gd"))
+        gd.set("name", "adj")
+        gd.set("fmla", "val %d" % radius)
+    except Exception:  # noqa: BLE001
+        pass
+    pic.line.color.rgb = _c("FFFFFF")
+    pic.line.width = Pt(3)
+    return pic
+
+
+def _p_title(slide, text, dark=False):
+    size = 30 if len(text) <= 38 else (26 if len(text) <= 60 else 22)
+    _textbox(slide, 0.75, 0.38, 11.8, 0.95, text, size=size, bold=True,
+             color="FFFFFF" if dark else "0B2447", anchor=MSO_ANCHOR.MIDDLE, font=P_HEAD_FONT)
+
+
+def _p_footer(slide, topic, number, dark=False):
+    short = topic if len(topic) <= 70 else topic[:67] + "..."
+    col = "BFD0EA" if dark else "5B6B82"
+    _textbox(slide, 0.75, 7.0, 10.0, 0.3, short, size=10, color=col, font="Calibri")
+    _textbox(slide, 11.9, 7.0, 0.7, 0.3, str(number), size=11, color=col, align=PP_ALIGN.RIGHT, font="Calibri")
+
+
+def _stat_list(item):
+    return [x for x in (item.get("stats") or []) if x.get("value") and x.get("label")][:3]
+
+
+def _highlights(data):
+    out = []
+    for s in data.get("slides", []):
+        for st in _stat_list(s):
+            if len(out) < 3:
+                out.append(st)
+    return out
+
+
+def _p_title_slide(prs, data, work_title, lang):
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _gradient(slide, *P_DARK, angle=330)
+    info = data["info"]
+    topic = data["topic"]
+    _rect(slide, 8.8, -1.8, 6.4, 6.4, "FFFFFF", alpha_pct=5, shape=MSO_SHAPE.OVAL)
+    _rect(slide, -2.0, 4.8, 5.2, 5.2, "FFFFFF", alpha_pct=4, shape=MSO_SHAPE.OVAL)
+    tsize = 38 if len(topic) <= 50 else (32 if len(topic) <= 85 else 27)
+    stats = _highlights(data)
+    width = 7.6 if stats else 10.5
+    _textbox(slide, 0.85, 0.95, width, 0.4, work_title, size=14, bold=True, color="F7931E", font="Calibri")
+    _textbox(slide, 0.85, 1.5, width, 3.1, topic, size=tsize, bold=True, color="FFFFFF",
+             anchor=MSO_ANCHOR.TOP, spacing=1.08, font=P_HEAD_FONT)
+    badge_bits = [b for b in (info.get("fish"), info.get("guruh")) if b]
+    badge = "  ·  ".join(badge_bits) or f"{info.get('yil') or '2026'}"
+    bw = min(7.2, 0.9 + 0.12 * len(badge))
+    b = _rect(slide, 0.85, 4.9, bw, 0.5, "F7931E", shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.5)
+    _textbox(slide, 0.85, 4.9, bw, 0.5, badge, size=14, bold=True, color="FFFFFF",
+             align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, font="Calibri")
+    sub = []
+    if info.get("oqituvchi"):
+        sub.append(f"{i18n.t(lang, 'supervisor')}: {info['oqituvchi']}")
+    if info.get("muassasa"):
+        sub.append(info["muassasa"])
+    sub.append(f"{info.get('shahar') or 'Toshkent'} — {info.get('yil') or '2026'}")
+    _textbox(slide, 0.85, 5.65, width, 1.2, "\n".join(sub), size=13, color="BFD0EA",
+             spacing=1.25, font="Calibri")
+    if stats:
+        spots = [(8.9, 0.9, 3.7, 1.9), (9.6, 3.0, 3.5, 1.8), (8.6, 4.9, 3.6, 1.9)]
+        for k, st in enumerate(stats):
+            x, y, w_, h_ = spots[k]
+            _bubble(slide, x, y, w_, h_, st["value"], st["label"], P_COLORS[k % len(P_COLORS)])
+    # pastki rangli chiziq
+    seg = SLIDE_W / len(P_COLORS)
+    for k, col in enumerate(P_COLORS):
+        _rect(slide, k * seg, 7.3, seg, 0.2, col)
+    return slide
+
+
+def _p_plan(prs, data, topic, lang, number):
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _gradient(slide, *P_LIGHT)
+    _p_title(slide, i18n.t(lang, "plan"))
+    items = [x for x in data["plan_slide"]["bullets"] if str(x).strip()][:6]
+    imgs = [s["image"] for s in data.get("slides", [])
+            if s.get("image") and os.path.exists(s.get("image", ""))][:3]
+    width = 8.0 if imgs else 11.8
+    n = max(1, len(items))
+    gap = 0.18
+    row_h = min(0.95, (5.2 - gap * (n - 1)) / n)
+    for i, text in enumerate(items):
+        y = 1.65 + i * (row_h + gap)
+        _card(slide, 0.75, y, width, row_h)
+        d = min(0.56, row_h - 0.18)
+        c = _rect(slide, 0.75 + 0.25, y + (row_h - d) / 2, d, d, P_COLORS[i % 5], shape=MSO_SHAPE.OVAL)
+        tf = c.text_frame
+        tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        pr = tf.paragraphs[0]
+        pr.alignment = PP_ALIGN.CENTER
+        rn = pr.add_run()
+        rn.text = str(i + 1)
+        rn.font.bold = True
+        rn.font.size = Pt(15)
+        rn.font.name = "Calibri"
+        rn.font.color.rgb = _c("FFFFFF")
+        _textbox(slide, 0.75 + 0.25 + d + 0.25, y, width - d - 0.9, row_h, _plain(text), size=17,
+                 bold=True, color="1B2A41", anchor=MSO_ANCHOR.MIDDLE, font="Calibri")
+    if imgs:
+        ph = (5.2 - 0.2 * (len(imgs) - 1)) / len(imgs)
+        for k, path in enumerate(imgs):
+            _round_picture(slide, path, 9.2, 1.65 + k * (ph + 0.2), 3.4, ph)
+    _p_footer(slide, topic, number)
+
+
+def _p_body(prs, item, topic, number, index):
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _gradient(slide, *P_LIGHT)
+    _p_title(slide, item["title"])
+    bullets = [b for b in item["bullets"] if str(b).strip()][:5]
+    stats = _stat_list(item)
+    has_img = bool(item.get("image")) and os.path.exists(item.get("image", ""))
+    total = sum(len(str(b)) for b in bullets)
+    size = 22 if total < 240 else (20 if total < 360 else (18 if total < 500 else 16))
+
+    if has_img:
+        left_side = (index % 2 == 1)
+        text_w, img_w = 6.9, 4.7
+        tx = 0.75 if not left_side else 12.58 - text_w
+        ix = 0.75 if left_side else 12.58 - img_w
+        _card(slide, tx, 1.6, text_w, 5.0)
+        _rich_text(slide, tx + 0.45, 1.85, text_w - 0.9, 4.2, bullets, size=size, gap=12, anchor=MSO_ANCHOR.MIDDLE)
+        pic = _round_picture(slide, item["image"], ix, 1.6, img_w, 4.1)
+        cap = item.get("image_caption", "")
+        if cap and pic is not None and not stats:
+            _textbox(slide, ix, 5.8, img_w, 0.7, cap if len(cap) <= 110 else cap[:108] + "…", size=11,
+                     color="5B6B82", align=PP_ALIGN.CENTER, font="Calibri")
+        if stats:
+            n = len(stats)
+            bw = min(2.3, (img_w + 0.2) / n)
+            for k, st in enumerate(stats):
+                _bubble(slide, ix + k * (bw - 0.05), 5.15, bw + 0.15, 1.45, st["value"], st["label"],
+                        P_COLORS[(index + k) % 5])
+    elif stats:
+        _card(slide, 0.75, 1.6, 7.7, 5.0)
+        _rich_text(slide, 1.2, 1.85, 6.9, 4.2, bullets, size=size, gap=12, anchor=MSO_ANCHOR.MIDDLE)
+        spots = [(9.0, 1.7), (9.7, 3.35), (8.9, 5.0)]
+        for k, st in enumerate(stats):
+            x, y = spots[k]
+            _bubble(slide, x, y, 3.5, 1.55, st["value"], st["label"], P_COLORS[(index + k) % 5])
+    else:
+        # kartochkalar to'ri (2 ustun)
+        cols = 2 if len(bullets) > 1 else 1
+        rows = (len(bullets) + cols - 1) // cols
+        gap = 0.25
+        cw = (11.83 - gap * (cols - 1)) / cols
+        ch = min(2.4, (5.0 - gap * (rows - 1)) / rows)
+        for i, text in enumerate(bullets):
+            cx = 0.75 + (i % cols) * (cw + gap)
+            cy = 1.6 + (i // cols) * (ch + gap)
+            _card(slide, cx, cy, cw, ch)
+            d = 0.5
+            c = _rect(slide, cx + 0.25, cy + (ch - d) / 2, d, d, P_COLORS[(index + i) % 5], shape=MSO_SHAPE.OVAL)
+            tf = c.text_frame
+            tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+            tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+            pr = tf.paragraphs[0]
+            pr.alignment = PP_ALIGN.CENTER
+            rn = pr.add_run()
+            rn.text = str(i + 1)
+            rn.font.bold = True
+            rn.font.size = Pt(14)
+            rn.font.name = "Calibri"
+            rn.font.color.rgb = _c("FFFFFF")
+            _rich_text(slide, cx + 0.95, cy + 0.2, cw - 1.2, ch - 0.4, [text],
+                       size=19 if len(str(text)) < 130 else (17 if len(str(text)) < 200 else 15), gap=0,
+                       anchor=MSO_ANCHOR.MIDDLE)
+    _p_footer(slide, topic, number)
+
+
+def _p_conclusion(prs, data, topic, lang, number):
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _gradient(slide, *P_DARK, angle=330)
+    _p_title(slide, i18n.t(lang, "conclusion"), dark=True)
+    items = [x for x in data["conclusion"] if str(x).strip()][:6]
+    cols = 2 if len(items) > 1 else 1
+    rows = (len(items) + cols - 1) // cols
+    gap = 0.25
+    cw = (11.83 - gap * (cols - 1)) / cols
+    ch = min(2.3, (5.0 - gap * (rows - 1)) / rows)
+    for i, text in enumerate(items):
+        cx = 0.75 + (i % cols) * (cw + gap)
+        cy = 1.6 + (i // cols) * (ch + gap)
+        _card(slide, cx, cy, cw, ch, "FFFFFF", alpha=10, shadow=False)
+        d = 0.62
+        c = _rect(slide, cx + 0.3, cy + (ch - d) / 2, d, d, P_COLORS[i % 5], shape=MSO_SHAPE.OVAL)
+        tf = c.text_frame
+        tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        pr = tf.paragraphs[0]
+        pr.alignment = PP_ALIGN.CENTER
+        rn = pr.add_run()
+        rn.text = str(i + 1)
+        rn.font.bold = True
+        rn.font.size = Pt(17)
+        rn.font.name = "Calibri"
+        rn.font.color.rgb = _c("FFFFFF")
+        _textbox(slide, cx + 1.2, cy + 0.1, cw - 1.5, ch - 0.2, _plain(text),
+                 size=15 if len(str(text)) < 170 else 13, color="FFFFFF", anchor=MSO_ANCHOR.MIDDLE,
+                 spacing=1.1, font="Calibri")
+    _p_footer(slide, topic, number, dark=True)
+
+
+def _p_references(prs, data, topic, lang, number):
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _gradient(slide, *P_LIGHT)
+    _p_title(slide, i18n.t(lang, "references"))
+    refs = data.get("references", [])
+    _card(slide, 0.75, 1.6, 11.83, min(5.0, 1.0 + 0.62 * max(1, len(refs))))
+    box = slide.shapes.add_textbox(Inches(1.15), Inches(1.95), Inches(11.0), Inches(4.4))
+    tf = box.text_frame
+    tf.word_wrap = True
+    for i, ref in enumerate(refs, start=1):
+        p = tf.paragraphs[0] if i == 1 else tf.add_paragraph()
+        p.line_spacing = 1.1
+        p.space_after = Pt(9)
+        r1 = p.add_run()
+        r1.text = f"{i}.  "
+        r1.font.bold = True
+        r1.font.size = Pt(14)
+        r1.font.name = "Calibri"
+        r1.font.color.rgb = _c("2F6BC2")
+        r2 = p.add_run()
+        r2.text = str(ref)
+        r2.font.size = Pt(14)
+        r2.font.name = "Calibri"
+        r2.font.color.rgb = _c("1B2A41")
+    _p_footer(slide, topic, number)
+
+
+def _p_closing(prs, lang):
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _gradient(slide, *P_DARK, angle=330)
+    _rect(slide, 9.6, 3.2, 5.6, 5.6, "FFFFFF", alpha_pct=5, shape=MSO_SHAPE.OVAL)
+    _textbox(slide, 0.9, 2.8, 11.5, 1.2, i18n.t(lang, "thanks"), size=44, bold=True, color="FFFFFF",
+             align=PP_ALIGN.CENTER, font=P_HEAD_FONT)
+    _rect(slide, 6.17, 4.15, 1.0, 0.07, "F7931E")
+    _textbox(slide, 0.9, 4.45, 11.5, 0.6, i18n.t(lang, "thanks_sub"), size=16, color="BFD0EA",
+             align=PP_ALIGN.CENTER, font="Calibri")
+    seg = SLIDE_W / len(P_COLORS)
+    for k, col in enumerate(P_COLORS):
+        _rect(slide, k * seg, 7.3, seg, 0.2, col)
+
+
+def _create_premium(data, out_dir, stamp, th):
+    lang = data.get("lang", "uz")
+    work_title = i18n.kind_title(lang, data.get("kind") or "prezentatsiya")
+    topic = data["topic"]
+    prs = Presentation()
+    prs.slide_width = Inches(SLIDE_W)
+    prs.slide_height = Inches(SLIDE_H)
+
+    _p_title_slide(prs, data, work_title, lang)
+    number = 2
+    _p_plan(prs, data, topic, lang, number)
+    number += 1
+    k = 0
+    for item in data["slides"]:
+        if not [b for b in (item.get("bullets") or []) if str(b).strip()]:
+            continue
+        _p_body(prs, item, topic, number, k)
+        number += 1
+        k += 1
+    _p_conclusion(prs, data, topic, lang, number)
+    number += 1
+    _p_references(prs, data, topic, lang, number)
+    _p_closing(prs, lang)
 
     os.makedirs(out_dir, exist_ok=True)
     fname = f"{work_title.replace(' ', '_')}_{_safe_filename(topic)}_{stamp}.pptx".replace("__", "_")
