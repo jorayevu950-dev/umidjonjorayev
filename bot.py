@@ -85,7 +85,7 @@ storage = Storage(config.DB_PATH)
 
 _LOCK_SOCKET = None
 
-VERSION = "v9.4-persist"
+VERSION = "v9.5-persist-lang"
 MENU, TOPIC, FAN, SIZE, TITUL, INFO, PLAN, R_PHOTO, R_BG, R_DRESS, R_REF, FEEDBACK, \
     BOOK_ASK, BOOK_TEXT, SOLVE_SUB, SOLVE_TEXT, OCR_PHOTO, PDF_PHOTO, ZIP_FILES, OBY_ASK, OBY_WORK, OBY_REL, OBY_PHOTO, WLANG = range(24)
 
@@ -406,13 +406,7 @@ async def choose_kind(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
     context.user_data["kind"] = kind
 
-    if len(_available_work_langs()) >= 2:
-        await query.message.reply_text(
-            "\U0001f393 <b>%s</b> tayyorlaymiz.\n\n\U0001f310 <b>Ish qaysi tilda yozilsin?</b>"
-            % html.escape(str(KIND_TITLES.get(kind, kind))),
-            reply_markup=_work_lang_keyboard(),
-            parse_mode=ParseMode.HTML,
-        )
+    if await _ask_work_lang(query.message, kind):
         return WLANG
 
     await query.message.reply_text(
@@ -431,6 +425,19 @@ _WORK_LANGS = [
     ("de", "\U0001f1e9\U0001f1ea Nemis"),
     ("zh", "\U0001f1e8\U0001f1f3 Xitoy"),
 ]
+
+
+async def _ask_work_lang(message, kind):
+    """Ish tilini so'raydi. So'ralgan bo'lsa True (WLANG bosqichiga o'tiladi)."""
+    if kind not in KIND_TITLES or len(_available_work_langs()) < 2:
+        return False
+    await message.reply_text(
+        "\U0001f393 <b>%s</b> tayyorlaymiz.\n\n\U0001f310 <b>Ish qaysi tilda yozilsin?</b>"
+        % html.escape(str(KIND_TITLES.get(kind, kind))),
+        reply_markup=_work_lang_keyboard(),
+        parse_mode=ParseMode.HTML,
+    )
+    return True
 
 
 def _work_lang_supported(code):
@@ -700,6 +707,8 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     context.user_data.clear()
     context.user_data["kind"] = action
+    if await _ask_work_lang(update.message, action):
+        return WLANG
     await update.message.reply_text(
         _kind_prompt(action), reply_markup=bottom_menu(), parse_mode=ParseMode.HTML
     )
