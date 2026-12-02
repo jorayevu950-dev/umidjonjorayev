@@ -227,6 +227,17 @@ SYSTEM = (
     "\"ko'plab tadbirlar\", \"amaliyotda keng qo'llanadi\". "
     "5) Ishonching komil bo'lmasa - mavzuning umumiy, tekshirilgan "
     "tomonlarini yoz, to'qima. "
+    "FORMULA QOIDASI: matematika, fizika, kimyo va texnika fanlarida formula kerak bo'lsa, "
+    "uni gap ichiga YOZMA. Formulani alohida, ikkita dollar belgisi orasida LaTeX ko'rinishida yoz, "
+    "lekin teskari chiziq (\\) o'rniga '@' belgisini ishlat, masalan: "
+    "$$S=@int_{a}^{b}@left(f(x)-g(x)@right)dx$$ yoki $$x=@frac{-b@pm@sqrt{b^{2}-4ac}}{2a}$$. "
+    "Formuladan keyin yangi gapda belgilarini tushuntir («bu yerda ...»). "
+    "Faqat haqiqatan kerakli formulalarni yoz, har bir kichik bo'limda ko'pi bilan 1-2 ta. "
+    "Formula bo'lmagan fanlarda formula yozma. "
+    "RASM SO'ROVI (image_query) QOIDASI: ingliz tilida, 2-5 so'z; shu bo'limga xos aniq obyekt, "
+    "hodisa yoki qurilmani ko'rsat (masalan «hydroelectric dam turbine», «soil erosion terraces»); "
+    "«student», «book», «business», «office», «technology», «people» kabi umumiy so'zlarni yozma; "
+    "bir ish ichida har bir image_query boshqa-boshqa va mavzuga o'ziga xos bo'lsin. "
     "Faqat so'ralgan JSON ni qaytarasan, hech qanday izoh qo'shmaysan."
 )
 

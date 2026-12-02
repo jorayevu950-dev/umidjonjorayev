@@ -1006,6 +1006,15 @@ def build_presentation(topic, info, slides=10, plan=None):
                 if b.lower() != tkey and b not in bullets:
                     bullets.append(b)
 
+        if len(bullets) < 3:
+            # takrorlanmas jumlalar tugab qolsa - ro'yxatni yangilab, kamida 3 ta punkt beramiz
+            for pool_ in (domain["concepts"], domain["trends"], domain["solutions"], domain["problems"]):
+                for c_ in _fresh_plain(rnd, set(), pool_, 2):
+                    b_ = _cap(_shorten(c_, 90))
+                    if b_ and b_.lower() != tkey and b_ not in bullets:
+                        bullets.append(b_)
+                if len(bullets) >= 4:
+                    break
         content_slides.append({"title": _cap(title), "bullets": bullets[:5]})
 
     conclusion_bullets = []

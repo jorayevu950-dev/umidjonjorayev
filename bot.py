@@ -27,6 +27,7 @@ from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputFile,
+    InputMediaPhoto,
     KeyboardButton,
     ReplyKeyboardMarkup,
     Update,
@@ -64,6 +65,7 @@ from make_docx import create_document
 from make_pptx import create_presentation
 from storage import Storage
 
+import make_pptx
 import payments
 import persistence
 
@@ -85,14 +87,14 @@ storage = Storage(config.DB_PATH)
 
 _LOCK_SOCKET = None
 
-VERSION = "v9.5-persist-lang"
+VERSION = "v9.6-templates"
 MENU, TOPIC, FAN, SIZE, TITUL, INFO, PLAN, R_PHOTO, R_BG, R_DRESS, R_REF, FEEDBACK, \
-    BOOK_ASK, BOOK_TEXT, SOLVE_SUB, SOLVE_TEXT, OCR_PHOTO, PDF_PHOTO, ZIP_FILES, OBY_ASK, OBY_WORK, OBY_REL, OBY_PHOTO, WLANG = range(24)
+    BOOK_ASK, BOOK_TEXT, SOLVE_SUB, SOLVE_TEXT, OCR_PHOTO, PDF_PHOTO, ZIP_FILES, OBY_ASK, OBY_WORK, OBY_REL, OBY_PHOTO, WLANG, TPL = range(25)
 
 
 _STATE_NAMES = ("MENU", "TOPIC", "FAN", "SIZE", "TITUL", "INFO", "PLAN", "R_PHOTO", "R_BG", "R_DRESS",
                 "R_REF", "FEEDBACK", "BOOK_ASK", "BOOK_TEXT", "SOLVE_SUB", "SOLVE_TEXT", "OCR_PHOTO",
-                "PDF_PHOTO", "ZIP_FILES", "OBY_ASK", "OBY_WORK", "OBY_REL", "OBY_PHOTO", "WLANG")
+                "PDF_PHOTO", "ZIP_FILES", "OBY_ASK", "OBY_WORK", "OBY_REL", "OBY_PHOTO", "WLANG", "TPL")
 _STATE_SIG = ",".join("%s=%d" % (n, globals()[n]) for n in _STATE_NAMES)
 
 
@@ -155,7 +157,7 @@ def _stats_text():
         for r in top:
             name = r["full_name"] or (("@" + r["username"]) if r["username"] else "-")
             lines.append(f"• {name} — {r['works']} ish")
-    lines += ["", f"🤖 AI: {provider_name()}"]
+    lines += ["", f"🔌 Xizmat: {provider_name()}"]
     return "\n".join(lines)
 
 
@@ -770,7 +772,7 @@ async def get_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "<b>Manba (kitob, maqola, konspekt) bormi?</b>\n\n"
             "📚 Bo'lsa — matnini yoki .docx/.txt faylini yuborasiz, "
             "bot asosiy mazmunni shundan oladi.\n"
-            "🤖 Bo'lmasa — AI o'zi yozadi.",
+            "➡️ Bo'lmasa — manbasiz davom etamiz.",
             reply_markup=_book_keyboard(),
             parse_mode=ParseMode.HTML,
         )
@@ -978,7 +980,7 @@ def _r_intro():
 async def r_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not photo3x4.available():
         await update.message.reply_text(
-            "Rasm tayyorlash uchun AI kaliti topilmadi (keys.txt).",
+            "Rasm tayyorlash xizmati hozircha sozlanmagan.",
             reply_markup=bottom_menu(),
         )
         return MENU
@@ -1033,7 +1035,7 @@ async def r_dress(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await query.message.edit_text(
         "👔 <b>Kiyim rasmi bormi?</b>\n\n"
-        "Tayyor kostyum yoki ko'ylak rasmi bo'lsa yuboring - AI shu kiyimni qo'yadi "
+        "Tayyor kostyum yoki ko'ylak rasmi bo'lsa yuboring - shu kiyim qo'yiladi "
         "(foni shaffof yoki oq bo'lsa yaxshi).\n\n"
         "Bo'lmasa <b>\"Yo'q\"</b> tugmasini bosing.",
         reply_markup=_ref_keyboard(),
@@ -1112,14 +1114,14 @@ async def _r_make(update: Update, context: ContextTypes.DEFAULT_TYPE, message):
         low = err.lower()
         if "402" in low or "insufficient" in low or "balance" in low or "quota" in low:
             msg_txt = (
-                "⚠️ AI hisob balansi yetarli emas.\n"
+                "⚠️ Rasm xizmati hisobi yetarli emas.\n"
                 "<i>Rasm yaratish pullik modelda ishlaydi.</i>\n\n"
-                "Kalit egasi hisobni $1–2 ga to'ldirsa, rasm shu zahoti ishlaydi."
+                "Xizmat hisobi to'ldirilgach, rasm shu zahoti ishlaydi."
             )
         elif "413" in low or "too large" in low:
             msg_txt = "⚠️ Rasm hajmi juda katta. Kichikroq (2 MB gacha) rasm yuboring."
         elif "timeout" in low or "timed out" in low:
-            msg_txt = "⏳ AI javob bermadi. Bir daqiqadan so'ng qayta urinib ko'ring."
+            msg_txt = "⏳ Xizmat javob bermadi. Bir daqiqadan so'ng qayta urinib ko'ring."
         else:
             msg_txt = "❌ Rasmni tayyorlab bo'lmadi.\n<code>" + err[:160] + "</code>"
         await _say(message, 
@@ -1219,14 +1221,94 @@ async def get_pages(update: Update, context: ContextTypes.DEFAULT_TYPE):
         count = len(context.user_data.get("topics") or []) or 1
         await update.message.reply_text("💵 Buyurtma: %d ta ish × %s so‘m = %s so‘m."
             % (count, _money(payments.price_for(size)), _money(payments.price_for(size) * count)))
-    await update.message.reply_text(
+    if context.user_data.get("kind") == "prezentatsiya":
+        await _ask_template(update.message, context)
+        return TPL
+    await _ask_titul(update.message, size)
+    return TITUL
+
+
+async def _ask_titul(message, size):
+    await message.reply_text(
         "Hajm: <b>" + str(size) + "</b> ✅\n\n<b>Titul varaq kerakmi?</b>\n"
         "Titul varaq — muassasa, F.I.Sh va guruh yoziladigan birinchi sahifa.\n"
         "Kerak bo'lmasa — to'g'ridan-to'g'ri matn boshlanadi.",
         reply_markup=_titul_keyboard(),
         parse_mode=ParseMode.HTML,
     )
+
+
+# ---------------------------------------------------------------------------
+# Slayd dizaynini (shablonni) oldindan ko'rib tanlash
+# ---------------------------------------------------------------------------
+_PREVIEW_DIR = os.path.join(getattr(config, "BASE_DIR", os.path.dirname(os.path.abspath(__file__))), "previews")
+
+
+def _template_keyboard():
+    rows, pair = [], []
+    for idx, (key, th) in enumerate(make_pptx.THEMES.items(), start=1):
+        pair.append(InlineKeyboardButton("%s %d. %s" % (th["emoji"], idx, th["name"]),
+                                         callback_data="tpl:" + key))
+        if len(pair) == 2:
+            rows.append(pair)
+            pair = []
+    if pair:
+        rows.append(pair)
+    return InlineKeyboardMarkup(rows)
+
+
+async def _ask_template(message, context):
+    """Dizayn namunalarini albom qilib yuboradi va tanlash tugmalarini chiqaradi."""
+    media = []
+    for idx, (key, th) in enumerate(make_pptx.THEMES.items(), start=1):
+        path = os.path.join(_PREVIEW_DIR, key + ".jpg")
+        if os.path.exists(path):
+            media.append((path, "%s %d. %s" % (th["emoji"], idx, th["name"])))
+    if media:
+        try:
+            for start in range(0, len(media), 10):
+                chunk = media[start:start + 10]
+                files = [open(p, "rb") for p, _ in chunk]
+                try:
+                    await message.reply_media_group(
+                        media=[InputMediaPhoto(f, caption=cap) for f, (_, cap) in zip(files, chunk)]
+                    )
+                finally:
+                    for f in files:
+                        f.close()
+        except Exception:  # noqa: BLE001
+            log.warning("Dizayn namunalarini yuborib bo'lmadi")
+    await message.reply_text(
+        "\U0001f3a8 <b>Slayd dizaynini tanlang</b>\n"
+        "Yuqoridagi namunalarni ko'rib, o'zingizga yoqqanini bosing.",
+        reply_markup=_template_keyboard(),
+        parse_mode=ParseMode.HTML,
+    )
+
+
+async def tpl_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await _safe_answer(query)
+    key = query.data.split(":", 1)[1]
+    if key not in make_pptx.THEMES:
+        key = make_pptx.DEFAULT_THEME
+    if not context.user_data.get("kind"):
+        await query.message.reply_text("Qaytadan boshlang: /start")
+        return MENU
+    context.user_data["theme"] = key
+    th = make_pptx.THEMES[key]
+    try:
+        await query.message.edit_text("\U0001f3a8 Dizayn: <b>%s</b> ✅" % html.escape(th["name"]),
+                                      parse_mode=ParseMode.HTML)
+    except Exception:  # noqa: BLE001
+        pass
+    await _ask_titul(query.message, context.user_data.get("size") or 10)
     return TITUL
+
+
+async def tpl_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("Dizaynni yuqoridagi tugmalardan tanlang yoki /cancel bosing.")
+    return TPL
 
 
 async def titul_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1616,7 +1698,7 @@ def _book_keyboard():
     return InlineKeyboardMarkup(
         [
             [InlineKeyboardButton("📚 Manba (kitob) yuboraman", callback_data="book:yes")],
-            [InlineKeyboardButton("🤖 AI o'zi yozsin", callback_data="book:no")],
+            [InlineKeyboardButton("➡️ Manbasiz davom etish", callback_data="book:no")],
         ]
     )
 
@@ -1664,7 +1746,7 @@ async def _batch_ask_images(message, context):
     size = int(context.user_data.get("size") or 10)
     await message.reply_text(
         f"\u2705 <b>{len(topics)} ta mavzu</b> tayyor, har biri taxminan {size} bet.\n"
-        "Reja har bir mavzu uchun AI tomonidan avtomatik tuziladi.\n\n"
+        "Reja har bir mavzu uchun avtomatik tuziladi.\n\n"
         "<b>Har bir ishga nechta rasm qo'shamiz?</b> (1\u20136 yoki rasmsiz)",
         reply_markup=_img_keyboard(),
         parse_mode=ParseMode.HTML,
@@ -1690,7 +1772,7 @@ async def _make_plan_step(message, context):
 
     status = await message.reply_text(
         "🧠 Reja tuzilmoqda, bir oz kuting...\n"
-        "<i>AI javob bermasa, standart reja avtomatik qo'llanadi.</i>",
+        "<i>Tizim javob bermasa, standart reja avtomatik qo'llanadi.</i>",
         parse_mode=ParseMode.HTML,
     )
     try:
@@ -1710,7 +1792,7 @@ async def _make_plan_step(message, context):
     context.user_data["plan"] = plan
 
     lines = "\n".join(str(i) + ". " + str(pp) for i, pp in enumerate(plan, start=1))
-    mode = "🤖 AI tuzgan reja" if used_ai else "📋 Standart reja"
+    mode = "✨ Maxsus reja" if used_ai else "📋 Standart reja"
     unit = "slayddagi" if kind == "prezentatsiya" else "hujjatdagi"
 
     if kind == "prezentatsiya":
@@ -2301,7 +2383,7 @@ async def plan_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 def _save_file(data, kind):
     """Tayyor tuzilmadan .docx yoki .pptx yaratadi."""
     if kind == "prezentatsiya":
-        return create_presentation(data, config.OUT_DIR, stamp=data.get("stamp", ""))
+        return create_presentation(data, config.OUT_DIR, stamp=data.get("stamp", ""), theme=data.get("theme"))
     return create_document(data, config.OUT_DIR)
 
 
@@ -2407,10 +2489,12 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
             )
         except asyncio.TimeoutError:
             ai_engine.cancel_current()
-            raise ai_engine.AIError("AI vaqtida javob bermadi. Oflayn fayl berilmaydi.")
+            raise ai_engine.AIError("Tizim vaqtida javob bermadi. Qaytadan urinib ko'ring.")
         if mode != "ai":
-            raise ai_engine.AIError("AI ishlamadi. Oflayn fayl berilmaydi.")
+            raise ai_engine.AIError("Tizim hozir band. Qaytadan urinib ko'ring.")
 
+        if kind == "prezentatsiya":
+            data["theme"] = context.user_data.get("theme") or make_pptx.DEFAULT_THEME
         path = await asyncio.wait_for(
             asyncio.to_thread(_save_file, data, kind), timeout=90
         )
@@ -2453,16 +2537,12 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
 
         if mode != "ai":
             warn = (
-                "\u26a0\ufe0f <b>Diqqat:</b> AI ishlamadi, matn oflayn shablondan olindi.\n"
+                "\u26a0\ufe0f <b>Diqqat:</b> tizim hozir band, shuning uchun matn standart "
+                "shablon asosida tayyorlandi. Mazmuni umumiyroq bo'ladi.\n"
+                "Aniqroq natija uchun birozdan keyin qayta urinib ko'ring."
             )
-            if note:
-                warn += f"<i>Sabab: {note[:250]}</i>\n"
-            warn += (
-                "Kalitni tekshirish uchun /ai buyrug'ini yuboring.\n"
-                "Google xizmati sizning hududingizda bloklangan bo'lsa, VPN yoqing "
-                "yoki OpenRouter kalitidan foydalaning (README'da yozilgan).\n"
-                "Oflayn matn umumiyroq bo'ladi - AI kaliti bilan ancha aniq chiqadi."
-            )
+            if _is_free(update.effective_user.id) and note:
+                warn += f"\n\n<i>Sabab (admin uchun): {html.escape(_noai(note)[:250])}</i>"
             await context.bot.send_message(
                 chat_id=update.effective_chat.id, text=warn, parse_mode=ParseMode.HTML
             )
@@ -2506,8 +2586,14 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
     context.user_data.clear()
 
 
+def _noai(text):
+    """Foydalanuvchiga ko'rinadigan matnlardan 'AI' so'zini olib tashlaydi."""
+    text = re.sub(r"\bAI\b", "Tizim", str(text))
+    return re.sub(r"(?i)\b(gemini|openai|openrouter|claude|anthropic)\b", "xizmat", text)
+
+
 def _batch_err(exc):
-    text = str(exc).strip() or exc.__class__.__name__
+    text = _noai(str(exc).strip() or exc.__class__.__name__)
     return text[:90]
 
 
@@ -2625,7 +2711,7 @@ async def _generate_batch_inner(update, context, use_images, img_n, via_message=
                 stamps[i], False, lang, img_n, "", False,
             )
             if mode != "ai":
-                raise ai_engine.AIError("AI ishlamadi. Oflayn fayl berilmaydi.")
+                raise ai_engine.AIError("Tizim hozir band. Qaytadan urinib ko'ring.")
             path = await asyncio.wait_for(asyncio.to_thread(_save_file, data, kind), timeout=90)
             return {"ok": True, "path": path}
         except asyncio.CancelledError:
@@ -2697,7 +2783,7 @@ async def _generate_batch_inner(update, context, use_images, img_n, via_message=
         if len(ok_items) < n:
             summary += (
                 "\n\n\u274c belgilangan mavzularni yangi xabar qilib qayta yuboring. "
-                "AI holatini /ai bilan tekshirishingiz mumkin."
+                "Birozdan keyin qayta urinib ko'ring."
             )
         if not is_admin:
             summary += f"\n\nBugun yaratilgan ishlar: {used_today + len(ok_items)}/{daily}"
@@ -2780,14 +2866,16 @@ def _where():
 
 
 async def ai_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """AI kaliti ishlayotganini batafsil tekshirish."""
-    msg = await update.message.reply_text("🔌 AI ulanishi tekshirilmoqda... (5-20 soniya)")
+    """Tashqi xizmat ulanishini batafsil tekshirish (faqat admin)."""
+    if update.effective_user.id != _admin_id():
+        return
+    msg = await update.message.reply_text("🔌 Xizmat ulanishi tekshirilmoqda... (5-20 soniya)")
     ok, text = await asyncio.to_thread(test_connection)
     info = status_info()
     icon = "✅" if ok else "❌"
 
     lines = [
-        f"{icon} <b>AI holati:</b> {text}",
+        f"{icon} <b>Xizmat holati:</b> {_noai(text)}",
         "",
         f"🔑 Kalit: <code>{info['key']}</code>",
         f"🤖 Model: <code>{info['model']}</code>",
@@ -2809,7 +2897,7 @@ async def ai_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "3) O'zgartirgach qayta deploy qiling (yoki botni qayta ishga tushiring)"
         )
     else:
-        lines.append("\nHammasi joyida — matn AI orqali aniq yoziladi.")
+        lines.append("\nHammasi joyida — matn to'liq tayyorlanadi.")
 
     await msg.edit_text("\n".join(lines), parse_mode=ParseMode.HTML)
 
@@ -2838,7 +2926,7 @@ async def versiya_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Rasm soni tanlash: " + ("BOR" if "img_target" in _generate.__code__.co_varnames else "YO'Q") + "\n"
         "Obyektivka (Word+PDF): " + ("BOR" if hasattr(obyektivka, "build_all") else "YO'Q") + "\n"
         "Joy: " + _where() + "\n"
-        "AI: " + provider_name() + "\n"
+        "Xizmat: " + provider_name() + "\n"
         "Ishga tushgan vaqt: " + __import__("time").strftime("%Y-%m-%d %H:%M"),
         parse_mode=ParseMode.HTML,
     )
@@ -2894,7 +2982,7 @@ async def book_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return BOOK_TEXT
     context.user_data["source"] = ""
-    await query.message.edit_text("Yaxshi — AI o'zi yozadi ✅")
+    await query.message.edit_text("Yaxshi — manbasiz davom etamiz ✅")
     await _ask_fan(query.message)
     return FAN
 
@@ -2970,7 +3058,7 @@ async def solve_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         sample, text = text.split("---", 1)
     if not ai_available():
         await update.message.reply_text(
-            "Misol yechish uchun AI kaliti kerak. keys.txt dagi kalitni tekshiring."
+            "Misol yechish xizmati hozircha ishlamayapti. Keyinroq urinib ko'ring."
         )
         return MENU
 
@@ -3301,6 +3389,11 @@ def main():
                 CallbackQueryHandler(work_lang, pattern="^wl:"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, work_lang_text),
             ],
+            TPL: [
+                MessageHandler(_BTN_FILTER, menu_text),
+                CallbackQueryHandler(tpl_callback, pattern="^tpl:"),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, tpl_text),
+            ],
             TOPIC: [
                 MessageHandler(_BTN_FILTER, menu_text),
                 MessageHandler(_PHOTO_FILTER, get_photo),
@@ -3432,7 +3525,7 @@ def main():
     )
     app.add_handler(conv)
     app.add_handler(CommandHandler("help", help_cmd))
-    app.add_handler(CommandHandler("ai", ai_cmd))
+    app.add_handler(CommandHandler(["tizim", "ai"], ai_cmd))
     app.add_handler(CommandHandler("stats", stats_cmd))
     app.add_handler(CommandHandler("myid", myid_cmd))
     app.add_handler(CommandHandler("versiya", versiya_cmd))

@@ -15,6 +15,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 import i18n
+import omml
 from docx.shared import Cm, Pt, RGBColor
 
 FONT = "Times New Roman"
@@ -70,6 +71,43 @@ def _para(doc, text="", align=WD_ALIGN_PARAGRAPH.JUSTIFY, indent=True,
         run = p.add_run(text)
         _set_run_font(run, size=size, bold=bold)
     return p
+
+
+def _equation(doc, latex):
+    """Formulani alohida qatorda, markazda, katta shriftda (Word tenglamasi) chiqaradi."""
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    pf = p.paragraph_format
+    pf.first_line_indent = Cm(0)
+    pf.line_spacing = 1.15
+    pf.space_before = Pt(10)
+    pf.space_after = Pt(10)
+    pf.keep_together = True
+    try:
+        p._p.append(omml.latex_to_omath(latex))
+    except Exception:  # noqa: BLE001  - tushunib bo'lmasa oddiy matn sifatida
+        run = p.add_run(omml.latex_to_text(latex))
+        _set_run_font(run, size=16, name="Cambria Math")
+    return p
+
+
+def _body(doc, text):
+    """Oddiy abzats; $$...$$ ichidagi formulalar alohida qatorga chiqariladi."""
+    parts = omml.split_math(text)
+    if not any(kind == "math" for kind, _ in parts):
+        return _para(doc, omml.strip_math(text))
+    first = True
+    last = None
+    for kind, val in parts:
+        if kind == "math":
+            last = _equation(doc, val)
+            first = False
+        else:
+            val = omml.strip_math(val).strip()
+            if val:
+                last = _para(doc, val, indent=first)
+                first = False
+    return last
 
 
 def _add_image(doc, path, number, caption, credit="", lang="uz"):
@@ -319,7 +357,7 @@ def create_document(data, out_dir):
     cp = doc.core_properties
     cp.title = topic
     cp.author = info.get("fish") or "Talaba"
-    cp.comments = "OreateAI talaba yordamchisi tomonidan tayyorlandi"
+    cp.comments = "Talaba yordamchisi tomonidan tayyorlandi"
 
     # 1. Titul varaq (foydalanuvchi xohlamasa - o'tkazib yuboriladi)
     no_title = bool((data.get("info") or {}).get("no_title"))
@@ -339,7 +377,7 @@ def create_document(data, out_dir):
     _add_page_break(doc)
     doc.add_heading(i18n.t(lang, "intro"), level=1)
     for text in data["intro"]:
-        _para(doc, text)
+        _body(doc, text)
 
     # 4. Asosiy qism (rasmlar bilan)
     fig_no = 0
@@ -349,7 +387,7 @@ def create_document(data, out_dir):
         for sub in chapter["subs"]:
             doc.add_heading(sub["title"], level=2)
             for pi, text in enumerate(sub["paras"]):
-                _para(doc, text)
+                _body(doc, text)
                 if pi == 0 and sub.get("image"):
                     fig_no += 1
                     ok = _add_image(
@@ -367,7 +405,7 @@ def create_document(data, out_dir):
     h = doc.add_heading(i18n.t(lang, "conclusion"), level=1)
     h.paragraph_format.page_break_before = True
     for text in data["conclusion"]:
-        _para(doc, text)
+        _body(doc, text)
 
     # 6. Adabiyotlar
     h = doc.add_heading(i18n.t(lang, "references"), level=1)
