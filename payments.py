@@ -56,6 +56,7 @@ def init():
             db.ensure_column(c, 'topups', name, typ)
         c.execute('CREATE UNIQUE INDEX IF NOT EXISTS receipt_once ON topups(receipt_key) WHERE receipt_key IS NOT NULL')
         c.execute('CREATE TABLE IF NOT EXISTS ledger (id %s, user_id BIGINT NOT NULL, delta BIGINT NOT NULL, reason TEXT, created_at TEXT)' % db.ID_PK)
+        c.execute('CREATE TABLE IF NOT EXISTS free_users (user_id BIGINT PRIMARY KEY, added_at TEXT)')
         c.execute('CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, user_id BIGINT NOT NULL, unit_price BIGINT NOT NULL, quantity INTEGER NOT NULL, status TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0, created_at TEXT, settled_at TEXT)')
 
 def _add(c, uid, amount, reason):
@@ -155,6 +156,87 @@ def user_topups(user_id, limit=10):
             'SELECT * FROM topups WHERE user_id=? ORDER BY id DESC LIMIT ?',
             (int(user_id), int(limit)))
         return [dict(r) for r in rows]
+
+
+# ---------- Cheksiz (bepul) foydalanuvchilar ----------
+_free_cache = None
+
+
+def _env_free_ids():
+    ids = set()
+    for part in str(os.environ.get('UNLIMITED_IDS') or '').replace(';', ',').replace(' ', ',').split(','):
+        digits = ''.join(ch for ch in part if ch.isdigit())
+        if digits:
+            ids.add(int(digits))
+    return ids
+
+
+def _load_free():
+    global _free_cache
+    with _lock, _conn() as c:
+        rows = c.execute('SELECT user_id FROM free_users').fetchall()
+    _free_cache = {int(r['user_id']) for r in rows} | _env_free_ids()
+    return _free_cache
+
+
+def is_free(user_id):
+    """Cheksiz ro'yxatdagi ID: to'lov ham, kunlik limit ham yo'q."""
+    cache = _free_cache if _free_cache is not None else _load_free()
+    return int(user_id) in cache
+
+
+def add_free(user_id):
+    uid = int(user_id)
+    with _lock, _conn() as c:
+        c.execute('INSERT INTO free_users(user_id, added_at) VALUES(?,?) ON CONFLICT(user_id) DO NOTHING', (uid, _now()))
+    _load_free()
+
+
+def remove_free(user_id):
+    with _lock, _conn() as c:
+        cur = c.execute('DELETE FROM free_users WHERE user_id=?', (int(user_id),))
+        removed = cur.rowcount > 0
+    _load_free()
+    return removed
+
+
+def list_free():
+    cache = _free_cache if _free_cache is not None else _load_free()
+    return sorted(cache)
+
+
+def take_balance(user_id, amount, reason='admin:minus'):
+    """Admin xato qo'shilgan pulni ayiradi. Balansdan ko'p ayirib bo'lmaydi."""
+    uid, amt = int(user_id), int(amount)
+    if amt <= 0:
+        return False
+    with _lock, _conn() as c:
+        cur = c.execute('UPDATE balances SET balance=balance-? WHERE user_id=? AND balance>=?', (amt, uid, amt))
+        if cur.rowcount != 1:
+            return False
+        c.execute('INSERT INTO ledger(user_id,delta,reason,created_at) VALUES(?,?,?,?)', (uid, -amt, reason, _now()))
+    return True
+
+
+def recover_orders(max_age_seconds=0):
+    """
+    Server qayta ishga tushganda tugamay qolgan ('held') buyurtmalar pulini qaytaradi.
+    max_age_seconds=0 - hammasi; aks holda faqat shu yoshdan katta buyurtmalar.
+    [(user_id, qaytarilgan_summa), ...] qaytaradi.
+    """
+    out = []
+    now = datetime.datetime.now(datetime.timezone.utc)
+    for r in held_orders():
+        try:
+            age = (now - datetime.datetime.fromisoformat(r['created_at'])).total_seconds()
+        except (TypeError, ValueError):
+            age = 10 ** 9
+        if max_age_seconds and age < max_age_seconds:
+            continue
+        amount = settle(r['id'], 0)
+        if amount:
+            out.append((int(r['user_id']), int(amount)))
+    return out
 
 
 init()

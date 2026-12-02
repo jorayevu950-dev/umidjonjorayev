@@ -65,6 +65,7 @@ from make_pptx import create_presentation
 from storage import Storage
 
 import payments
+import persistence
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -84,9 +85,15 @@ storage = Storage(config.DB_PATH)
 
 _LOCK_SOCKET = None
 
-VERSION = "v9.1-payments"
+VERSION = "v9.4-persist"
 MENU, TOPIC, FAN, SIZE, TITUL, INFO, PLAN, R_PHOTO, R_BG, R_DRESS, R_REF, FEEDBACK, \
-    BOOK_ASK, BOOK_TEXT, SOLVE_SUB, SOLVE_TEXT, OCR_PHOTO, PDF_PHOTO, ZIP_FILES, OBY_ASK, OBY_WORK, OBY_REL, OBY_PHOTO = range(23)
+    BOOK_ASK, BOOK_TEXT, SOLVE_SUB, SOLVE_TEXT, OCR_PHOTO, PDF_PHOTO, ZIP_FILES, OBY_ASK, OBY_WORK, OBY_REL, OBY_PHOTO, WLANG = range(24)
+
+
+_STATE_NAMES = ("MENU", "TOPIC", "FAN", "SIZE", "TITUL", "INFO", "PLAN", "R_PHOTO", "R_BG", "R_DRESS",
+                "R_REF", "FEEDBACK", "BOOK_ASK", "BOOK_TEXT", "SOLVE_SUB", "SOLVE_TEXT", "OCR_PHOTO",
+                "PDF_PHOTO", "ZIP_FILES", "OBY_ASK", "OBY_WORK", "OBY_REL", "OBY_PHOTO", "WLANG")
+_STATE_SIG = ",".join("%s=%d" % (n, globals()[n]) for n in _STATE_NAMES)
 
 
 def _admin_id():
@@ -94,6 +101,15 @@ def _admin_id():
         return int(os.environ.get("ADMIN_ID") or getattr(config, "ADMIN_ID", 0) or 0)
     except (TypeError, ValueError):
         return 0
+
+
+def _is_free(uid):
+    """Admin va 'cheksiz' ro'yxatdagi ID: to'lov ham, kunlik limit ham yo'q."""
+    try:
+        uid = int(uid or 0)
+    except (TypeError, ValueError):
+        return False
+    return bool(uid) and (uid == _admin_id() or payments.is_free(uid))
 
 
 def _claim_admin(user):
@@ -390,10 +406,87 @@ async def choose_kind(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
     context.user_data["kind"] = kind
 
+    if len(_available_work_langs()) >= 2:
+        await query.message.reply_text(
+            "\U0001f393 <b>%s</b> tayyorlaymiz.\n\n\U0001f310 <b>Ish qaysi tilda yozilsin?</b>"
+            % html.escape(str(KIND_TITLES.get(kind, kind))),
+            reply_markup=_work_lang_keyboard(),
+            parse_mode=ParseMode.HTML,
+        )
+        return WLANG
+
     await query.message.reply_text(
         _kind_prompt(kind), parse_mode=ParseMode.HTML
     )
     return TOPIC
+
+
+# Ish tili (har bir ish uchun alohida so'raladi)
+_WORK_LANGS = [
+    ("uz", "\U0001f1fa\U0001f1ff O'zbek"),
+    ("uzn", "\U0001f1fa\U0001f1ff Yangi o'zbek alifbosi (Ö Ğ Ş Ç)"),
+    ("ru", "\U0001f1f7\U0001f1fa Rus"),
+    ("en", "\U0001f1ec\U0001f1e7 Ingliz"),
+    ("kk", "\U0001f1f0\U0001f1ff Qozoq"),
+    ("de", "\U0001f1e9\U0001f1ea Nemis"),
+    ("zh", "\U0001f1e8\U0001f1f3 Xitoy"),
+]
+
+
+def _work_lang_supported(code):
+    """Faqat i18n.py qo'llaydigan tillar ko'rsatiladi (aks holda ish jimgina o'zbekcha chiqib qoladi)."""
+    return code in getattr(i18n, "LANGS", ())
+
+
+def _available_work_langs():
+    return [(c, n) for c, n in _WORK_LANGS if _work_lang_supported(c)]
+
+
+def _work_lang_keyboard():
+    rows, pair = [], []
+    for code, name in _available_work_langs():
+        btn = InlineKeyboardButton(name, callback_data="wl:" + code)
+        if code in ("uz", "uzn"):
+            rows.append([btn])
+        else:
+            pair.append(btn)
+            if len(pair) == 2:
+                rows.append(pair)
+                pair = []
+    if pair:
+        rows.append(pair)
+    rows.append([InlineKeyboardButton("\u274c Bekor qilish", callback_data="wl:cancel")])
+    return InlineKeyboardMarkup(rows)
+
+
+async def work_lang(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await _safe_answer(query)
+    code = query.data.split(":", 1)[1]
+    if code == "cancel":
+        context.user_data.clear()
+        try:
+            await query.message.edit_text("Bekor qilindi. Pastdagi tugmalardan birini tanlang.")
+        except Exception:  # noqa: BLE001
+            pass
+        return MENU
+    kind = context.user_data.get("kind")
+    if not kind or not _work_lang_supported(code):
+        await query.message.reply_text("Qaytadan boshlang: /start")
+        return MENU
+    context.user_data["work_lang"] = code
+    name = dict(_WORK_LANGS).get(code, code)
+    try:
+        await query.message.edit_text("\U0001f310 Til: <b>%s</b>" % html.escape(name), parse_mode=ParseMode.HTML)
+    except Exception:  # noqa: BLE001
+        pass
+    await query.message.reply_text(_kind_prompt(kind), parse_mode=ParseMode.HTML)
+    return TOPIC
+
+
+async def work_lang_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("Tilni yuqoridagi tugmalardan tanlang yoki /cancel bosing.")
+    return WLANG
 
 
 def _kind_prompt(kind):
@@ -620,7 +713,7 @@ async def get_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # Ko'p qatorli xabar = bir nechta mavzu (faqat hujjatlar uchun)
     if "\n" in topic:
-        is_admin = update.effective_user.id == _admin_id()
+        is_admin = _is_free(update.effective_user.id)
         limit = int(getattr(config, "BATCH_MAX_ADMIN", 30) if is_admin else getattr(config, "BATCH_MAX", 10))
         topics, skipped, extra = batch.parse_topics(topic, limit=limit)
         if kind0 == "prezentatsiya" and len(topics) >= 2:
@@ -1575,7 +1668,7 @@ async def _make_plan_step(message, context):
     _uid = getattr(getattr(message, "chat", None), "id", 0)
     _price = _unit_price(context)
     _cnt = max(1, len(context.user_data.get("topics") or []))
-    if (_price and _uid and _uid != _admin_id()
+    if (_price and _uid and not _is_free(_uid)
             and payments.get_balance(_uid) < _price * _cnt):
         await _not_enough(context, _uid, _uid, _price * _cnt)
         return PLAN
@@ -1707,6 +1800,8 @@ def _card_text(amount=None):
 
 
 def _balance_text(uid):
+    if _is_free(uid):
+        return "\u267e <b>Sizda cheksiz foydalanish:</b> to'lov va kunlik limit yo'q."
     return ("\U0001f4b3 <b>Balansingiz:</b> %s so'm\n\n" % _money(payments.get_balance(uid))
             + payments.prices_html())
 
@@ -1740,7 +1835,7 @@ def _unit_price(context):
 def _reserve(user, context, count=1):
     """None = pul yetmadi, '' = bepul (admin), aks holda buyurtma ID."""
     price = _unit_price(context)
-    if price <= 0 or user.id == _admin_id():
+    if price <= 0 or _is_free(user.id):
         return ""
     return payments.reserve(user.id, price, count)
 
@@ -2042,6 +2137,69 @@ async def refund_cmd(update, context):
     await update.message.reply_text("Qaytarildi: %s so‘m." % _money(amount))
 
 
+async def plus_cmd(update, context):
+    """/plus ID SUMMA - chekni ko'rmasdan balansga pul qo'shish; /minus ID SUMMA - xatoni to'g'rilash."""
+    if update.effective_user.id != _admin_id():
+        return
+    command = update.message.text.split()[0].split("@")[0]
+    try:
+        uid = int(re.sub(r"[^0-9]", "", context.args[0]))
+        amount = int(re.sub(r"[^0-9]", "", context.args[1]))
+        if uid <= 0 or not 0 < amount <= 10_000_000:
+            raise ValueError
+    except (IndexError, ValueError):
+        await update.message.reply_text(
+            "Format: /plus USER_ID SUMMA yoki /minus USER_ID SUMMA\nMasalan: /plus 123456789 6000")
+        return
+    if command == "/minus":
+        if not payments.take_balance(uid, amount, "admin:%d:minus" % update.effective_user.id):
+            await update.message.reply_text("Balansda buncha pul yo'q. Hozir: %s so'm." % _money(payments.get_balance(uid)))
+            return
+        await update.message.reply_text("\u2796 %s so'm ayirildi. <code>%d</code> balansi: <b>%s so'm</b>"
+                                        % (_money(amount), uid, _money(payments.get_balance(uid))),
+                                        parse_mode=ParseMode.HTML)
+        return
+    payments.add_balance(uid, amount, "admin:%d:plus" % update.effective_user.id)
+    await update.message.reply_text("\u2705 %s so'm qo'shildi. <code>%d</code> balansi: <b>%s so'm</b>"
+                                    % (_money(amount), uid, _money(payments.get_balance(uid))),
+                                    parse_mode=ParseMode.HTML)
+    try:
+        await context.bot.send_message(chat_id=uid, text=(
+            "\u2705 Hisobingizga %s so'm qo'shildi. Balans: %s so'm. /start bilan ishni boshlang."
+            % (_money(amount), _money(payments.get_balance(uid)))))
+    except Exception:  # noqa: BLE001
+        await update.message.reply_text("Eslatma: foydalanuvchiga xabar yuborilmadi (u botni boshlamagan bo'lishi mumkin).")
+
+
+async def free_cmd(update, context):
+    """/cheksiz ID - cheksiz qilish; /cheksiz_ochir ID - oddiy holatga; /cheksizlar - ro'yxat."""
+    if update.effective_user.id != _admin_id():
+        return
+    command = update.message.text.split()[0].split("@")[0]
+    if command == "/cheksizlar" or not context.args:
+        ids = payments.list_free()
+        text = ("\u267e Cheksiz foydalanuvchilar:\n" + "\n".join("<code>%d</code>" % i for i in ids)) if ids \
+            else "Cheksiz ro'yxat bo'sh.\nQo'shish: /cheksiz USER_ID"
+        await update.message.reply_text(text, parse_mode=ParseMode.HTML)
+        return
+    try:
+        uid = int(re.sub(r"[^0-9]", "", context.args[0]))
+        if uid <= 0:
+            raise ValueError
+    except ValueError:
+        await update.message.reply_text("Format: /cheksiz USER_ID")
+        return
+    if command == "/cheksiz_ochir":
+        done = payments.remove_free(uid)
+        await update.message.reply_text("\u2705 <code>%d</code> oddiy holatga qaytarildi." % uid if done
+                                        else "Bu ID cheksiz ro'yxatda yo'q (yoki UNLIMITED_IDS orqali berilgan).",
+                                        parse_mode=ParseMode.HTML)
+        return
+    payments.add_free(uid)
+    await update.message.reply_text("\u267e <code>%d</code> endi cheksiz: to'lov ham, kunlik limit ham yo'q." % uid,
+                                    parse_mode=ParseMode.HTML)
+
+
 async def pay_dispatch(update, context):
     try:
         if update.effective_chat.type != "private":
@@ -2057,7 +2215,10 @@ async def pay_dispatch(update, context):
             handlers = {"/balans": balance_cmd, "/narxlar": prices_cmd,
                         "/tolovlar": tolovlar_cmd, "/tasdiq": confirm_cmd,
                         "/rad": confirm_cmd, "/buyurtmalar": unfinished_cmd,
-                        "/qaytar": refund_cmd}
+                        "/qaytar": refund_cmd,
+                        "/plus": plus_cmd, "/minus": plus_cmd,
+                        "/cheksiz": free_cmd, "/cheksiz_ochir": free_cmd,
+                        "/cheksizlar": free_cmd}
             await handlers[command](update, context)
     finally:
         raise ApplicationHandlerStop
@@ -2193,7 +2354,7 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
     size = context.user_data.get("size", 10)
 
     used_today = storage.today_count(user.id)
-    if user.id != _admin_id() and kind not in payments.PAID_KINDS and used_today >= config.DAILY_LIMIT:
+    if not _is_free(user.id) and kind not in payments.PAID_KINDS and used_today >= config.DAILY_LIMIT:
         await context.bot.send_message(
             chat_id=update.effective_chat.id,
             text=f"Bugungi bepul limit tugadi ({config.DAILY_LIMIT} ta).\nErtaga yana urinib ko'ring \U0001f64f",
@@ -2219,7 +2380,7 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
     )
 
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S") + "_%d" % (user.id % 100000)
-    lang = storage.get_lang(update.effective_user.id)
+    lang = context.user_data.get("work_lang") or storage.get_lang(update.effective_user.id)
     path = None
     started = time.time()
     stop_evt = asyncio.Event()
@@ -2398,8 +2559,8 @@ async def _generate_batch_inner(update, context, use_images, img_n, via_message=
     topics = list(context.user_data.get("topics") or [])
     info = dict(context.user_data.get("info") or {})
     size = int(context.user_data.get("size") or 10)
-    lang = storage.get_lang(user.id)
-    is_admin = user.id == _admin_id()
+    lang = context.user_data.get("work_lang") or storage.get_lang(user.id)
+    is_admin = _is_free(user.id)
     daily = int(config.DAILY_LIMIT)
     used_today = storage.today_count(user.id)
 
@@ -3088,18 +3249,48 @@ def main():
             ThreadPoolExecutor(max_workers=64, thread_name_prefix="bot")
         )
 
+        # Yangilanish paytida tugamay qolgan pullik ishlar pulini qaytarish.
+        # Volume bo'lsa eski nusxa oldin to'xtaydi, shuning uchun hammasi qaytariladi;
+        # aks holda faqat 15 daqiqadan eski buyurtmalar (eski nusxa hali ishlayotgan bo'lishi mumkin).
+        try:
+            age = 0 if os.getenv("RAILWAY_VOLUME_MOUNT_PATH") else 900
+            refunds = await asyncio.to_thread(payments.recover_orders, age)
+            for uid, amount in refunds:
+                try:
+                    await application.bot.send_message(
+                        chat_id=uid,
+                        text=("\u267b\ufe0f Bot yangilangani sabab ishingiz tugallanmadi. %s so'm balansingizga "
+                              "qaytarildi. Iltimos, ishni qaytadan boshlang." % _money(amount)),
+                    )
+                except Exception:  # noqa: BLE001
+                    log.warning("Qaytarish xabari yuborilmadi: %s", uid)
+        except Exception:  # noqa: BLE001
+            log.exception("Tugamagan buyurtmalarni qaytarishda xato")
+
     app = (
         ApplicationBuilder().token(config.BOT_TOKEN).concurrent_updates(16)
+        .persistence(persistence.DBPersistence(signature=_STATE_SIG))
         .post_init(_post_init).build()
     )
 
     conv = ConversationHandler(
-        entry_points=[CommandHandler("start", start)],
+        entry_points=[
+            CommandHandler("start", start),
+            MessageHandler(_BTN_FILTER, menu_text),
+            CallbackQueryHandler(menu_callback, pattern="^(help|my|feedback|stats|lang_menu)$"),
+            CallbackQueryHandler(choose_kind, pattern="^kind:"),
+            CallbackQueryHandler(work_lang, pattern="^wl:"),
+        ],
         states={
             MENU: [
                 MessageHandler(_BTN_FILTER, menu_text),
                 CallbackQueryHandler(menu_callback, pattern="^(help|my|feedback|stats|lang_menu)$"),
                 CallbackQueryHandler(choose_kind, pattern="^kind:"),
+            ],
+            WLANG: [
+                MessageHandler(_BTN_FILTER, menu_text),
+                CallbackQueryHandler(work_lang, pattern="^wl:"),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, work_lang_text),
             ],
             TOPIC: [
                 MessageHandler(_BTN_FILTER, menu_text),
@@ -3215,10 +3406,13 @@ def main():
             CommandHandler("start", start),
         ],
         allow_reentry=True,
+        name="main",
+        persistent=True,
     )
 
     app.add_handler(CallbackQueryHandler(pay_dispatch, pattern="^pay:"), group=-2)
-    app.add_handler(CommandHandler(["balans", "narxlar", "tolovlar", "tasdiq", "rad", "buyurtmalar", "qaytar"],
+    app.add_handler(CommandHandler(["balans", "narxlar", "tolovlar", "tasdiq", "rad", "buyurtmalar", "qaytar",
+                                    "plus", "minus", "cheksiz", "cheksiz_ochir", "cheksizlar"],
                                    pay_dispatch), group=-2)
     app.add_handler(MessageHandler((filters.PHOTO | filters.Document.ALL | filters.TEXT)
                                    & ~filters.COMMAND, pay_receipt_gate), group=-1)
