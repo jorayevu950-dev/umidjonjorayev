@@ -10,3 +10,7 @@ rapidocr-onnxruntime
 onnxruntime
 Pillow
 python-docx
+rapidocr-onnxruntime==1.4.4
+onnxruntime
+Pillow
+python-docx
