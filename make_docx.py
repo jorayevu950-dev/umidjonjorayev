@@ -230,6 +230,33 @@ def _toc_styles(doc):
         pf.space_after = Pt(0)
 
 
+_TOPIC_LABELS = {"uz": "Mavzu", "uzn": "Mavzu", "ru": "Тема", "en": "Topic", "kk": "Тақырып",
+                 "de": "Thema", "zh": "主题"}
+
+
+def _chapter_plain(title):
+    """«1-bob. Nazariy asoslar» -> «Nazariy asoslar» (raqamni reja o'zi qo'yadi)."""
+    t = re.sub(r"^\s*(?:\d+\s*[-–]?\s*(?:bob|боб|глава|chapter|kapitel)\b\.?|[IVX]+\s*bob\b\.?|\d+[.)])\s*[:.\-–]?\s*",
+               "", str(title or ""), flags=re.I)
+    return t.strip() or str(title or "").strip()
+
+
+def _plan_page(doc, data, lang, topic):
+    """Mustaqil ish uchun mundarija o'rniga REJA: mavzu, REJA va punktlar (sahifa raqamisiz)."""
+    label = _TOPIC_LABELS.get(lang, "Mavzu")
+    _para(doc, f"{label}: {topic}", align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, bold=True,
+          size=SIZE, after=14, spacing=1.15)
+    _para(doc, i18n.t(lang, "plan").upper(), align=WD_ALIGN_PARAGRAPH.CENTER, indent=False,
+          bold=True, size=SIZE, after=6, spacing=1.5)
+    items = [i18n.t(lang, "intro")]
+    for n, chapter in enumerate(data["chapters"], start=1):
+        items.append(f"{n}. {_chapter_plain(chapter['title'])}")
+    items.append(i18n.t(lang, "conclusion"))
+    items.append(i18n.t(lang, "references"))
+    for text in items:
+        _para(doc, text, align=WD_ALIGN_PARAGRAPH.LEFT, indent=False, spacing=1.5)
+
+
 def _safe_filename(text, limit=40):
     text = re.sub(r"[\\/:*?\"<>|]", "", text)
     text = re.sub(r"\s+", "_", text.strip())
@@ -364,14 +391,19 @@ def create_document(data, out_dir):
     if not no_title:
         _title_page(doc, data, work_title)
 
-    # 2. Mundarija
-    _add_page_break(doc)
-    _para(doc, i18n.t(lang, "toc"), align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, bold=True,
-          size=HEADING_SIZE, after=12)
-    toc_para = doc.add_paragraph()
-    toc_para.paragraph_format.first_line_indent = Cm(0)
-    _add_field(toc_para, 'TOC \\o "1-2" \\h \\z \\u',
-               i18n.t(lang, "toc_note"))
+    # 2. Mundarija (mustaqil ishda - REJA)
+    use_plan = (kind == "mustaqil")
+    if not no_title:
+        _add_page_break(doc)
+    if use_plan:
+        _plan_page(doc, data, lang, topic)
+    else:
+        _para(doc, i18n.t(lang, "toc"), align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, bold=True,
+              size=HEADING_SIZE, after=12)
+        toc_para = doc.add_paragraph()
+        toc_para.paragraph_format.first_line_indent = Cm(0)
+        _add_field(toc_para, 'TOC \\o "1-2" \\h \\z \\u',
+                   i18n.t(lang, "toc_note"))
 
     # 3. Kirish
     _add_page_break(doc)
@@ -417,7 +449,8 @@ def create_document(data, out_dir):
 
     # Sahifa raqamlari
     _page_numbers(section)
-    _update_fields_on_open(doc)
+    if not use_plan:
+        _update_fields_on_open(doc)
 
     # Saqlash
     os.makedirs(out_dir, exist_ok=True)
