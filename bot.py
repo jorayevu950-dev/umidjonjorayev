@@ -3173,7 +3173,7 @@ async def solve_sub(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["solve_subject"] = name
     await query.message.edit_text(
         "🧮 <b>" + name + "</b>\n\n"
-        "Mavzuni yozing (majburiy). AI aynan shu mavzu asosida yechadi.\n"
+        "Mavzuni yozing (majburiy). Yechim aynan shu mavzu asosida bo'ladi.\n"
         "Masalan: <i>Cho'zilish-siqilish, Burilish, Kesish kuchi epyurasi</i>\n\nBekor qilish: /cancel",
         parse_mode=ParseMode.HTML,
     )
@@ -3190,7 +3190,7 @@ async def solve_fan(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["solve_subject"] = name
     await update.message.reply_text(
         "📚 <b>" + name + "</b>\n\n"
-        "Mavzuni yozing (majburiy). AI aynan shu mavzu asosida yechadi.\n\nBekor qilish: /cancel",
+        "Mavzuni yozing (majburiy). Yechim aynan shu mavzu asosida bo'ladi.\n\nBekor qilish: /cancel",
         parse_mode=ParseMode.HTML,
     )
     return SOLVE_TOPIC
@@ -3262,7 +3262,7 @@ async def solve_sample(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def solve_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """4-qadam: masala rasmi (yoki matni) -> AI yechadi -> narx -> tasdiqlash."""
+    """4-qadam: masala rasmi (yoki matni) -> yechim tayyorlanadi -> narx -> tasdiqlash."""
     subject = context.user_data.get("solve_subject", "Matematika")
     code = context.user_data.get("solve_code", "other")
     topic = context.user_data.get("solve_topic", "")
@@ -3303,7 +3303,7 @@ async def solve_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if not ai_available():
         await msg.reply_text(
-            "Misol yechish xizmati hozircha ishlamayapti (AI kaliti topilmadi). Keyinroq urinib ko'ring."
+            "Misol yechish xizmati hozircha ishlamayapti. Keyinroq urinib ko'ring."
         )
         return MENU
 
