@@ -2516,7 +2516,7 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
             ai_engine.cancel_current()
             raise ai_engine.AIError("Tizim vaqtida javob bermadi. Qaytadan urinib ko'ring.")
         if mode != "ai":
-            raise ai_engine.AIError("Tizim hozir band. Qaytadan urinib ko'ring.")
+            raise ai_engine.AIError("Tizim hozir band. Qaytadan urinib ko'ring. [%s]" % (str(note or "")[:300]))
 
         data["kind"] = kind
         if is_doc:
@@ -2774,7 +2774,7 @@ async def _generate_batch_inner(update, context, use_images, img_n, via_message=
                 stamps[i], False, lang, img_n, "", False,
             )
             if mode != "ai":
-                raise ai_engine.AIError("Tizim hozir band. Qaytadan urinib ko'ring.")
+                raise ai_engine.AIError("Tizim hozir band. Qaytadan urinib ko'ring. [%s]" % (str(note or "")[:300]))
             path = await asyncio.wait_for(asyncio.to_thread(_save_file, data, kind), timeout=90)
             return {"ok": True, "path": path}
         except asyncio.CancelledError:

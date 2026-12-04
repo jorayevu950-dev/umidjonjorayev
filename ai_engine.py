@@ -1056,15 +1056,23 @@ JSON: {{"paras": ["..."], "image_query": "...", "image_caption": "..."}}"""
 
 
 def _write_sub_retry(*args, **kwargs):
-    try:
-        return _write_sub(*args, **kwargs)
-    except AIError:
-        if _cancelled() or _budget_over():
-            return None
+    """Kichik bo'lim matni: xato bo'lsa (limit, uzilish) kutib, 3 martagacha qayta urinadi."""
+    for attempt in range(3):
         try:
             return _write_sub(*args, **kwargs)
-        except AIError:
-            return None
+        except AIError as exc:
+            if _cancelled() or _budget_over():
+                return None
+            _remember(error=str(exc)[:400])
+            if getattr(exc, "status", None) in (400, 401, 402, 403, 404):
+                return None  # kalit, hisob yoki model xatosi: qayta urinish foydasiz
+            # «avtomatik o'chirgich» ochilgan bo'lsa - yopilishini kutamiz
+            waited = 0
+            while _breaker_open() and waited < 50 and not _budget_over():
+                time.sleep(2)
+                waited += 2
+            time.sleep(1.5 + attempt * 2.5 + random.random() * 1.5)
+    return None
 
 
 def ai_document(topic, info, size=10, plan=None, kind="referat", lang="uz"):
@@ -1110,9 +1118,18 @@ def ai_document(topic, info, size=10, plan=None, kind="referat", lang="uz"):
         finally:
             progress_step(plus=1)
 
-    workers = min(max(4, int(getattr(config, "AI_CONCURRENCY", 12))), len(tasks))
+    workers = min(max(2, int(getattr(config, "DOC_CONCURRENCY", 6))), len(tasks))
     results = _pmap(work, tasks, workers)
     intro_res, written = results[0], results[1:]
+
+    # Yozilmay qolgan kichik bo'limlarni sekinroq (3 ta parallel) qayta urinib ko'ramiz
+    failed = [i for i, res in enumerate(written) if not res]
+    if failed and not _cancelled():
+        _breaker_success()
+        retry_jobs = [jobs[i] for i in failed]
+        retried = _pmap(work, retry_jobs, min(3, len(retry_jobs)))
+        for i, res in zip(failed, retried):
+            written[i] = res
 
     by_chapter = [[] for _ in chapters]
     for (which, arg), res in zip(jobs, written):
@@ -1126,10 +1143,11 @@ def ai_document(topic, info, size=10, plan=None, kind="referat", lang="uz"):
         if subs:
             norm_chapters.append({"title": ch["title"], "subs": subs})
 
+    last_err = (_STATE.get("error") or "")[:240]
     if not norm_chapters:
-        raise AIError("Boblar matni yozilmadi")
+        raise AIError("Boblar matni yozilmadi. Oxirgi xato: " + last_err)
     if len(norm_chapters) < max(1, (len(chapters) + 1) // 2):
-        raise AIError("Tizim sekinlashdi - boblarning yarmidan ko'pi yozilmadi")
+        raise AIError("Boblarning yarmidan ko'pi yozilmadi. Oxirgi xato: " + last_err)
 
     if intro_res is None:
         progress_reset("kirish va xulosa yozilmoqda")
