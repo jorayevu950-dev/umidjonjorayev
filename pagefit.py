@@ -215,9 +215,33 @@ def section_pages(blocks):
     return lay.pages, lay.last_page_lines()
 
 
+def _toc_pages(data):
+    """Word mundarijasi (TOC, 1-2 daraja) necha bet egallashini hisoblaydi (kamida 1)."""
+    height = LINE_15 + 12.0          # "MUNDARIJA" sarlavhasi
+    entries = [(0, "Kirish")]
+    for ch in data.get("chapters", []):
+        entries.append((0, ch.get("title", "")))
+        for sub in ch.get("subs", []):
+            entries.append((1, sub.get("title", "")))
+    entries += [(0, "Xulosa"), (0, "Foydalanilgan adabiyotlar")]
+    for level, text in entries:
+        # o'ngda sahifa raqami uchun joy qoldiramiz
+        lines = count_lines(text, size=14, left_indent=14.2 if level else 0.0, avail=TEXT_W - 30.0)
+        height += lines * LINE_14
+    return max(1, int(math.ceil(height / PAGE_H)))
+
+
+def _front_pages(data, no_title):
+    """Titul varaq + reja/mundarija betlari soni."""
+    title = 0 if no_title else 1
+    mode = (data.get("info") or {}).get("toc_mode")
+    plan_mode = data.get("kind") == "mustaqil" and mode != "mundarija"   # reja - har doim 1 bet
+    return title + (1 if plan_mode else _toc_pages(data))
+
+
 def estimate_pages(data, no_title=False):
     """(jami betlar, bo'limlar bo'yicha ma'lumot)."""
-    fixed = (0 if no_title else 1) + 1  # titul + reja/mundarija
+    fixed = _front_pages(data, no_title)  # titul + reja/mundarija
     total = fixed
     info = []
     for name, blocks in section_blocks(data):
