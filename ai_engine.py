@@ -1476,7 +1476,7 @@ def test_connection():
         return False, f"Kutilmagan xato: {exc}"
 
 
-def ai_solve(subject, problem, sample="", lang="uz"):
+def ai_solve(subject, problem, sample="", lang="uz", topic=""):
     """
     Misol/masalani qadam-baqadam yechadi.
     Qaytaradi: dict {"answer", "steps": [...], "final"}
@@ -1489,13 +1489,17 @@ def ai_solve(subject, problem, sample="", lang="uz"):
     sample_block = ""
     if sample and len(str(sample).strip()) > 20:
         sample_block = (
-            "\nNAMUNA (shu uslubda, shu tartibda yech):\n" + str(sample)[:2500] + "\n"
+            "\nNAMUNA (yechim AYNAN shu namunadagi tartibda, shu uslubda bo'lsin — "
+            "masalan, Materiallar qarshiligida: Berilgan, Xususiy og'irliklar, "
+            "Bo'ylama kuch N, Normal kuchlanish, Tekshiruv, Xulosa; jadval bo'lsa jadval ham):\n"
+            + str(sample)[:4000] + "\n"
         )
+    topic_block = ("\nMAVZU (majburiy — yechim aynan shu mavzu asosida bo'lsin):\n" + str(topic)[:500] + "\n") if topic else ""
 
     prompt = f"""Sen {subject} fanidan tajribali o'qituvchisan. Talaba yuborgan misol/masalani yechib ber.
 
 FAN: {subject}
-MASALA:
+{topic_block}MASALA:
 {problem[:2500]}
 {sample_block}
 TALABLAR:
@@ -1505,21 +1509,36 @@ TALABLAR:
 4. Oxirida aniq javob: "Javob: ..." (o'lchov birligi bilan).
 5. Agar masala shartida ma'lumot yetishmasa - shuni ayt va taxmin qilib yechma.
 6. Matn {i18n.ai_directive(lang)} bo'lsin.
+7. Yechimni sodda, yengil, tushunarli tilda yoz — talaba o'qib tushunadigan darajada.
+8. Masalaning qiyinchilik darajasini ham aniqla: "oson" (oddiy, 1-2 amalli), "o'rtacha" (bir necha bosqichli) yoki "qiyin" (murakkab, ko'p bosqichli, chizma/jadval talab qiladigan).
+9. Agar natijalar jadvalga tushsa (kesim, z, N, sigma kabi) — "table" ga jadval qatorlarini yoz: birinchi qator sarlavha bo'lsin.
 
-JSON: {{"given": "...", "formula": "...", "steps": ["...", "..."], "final": "..."}}"""
+JSON: {{"given": "...", "formula": "...", "steps": ["...", "..."], "final": "...", "difficulty": "oson|o'rtacha|qiyin", "table": [["Kesim", "z, m", "N, kN"], ["...", "...", "..."]]}}"""
 
-    data = _json_call(prompt, max_tokens=1800, temperature=0.3)
+    data = _json_call(prompt, max_tokens=2800, temperature=0.3)
     if not isinstance(data, dict):
         raise AIError("AI yechim qaytarmadi")
-    steps = [_s(x, 400) for x in _list(data.get("steps"), 12) if _s(x)]
+    steps = [_s(x, 400) for x in _list(data.get("steps"), 16) if _s(x)]
     final = _s(data.get("final"), 400)
     if not steps and not final:
         raise AIError("Yechim bo'sh chiqdi")
+    diff = _s(data.get("difficulty"), 20).lower()
+    diff_map = {"easy": "oson", "oson": "oson", "medium": "o'rtacha", "o'rtacha": "o'rtacha",
+                "orta": "o'rtacha", "hard": "qiyin", "qiyin": "qiyin", "difficult": "qiyin"}
+    difficulty = diff_map.get(diff, "o'rtacha")
+    table = []
+    for row in _list(data.get("table"), 30):
+        if isinstance(row, (list, tuple)):
+            table.append([_s(c, 80) for c in row][:5])
+        elif _s(row):
+            table.append([_s(row, 120)])
     return {
         "given": _s(data.get("given"), 400),
         "formula": _s(data.get("formula"), 400),
         "steps": steps,
         "final": final,
+        "difficulty": difficulty,
+        "table": table,
     }
 
 
