@@ -465,29 +465,40 @@ def _anthropic_once(model, prompt, max_tokens, json_mode, system, temperature, t
         "system": sys_text,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": temperature,
+        # «o'ylash» rejimi token chegarasini yeb, matn o'rniga bo'sh javob qoldirmasin
+        "thinking": {"type": "disabled"},
     }
     headers = {
         "content-type": "application/json",
         "x-api-key": config.ANTHROPIC_API_KEY,
         "anthropic-version": config.ANTHROPIC_VERSION,
     }
-    try:
-        data = _http_json(url, payload, headers, timeout=timeout)
-    except AIError as exc:
-        # ba'zi modellar temperature'ni qabul qilmasligi mumkin - usiz qayta urinamiz
-        if exc.status == 400 and "temperature" in str(exc).lower():
-            payload.pop("temperature", None)
+    data = None
+    for _ in range(3):
+        try:
             data = _http_json(url, payload, headers, timeout=timeout)
-        else:
+            break
+        except AIError as exc:
+            low = str(exc).lower()
+            # ba'zi modellar temperature yoki thinking parametrini qabul qilmasligi mumkin - usiz qayta urinamiz
+            if exc.status == 400 and "temperature" in low and "temperature" in payload:
+                payload.pop("temperature", None)
+                continue
+            if exc.status == 400 and "thinking" in low and "thinking" in payload:
+                payload.pop("thinking", None)
+                continue
             raise
+    if data is None:
+        raise AIError("Tizim javob bermadi")
     blocks = data.get("content") or []
     text = "".join(
         b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"
     )
-    if not text.strip():
-        raise AIError("AI bo'sh javob qaytardi")
     if data.get("stop_reason") == "max_tokens":
+        # matn kesilgan yoki umuman chiqmagan: token chegarasini oshirib qayta so'raladi
         raise AIError("Javob to'liq sig'madi (length)", status=-1)
+    if not text.strip():
+        raise AIError("AI bo'sh javob qaytardi (%s)" % (data.get("stop_reason") or "?"))
     return text
 
 
@@ -1044,7 +1055,7 @@ TALABLAR:
 {i18n.ai_directive(lang)}
 
 JSON: {{"paras": ["..."], "image_query": "...", "image_caption": "..."}}"""
-    data = _json_call(prompt, max_tokens=420 * paras_n + 300, temperature=0.62)
+    data = _json_call(prompt, max_tokens=max(1800, 520 * paras_n + 500), temperature=0.62)
     paras = [p for p in _list((data or {}).get("paras")) if _wc(p) >= 25]
     if not paras:
         raise AIError("Kichik bo'lim matni yozilmadi")
