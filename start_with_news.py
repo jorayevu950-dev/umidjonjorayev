@@ -51,6 +51,23 @@ def _install_menu_button(admin_id: int) -> None:
     Bot.send_message = send_message
 
 
+def _existing_user_ids():
+    # Mavjud Storage obyekti PostgreSQL/SQLite tanlovini o‘zi hal qiladi.
+    candidates = [getattr(bot, 'storage', None)]
+    candidates.extend(value for value in vars(bot).values()
+                      if not isinstance(value, type)
+                      and callable(getattr(value, 'all_user_ids', None)))
+    for storage in candidates:
+        method = getattr(storage, 'all_user_ids', None)
+        if callable(method):
+            return method()
+    # Storage obyekti modulda boshqa joyda saqlangan bo‘lsa ham shu db adapter ishlatiladi.
+    import db
+    with db.tx() as c:
+        rows = c.execute('SELECT user_id FROM users').fetchall()
+    return [row['user_id'] for row in rows]
+
+
 def main():
     config = getattr(bot, "config", None)
     admin = int(os.environ.get("ADMIN_ID") or getattr(config, "ADMIN_ID", 0) or 0)
@@ -64,7 +81,7 @@ def main():
     original = Application.run_polling
 
     def with_news(app, *args, **kwargs):
-        broadcast.setup(app, admin_id=admin, users_db=users_db)
+        broadcast.setup(app, admin_id=admin, users_db=users_db, user_source=_existing_user_ids)
         return original(app, *args, **kwargs)
 
     Application.run_polling = with_news

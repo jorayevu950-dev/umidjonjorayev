@@ -19,6 +19,7 @@ RATE = 15
 LABEL = '📢 Yangilik yuborish'
 CANCEL = 'Yangilikni bekor qilish'
 TTL = 1800
+_USER_SOURCE = None
 CONTENT = filters.TEXT | filters.PHOTO | filters.VIDEO | filters.AUDIO | filters.VOICE | filters.Document.ALL | filters.ANIMATION | filters.Sticker.ALL | filters.VIDEO_NOTE
 
 @contextlib.contextmanager
@@ -90,6 +91,38 @@ def import_existing_users(path):
         old.close()
 
 
+def sync_user_source():
+    """Botning o'z Storage.all_user_ids usuli: PostgreSQL ham SQLite ham."""
+    if _USER_SOURCE is None:
+        return {'source': None, 'added': 0}
+    ids = _USER_SOURCE()
+    if ids is None:
+        raise RuntimeError('Asosiy bazadan foydalanuvchilar ro‘yxati olinmadi.')
+    valid = set()
+    for value in ids:
+        try:
+            uid = int(value)
+        except (ValueError, TypeError):
+            continue
+        if uid > 0 and uid != ADMIN_ID:
+            valid.add(uid)
+    added = 0
+    with _conn() as c:
+        for uid in valid:
+            added += c.execute('INSERT OR IGNORE INTO subscribers(user_id) VALUES(?)', (uid,)).rowcount
+    # INSERT OR IGNORE bloklaganlarni avtomatik qayta faollashtirmaydi.
+    return {'source': len(valid), 'added': added}
+
+
+async def refresh_source(message):
+    try:
+        return await asyncio.to_thread(sync_user_source)
+    except Exception:
+        log.exception('Asosiy foydalanuvchilar bazasi bilan yangilik ro‘yxati sinxronlashmadi')
+        await message.reply_text('⚠️ Asosiy bazadan foydalanuvchilar olinmadi. Yangilik yuborish boshlanmadi. Railway loglarini tekshiring; keyin qayta urinib ko‘ring.')
+        raise ApplicationHandlerStop
+
+
 def active_count():
     with _conn() as c:
         return c.execute('SELECT COUNT(*) FROM subscribers WHERE active=1').fetchone()[0]
@@ -149,6 +182,8 @@ async def track(update, context):
 
 
 async def _begin(message, context):
+    report = await refresh_source(message)
+    await message.reply_text('👥 Yangilik qabul qiluvchilar: %d ta faol foydalanuvchi.' % active_count())
     context.user_data['news_wait_at'] = time.time()
     await message.reply_text('📝 Endi yangilikni yuboring: matn, rasm, video yoki fayl.\nAvval ko‘rib, keyin «Yuborish» bilan tasdiqlaysiz.\nBekor qilish: «Yangilikni bekor qilish».', reply_markup=panel())
 
@@ -179,6 +214,7 @@ async def draft(update, context):
     if msg.media_group_id:
         await msg.reply_text('Albom o‘rniga bitta rasm/video yuboring. Har bir yangilik — bitta xabar.')
         raise ApplicationHandlerStop
+    await refresh_source(msg)
     try:
         preview = await context.bot.copy_message(chat_id=ADMIN_ID, from_chat_id=msg.chat_id, message_id=msg.message_id)
     except TelegramError:
@@ -284,10 +320,12 @@ async def callback(update, context):
         context.user_data.pop('news_wait_at',None)
         await q.message.reply_text('❌ Yangilik kiritish bekor qilindi.')
     elif action == 'stats':
+        report = await refresh_source(q.message)
         with _conn() as c:
             recent = c.execute("SELECT id FROM jobs WHERE status NOT IN ('draft','expired','cancelled') ORDER BY created DESC LIMIT 1").fetchone()
             total = c.execute('SELECT COUNT(*) FROM subscribers').fetchone()[0]
-        await q.message.reply_text('👥 Saqlangan: %d. Faol: %d.\n%s' % (total,active_count(),_status_text(recent['id']) if recent else 'Hali yangilik yuborilmagan.'))
+        source_line = ('Asosiy bazada (adminsiz): %d.\n' % report['source']) if report['source'] is not None else ''
+        await q.message.reply_text(source_line + '👥 Saqlangan: %d. Faol: %d.\n%s' % (total,active_count(),_status_text(recent['id']) if recent else 'Hali yangilik yuborilmagan.'))
     elif action == 'stop':
         with _conn() as c:
             if jid:
@@ -300,6 +338,7 @@ async def callback(update, context):
             changed=c.execute("UPDATE jobs SET status='cancelled' WHERE id=? AND status='draft'",(jid,)).rowcount
         await q.message.reply_text('❌ Bekor qilindi. Hech kimga yuborilmadi.' if changed else 'Bu e’lon avval ko‘rilgan; yuborishni to‘xtatish uchun paneldagi «To‘xtatish»ni bosing.')
     elif action == 'go':
+        await refresh_source(q.message)
         result=_claim(jid)
         if result == 'ok':
             context.application.create_task(run_job(context.application,jid), update=update)
@@ -313,8 +352,8 @@ async def callback(update, context):
     raise ApplicationHandlerStop
 
 
-def setup(app, admin_id=None, users_db=None):
-    global ADMIN_ID, RATE
+def setup(app, admin_id=None, users_db=None, user_source=None):
+    global ADMIN_ID, RATE, _USER_SOURCE
     if getattr(app,'_news_installed',False) or app.bot_data.get('_news_installed'):
         return
     ADMIN_ID=int(admin_id or os.environ.get('ADMIN_ID') or 0)
@@ -322,7 +361,14 @@ def setup(app, admin_id=None, users_db=None):
         raise RuntimeError('Railway Variables da ADMIN_ID ni o‘z Telegram raqamli ID ingizga sozlang.')
     RATE=max(1,min(20,int(os.environ.get('BROADCAST_RATE','15'))))
     init_db()
-    if users_db:
+    _USER_SOURCE = user_source
+    if user_source is not None:
+        try:
+            report = sync_user_source()
+            log.info('Asosiy bazada %d foydalanuvchi; yangilik ro‘yxatiga %d qo‘shildi', report['source'], report['added'])
+        except Exception:
+            log.exception('Asosiy baza sinxronlashmadi; yuborishda qayta tekshiriladi')
+    elif users_db:
         try:
             added=import_existing_users(users_db)
             log.info('Eski bazadan %d foydalanuvchi olindi',added)
