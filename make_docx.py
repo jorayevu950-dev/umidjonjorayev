@@ -394,7 +394,9 @@ def create_document(data, out_dir):
         _title_page(doc, data, work_title)
 
     # 2. Mundarija (mustaqil ishda - REJA)
-    use_plan = (kind == "mustaqil")
+    # Mustaqil ishda foydalanuvchi tanlaydi: "reja" (standart) yoki "mundarija"
+    toc_mode = ((data.get("info") or {}).get("toc_mode") or "reja")
+    use_plan = (kind == "mustaqil" and toc_mode != "mundarija")
     if use_plan:
         _plan_page(doc, data, lang, topic, new_page=not no_title)
     else:

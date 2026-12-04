@@ -1756,8 +1756,48 @@ async def _batch_ask_images(message, context):
     return PLAN
 
 
+def _toc_keyboard():
+    return InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("📑 Mundarijali", callback_data="toc:mundarija")],
+            [InlineKeyboardButton("📋 Rejali", callback_data="toc:reja")],
+        ]
+    )
+
+
+async def toc_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Mustaqil ish: mundarijali yoki rejali bo'lishini tanlash."""
+    query = update.callback_query
+    await _safe_answer(query)
+    choice = query.data.split(":", 1)[1]
+    if choice not in ("mundarija", "reja") or not context.user_data.get("kind"):
+        await query.message.reply_text("Qaytadan boshlang: /start")
+        return MENU
+    info = context.user_data.get("info") or {}
+    info["toc_mode"] = choice
+    context.user_data["info"] = info
+    try:
+        await query.message.edit_text(
+            "Tanlandi: <b>%s</b> ✅" % ("Mundarijali" if choice == "mundarija" else "Rejali"),
+            parse_mode=ParseMode.HTML,
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return await _make_plan_step(query.message, context)
+
+
 async def _make_plan_step(message, context):
     """Hajm tanlangandan keyin reja tuzib, tasdiqlashga beradi."""
+    # Mustaqil ish: avval mundarijali yoki rejali ekanini so'raymiz (bir marta)
+    if context.user_data.get("kind") == "mustaqil" and not (context.user_data.get("info") or {}).get("toc_mode"):
+        await message.reply_text(
+            "<b>Ish mundarijali bo'lsinmi yoki rejali?</b>\n"
+            "📑 <b>Mundarija</b> — sarlavhalar va sahifa raqamlari bilan.\n"
+            "📋 <b>Reja</b> — mavzu va punktlar ro'yxati (sahifa raqamisiz).",
+            reply_markup=_toc_keyboard(),
+            parse_mode=ParseMode.HTML,
+        )
+        return TITUL
     _uid = getattr(getattr(message, "chat", None), "id", 0)
     _price = _unit_price(context)
     _cnt = max(1, len(context.user_data.get("topics") or []))
@@ -3476,6 +3516,7 @@ def main():
                 MessageHandler(_BTN_FILTER, menu_text),
                 MessageHandler(_PHOTO_FILTER, get_photo),
                 CallbackQueryHandler(titul_callback, pattern="^titul:"),
+                CallbackQueryHandler(toc_callback, pattern="^toc:"),
             ],
             INFO: [
                 MessageHandler(_BTN_FILTER, menu_text),
