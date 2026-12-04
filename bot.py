@@ -3082,17 +3082,27 @@ def solve_price(subject_code, difficulty):
 
 
 async def _download(update, context):
-    """Xabardagi rasm yoki faylni yuklab, (nom, baytlar) qaytaradi."""
+    """Xabardagi rasm yoki faylni yuklab, (nom, baytlar) qaytaradi.
+
+    Telegram ba'zan birinchi urinishda faylni bermaydi (tarmoq uzilishi) —
+    shuning uchun 3 marta urinadi, orasida 1 soniya kutadi.
+    """
     msg = update.message
     photos = getattr(msg, "photo", None) or []
-    if photos:
-        f = await context.bot.get_file(photos[-1].file_id)
-        return "rasm.jpg", bytes(await f.download_as_bytearray())
     doc = getattr(msg, "document", None)
-    if doc is not None:
-        f = await context.bot.get_file(doc.file_id)
-        return (doc.file_name or "fayl"), bytes(await f.download_as_bytearray())
-    raise RuntimeError("fayl yoq")
+    if not photos and doc is None:
+        raise RuntimeError("fayl yoq")
+    name = "rasm.jpg" if photos else (doc.file_name or "fayl")
+    file_id = photos[-1].file_id if photos else doc.file_id
+    last_err = None
+    for _ in range(3):
+        try:
+            f = await context.bot.get_file(file_id)
+            return name, bytes(await f.download_as_bytearray())
+        except Exception as exc:  # noqa: BLE001
+            last_err = exc
+            await asyncio.sleep(1)
+    raise RuntimeError("yuklab bo'lmadi: %s" % last_err)
 
 
 async def book_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -3226,13 +3236,10 @@ def _extract_sample_text(raw, filename):
             try:
                 pdf_mod = __import__(mod)
                 reader = pdf_mod.PdfReader(io.BytesIO(raw))
-                txt = "\n".join((pg.extract_text() or "") for pg in reader.pages)
-                if len(txt.strip()) >= 20:
-                    return txt
+                return "\n".join((pg.extract_text() or "") for pg in reader.pages)
             except Exception:  # noqa: BLE001
                 continue
-        # Skaner PDF (rasmli) bo'lsa — sahifalarni rasm qilib o'qiymiz
-        return _pdf_pages_ocr(raw)
+        return ""
     # Rasm bo'lsa — OCR
     try:
         return tools.image_to_text(raw) or ""
@@ -3240,49 +3247,18 @@ def _extract_sample_text(raw, filename):
         return ""
 
 
-def _pdf_pages_ocr(raw):
-    """PDF sahifalarini rasmga aylantirib OCR qiladi (skaner PDF uchun)."""
-    try:
-        import fitz  # PyMuPDF
-        doc = fitz.open(stream=raw, filetype="pdf")
-        parts = []
-        for page in list(doc)[:6]:  # ko'pi bilan 6 sahifa
-            try:
-                pix = page.get_pixmap(dpi=150)
-                parts.append(tools.image_to_text(pix.tobytes("png")) or "")
-            except Exception:  # noqa: BLE001
-                continue
-        return "\n".join(x for x in parts if x.strip())
-    except Exception:  # noqa: BLE001
-        return ""
-
-
 async def solve_sample(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """3-qadam: namuna majburiy — rasm / fayl / matn."""
     text = ""
-    sent_file = False
     try:
         name, raw = await _download(update, context)
-        sent_file = True
         text = _extract_sample_text(raw, name)
     except Exception:  # noqa: BLE001
         text = (update.message.text or "").strip()
     if len((text or "").strip()) < 20:
-        # Fayl/rasm yuborilgan bo'lsa — rad etmaymiz: namuna qabul qilinadi,
-        # matni o'qilmagan bo'lsa ham yechim shu namunadagi tartibda bo'ladi.
-        if sent_file:
-            context.user_data["solve_sample"] = ""
-            await update.message.reply_text(
-                "✅ Namuna qabul qilindi.\n"
-                "(Namuna faylining matni to'liq o'qilmadi, lekin yechim baribir "
-                "shu namunadagi tartibda bo'ladi.)\n\n"
-                "Endi <b>masala rasmini</b> yuboring.\n"
-                "Rasm aniq, to'g'ridan, soyasiz bo'lsin. Agar rasm o'qilmasa — masalani matn qilib yozishingiz ham mumkin.\n\nBekor qilish: /cancel",
-                parse_mode=ParseMode.HTML,
-            )
-            return SOLVE_PHOTO
         await update.message.reply_text(
-            "Namuna juda qisqa. Namuna matnini to'liqroq yozing yoki namuna rasm/faylini yuboring.\n\nBekor qilish: /cancel"
+            "Namuna juda qisqa yoki o'qilmadi. Namuna matni, rasmi yoki faylini "
+            "to'liqroq yuboring (kamida 20 belgi).\n\nBekor qilish: /cancel"
         )
         return SOLVE_SAMPLE
     context.user_data["solve_sample"] = text.strip()[:4000]
