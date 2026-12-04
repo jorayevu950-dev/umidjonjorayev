@@ -110,6 +110,15 @@ def _cancelled():
     return bool(ctx is not None and ctx["cancel"].is_set())
 
 
+def set_doc_hint(**kwargs):
+    """Hujjat uchun ko'rsatmalar (no_title, img_n): shu so'rov kontekstiga yoziladi."""
+    _ctx()["hint"] = dict(kwargs)
+
+
+def _doc_hint():
+    return dict(_ctx().get("hint") or {})
+
+
 def _pmap(func, items, workers):
     """ThreadPoolExecutor.map, lekin joriy kontekstni (byudjet, jarayon) oqimlarga uzatadi."""
     ctx = contextvars.copy_context()
@@ -978,73 +987,163 @@ JSON: {{"subs": [{{"title": "...", "paras": ["..."], "image_query": "...", "imag
 # ---------------------------------------------------------------------------
 # 6. Hujjat (referat / mustaqil ish)
 # ---------------------------------------------------------------------------
+_PARA_ROLES = [
+    "asosiy tushuncha, ta'rif va mohiyati (aniq atamalar bilan)",
+    "ishlash/qo'llanish tamoyili va aniq misol (qurilma, usul yoki holat nomi bilan)",
+    "amaliy tavsiya, hisob-kitob yoki o'lchov usuli",
+    "afzalliklari va kamchiliklari, qiyoslash",
+    "zamonaviy yondashuv va amaliy ahamiyati",
+]
+
+
+def _paragraph_plan(size, n_ch, n_subs, img_n, no_title):
+    """Har bir kichik bo'lim uchun nechta abzats yozish kerakligi (sahifa hisobi bilan, +30% zaxira)."""
+    fixed = 4 + (0 if no_title else 1)  # reja/mundarija + kirish + xulosa + adabiyotlar (+ titul)
+    pages_ch = max(n_ch, size - fixed)
+    lines = pages_ch * 30 - 5 * n_ch - 2.8 * n_ch - 2.1 * n_subs - 11 * max(0, img_n)
+    lines = max(lines, n_subs * 7)
+    words = lines * 8.6 * 1.3
+    total = max(n_subs, int(round(words / 95.0)))
+    base, extra = divmod(total, max(1, n_subs))
+    plan = [base] * n_subs
+    step = n_subs / extra if extra else 0
+    for k in range(extra):
+        plan[min(n_subs - 1, int(k * step))] += 1
+    return plan
+
+
+def _write_sub(topic, info, ch_title, sub_title, sibling_titles, paras_n, kind, lang, keywords,
+               existing=None):
+    """Bitta kichik bo'lim matni: paras_n ta abzats + rasm so'rovi (kichik, tez so'rov)."""
+    WORK = {"referat": "REFERAT", "mustaqil": "MUSTAQIL ISH", "amaliy": "AMALIY HISOBOT",
+            "tezis": "TEZIS", "maqola": "ILMIY MAQOLA"}
+    must = ", ".join(f"«{k}»" for k in keywords) if keywords else "mavzu atamalari"
+    roles = "\n".join(f"  {i + 1}-abzats: {_PARA_ROLES[i % len(_PARA_ROLES)]}" for i in range(paras_n))
+    others = "; ".join(t for t in sibling_titles if t != sub_title)[:300]
+    avoid = ""
+    if existing:
+        avoid = "\nBu kichik bo'limda allaqachon yozilgan gaplarni takrorlama:\n" + " ".join(existing)[:700]
+    prompt = f"""Sen talaba uchun {WORK.get(kind, "REFERAT")} yozasan.
+
+MAVZU: «{topic}»
+FAN: {info.get('fan') or '—'}
+{_src(info, 1800)}
+BOB: «{ch_title}»
+SHU KICHIK BO'LIM: «{sub_title}»
+Boshqa kichik bo'limlar (ularni takrorlama): {others or '—'}{avoid}
+
+TALABLAR:
+1. Aynan {paras_n} ta abzats yoz. Har abzats 85-105 so'z (4-6 gap):
+{roles}
+2. Har abzatsda aniq atama, qurilma/usul/standart nomi, o'lchov birligi yoki haqiqiy misol bo'lsin. To'la, mazmunli, ma'lumotga boy matn.
+3. Atamalardan foydalan: {must}.
+4. TAQIQ: «katta ahamiyatga ega», «dolzarb hisoblanadi», «kundan-kunga ortib bormoqda» kabi bo'sh gaplar; bir xil boshlanadigan gaplar; takrorlar.
+5. Ishonching komil bo'lmagan raqam yoki sanani yozma: o'rniga sifat bahosi ishlat.
+6. image_query: ingliz tilida 2-5 so'z, shu kichik bo'limga xos aniq obyekt. image_caption: o'zbekcha qisqa izoh.
+
+{i18n.ai_directive(lang)}
+
+JSON: {{"paras": ["..."], "image_query": "...", "image_caption": "..."}}"""
+    data = _json_call(prompt, max_tokens=420 * paras_n + 300, temperature=0.62)
+    paras = [p for p in _list((data or {}).get("paras")) if _wc(p) >= 25]
+    if not paras:
+        raise AIError("Kichik bo'lim matni yozilmadi")
+    return {
+        "paras": paras[:paras_n + 1],
+        "image_query": _s((data or {}).get("image_query"), 80),
+        "image_caption": _s((data or {}).get("image_caption"), 120),
+    }
+
+
+def _write_sub_retry(*args, **kwargs):
+    try:
+        return _write_sub(*args, **kwargs)
+    except AIError:
+        if _cancelled() or _budget_over():
+            return None
+        try:
+            return _write_sub(*args, **kwargs)
+        except AIError:
+            return None
+
+
 def ai_document(topic, info, size=10, plan=None, kind="referat", lang="uz"):
-    """Kirish + boblar (bo'lim-bo'lim) + xulosa + adabiyotlar."""
+    """Kirish + boblar (har kichik bo'lim ALOHIDA, parallel) + xulosa + adabiyotlar."""
     topic = _clean_topic(topic)
     info = info or {}
     size = max(6, min(30, int(size)))
     keywords = _keywords(topic)
+    hint = _doc_hint()
+    no_title = bool(hint.get("no_title"))
+    img_n = int(hint.get("img_n") or 0)
 
     progress_reset("reja va bo'limlar tuzilmoqda")
-    _start_budget()
+    _start_budget(max(int(config.AI_BUDGET), 170))
     chapters = _outline(topic, info, plan, kind, size, lang)
-    progress_reset(f"matn yozilmoqda: {len(chapters)} bob", total=len(chapters))
+    n_ch = len(chapters)
     n_subs = sum(len(c["subs"]) for c in chapters)
-    total_words = int(max(1200, (size - 3) * 300))
-    words_per_sub = max(150, int(total_words / max(1, n_subs)))
-
-    # Boblar VA kirish/xulosa bir vaqtda (parallel) yoziladi: kirish/xulosa faqat
-    # bob nomlariga tayanadi, shuning uchun boblarni kutib o'tirmaymiz.
+    per_sub = _paragraph_plan(size, n_ch, n_subs, img_n, no_title)
     chapter_titles = [c["title"] for c in chapters]
-    progress_reset(f"matn yozilmoqda: {len(chapters)} bob + kirish/xulosa", total=len(chapters) + 1)
+
+    jobs = []
+    idx = 0
+    for ci, ch in enumerate(chapters):
+        titles = list(ch["subs"])
+        for si, st in enumerate(ch["subs"]):
+            jobs.append(("sub", (ci, si, ch["title"], st, titles, per_sub[idx])))
+            idx += 1
+    tasks = [("intro", None)] + jobs
+    progress_reset(f"matn yozilmoqda: {len(jobs)} bo'lim", total=len(tasks))
 
     def work(task):
-        which, ch = task
+        which, arg = task
         try:
             if which == "intro":
                 try:
                     return _intro_outro(topic, info, chapter_titles, keywords)
                 except AIError:
                     return None
+            ci, si, ch_title, st, titles, pn = arg
             if _budget_over():
-                return []
-            return _write_chapter(
-                topic, info, ch["title"], ch["subs"], words_per_sub, keywords, kind=kind, lang=lang
-            )
-        except AIError:
-            return []
+                return None
+            return _write_sub_retry(topic, info, ch_title, st, titles, pn, kind, lang, keywords)
         finally:
             progress_step(plus=1)
 
-    tasks = [("intro", None)] + [("ch", ch) for ch in chapters]
-    results = _pmap(work, tasks, min(8, len(tasks)))
+    workers = min(max(4, int(getattr(config, "AI_CONCURRENCY", 12))), len(tasks))
+    results = _pmap(work, tasks, workers)
     intro_res, written = results[0], results[1:]
 
+    by_chapter = [[] for _ in chapters]
+    for (which, arg), res in zip(jobs, written):
+        if not res:
+            continue
+        ci, si, ch_title, st, titles, pn = arg
+        by_chapter[ci].append({"title": st, **res})
+
     norm_chapters = []
-    for ch, subs in zip(chapters, written):
+    for ch, subs in zip(chapters, by_chapter):
         if subs:
             norm_chapters.append({"title": ch["title"], "subs": subs})
 
     if not norm_chapters:
         raise AIError("Boblar matni yozilmadi")
-    # Boblarning kamida yarmi yozilmagan bo'lsa - hujjat juda kichik chiqadi
     if len(norm_chapters) < max(1, (len(chapters) + 1) // 2):
-        raise AIError("AI sekinlashdi - boblarning yarmidan ko'pi yozilmadi")
+        raise AIError("Tizim sekinlashdi - boblarning yarmidan ko'pi yozilmadi")
 
     if intro_res is None:
-        # Kirish/xulosa chiqmadi: boblar tayyor, shuning uchun uni alohida vaqt bilan qayta so'raymiz
         progress_reset("kirish va xulosa yozilmoqda")
         _breaker_success()
-        _start_budget(40)
+        _start_budget(45)
         intro_res = _intro_outro(topic, info, [c["title"] for c in norm_chapters], keywords)
     intro, conclusion, refs = intro_res
 
     # Nomlarni akademik ko'rinishga keltiramiz
-    romans = ["I", "II", "III", "IV", "V", "VI"]
+    romans = ["I", "II", "III", "IV", "V", "VI", "VII"]
     final = []
-    for ci, ch in enumerate(norm_chapters[:6]):
+    for ci, ch in enumerate(norm_chapters[:7]):
         title = ch["title"].upper()
-        title = re.sub(r"^(I{1,3}|IV|V|VI)[\.\s]+BOB[\.\s]*", "", title).strip()
+        title = re.sub(r"^(I{1,3}|IV|V|VI|VII)[\.\s]+BOB[\.\s]*", "", title).strip()
         subs = []
         for si, sub in enumerate(ch["subs"][:4]):
             st = re.sub(r"^\d+(\.\d+)*[\.\s]*", "", sub["title"]).strip()
@@ -1074,6 +1173,40 @@ def ai_document(topic, info, size=10, plan=None, kind="referat", lang="uz"):
     return data
 
 
+def extend_document(data, kind="referat", lang="uz", subs_needed=4, paras_each=2):
+    """Zaxira yetmasa: kam abzatsli kichik bo'limlarga qo'shimcha abzatslar yozib, 'reserve' ga qo'shadi."""
+    keywords = data.get("keywords") or _keywords(data.get("topic", ""))
+    info = data.get("info") or {}
+    cands = []
+    for ch in data.get("chapters", []):
+        titles = [s["title"] for s in ch.get("subs", [])]
+        for sub in ch.get("subs", []):
+            cands.append((len(sub.get("paras") or []) + len(sub.get("reserve") or []), ch, sub, titles))
+    cands.sort(key=lambda x: x[0])
+    chosen = cands[:max(1, subs_needed)]
+    _start_budget(90)
+
+    def work(item):
+        _, ch, sub, titles = item
+        try:
+            res = _write_sub(data.get("topic", ""), info, ch["title"], sub["title"], titles, paras_each,
+                             kind, lang, keywords, existing=sub.get("paras"))
+        except AIError:
+            return None
+        return sub, res
+
+    out = _pmap(work, chosen, min(8, len(chosen)))
+    added = 0
+    for item in out:
+        if not item:
+            continue
+        sub, res = item
+        sub.setdefault("reserve", []).extend(res["paras"])
+        added += len(res["paras"])
+    _stop_budget()
+    return added
+
+
 def _intro_outro(topic, info, chapter_titles, keywords):
     """Kirish, xulosa va adabiyotlar ro'yxati (bitta so'rov)."""
     chs = "\n".join(f"{i+1}. {t}" for i, t in enumerate(chapter_titles))
@@ -1084,8 +1217,8 @@ BOBILAR:
 {chs}
 
 Yoz:
-1) intro — 3 paragraf: (a) mavzuning dolzarbligi va 2-3 aniq muammo, (b) maqsad va vazifalar, (c) tadqiqot usullari. Har paragraf 80-120 so'z.
-2) conclusion — 3 paragraf: aniq natijalar, amaliy tavsiyalar, istiqbol. Har paragraf 80-110 so'z.
+1) intro — 3 paragraf: (a) mavzuning dolzarbligi va 2-3 aniq muammo, (b) maqsad va vazifalar, (c) tadqiqot usullari. Har paragraf 65-80 so'z.
+2) conclusion — 3 paragraf: aniq natijalar, amaliy tavsiyalar, istiqbol. Har paragraf 60-75 so'z.
 3) references — 5-8 ta manba: FAQAT mavjudligiga 100% ishonchli bo'lganlar (mashhur darsliklar, qonunlar, rasmiy saytlar: lex.uz, stat.uz, uz.wikipedia.org va h.k.). Muallif, nom, shahar, nashriyot, yil. Ishonching komil bo'lmasa - o'sha manbani YOZMA, kamroq yoz. Uydirma manba, sahifa raqami yoki havola yozma.
 
 Matnda {must} atamalaridan foydalan, umumiy bo'sh gaplardan qoch.

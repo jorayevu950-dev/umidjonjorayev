@@ -134,6 +134,7 @@ def _add_image(doc, path, number, caption, credit="", lang="uz"):
     p.paragraph_format.first_line_indent = Cm(0)
     p.paragraph_format.space_before = Pt(8)
     p.paragraph_format.line_spacing = 1.0
+    p.paragraph_format.keep_with_next = True  # rasm va izoh bir-biridan ajralmasin
     run = p.add_run()
     try:
         run.add_picture(path, width=width)
@@ -241,11 +242,12 @@ def _chapter_plain(title):
     return t.strip() or str(title or "").strip()
 
 
-def _plan_page(doc, data, lang, topic):
+def _plan_page(doc, data, lang, topic, new_page=True):
     """Mustaqil ish uchun mundarija o'rniga REJA: mavzu, REJA va punktlar (sahifa raqamisiz)."""
     label = _TOPIC_LABELS.get(lang, "Mavzu")
-    _para(doc, f"{label}: {topic}", align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, bold=True,
-          size=SIZE, after=14, spacing=1.15)
+    first = _para(doc, f"{label}: {topic}", align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, bold=True,
+                  size=SIZE, after=14, spacing=1.15)
+    first.paragraph_format.page_break_before = new_page
     _para(doc, i18n.t(lang, "plan").upper(), align=WD_ALIGN_PARAGRAPH.CENTER, indent=False,
           bold=True, size=SIZE, after=6, spacing=1.5)
     items = [i18n.t(lang, "intro")]
@@ -393,21 +395,20 @@ def create_document(data, out_dir):
 
     # 2. Mundarija (mustaqil ishda - REJA)
     use_plan = (kind == "mustaqil")
-    if not no_title:
-        _add_page_break(doc)
     if use_plan:
-        _plan_page(doc, data, lang, topic)
+        _plan_page(doc, data, lang, topic, new_page=not no_title)
     else:
-        _para(doc, i18n.t(lang, "toc"), align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, bold=True,
-              size=HEADING_SIZE, after=12)
+        toc_head = _para(doc, i18n.t(lang, "toc"), align=WD_ALIGN_PARAGRAPH.CENTER, indent=False,
+                         bold=True, size=HEADING_SIZE, after=12)
+        toc_head.paragraph_format.page_break_before = not no_title
         toc_para = doc.add_paragraph()
         toc_para.paragraph_format.first_line_indent = Cm(0)
         _add_field(toc_para, 'TOC \\o "1-2" \\h \\z \\u',
                    i18n.t(lang, "toc_note"))
 
-    # 3. Kirish
-    _add_page_break(doc)
-    doc.add_heading(i18n.t(lang, "intro"), level=1)
+    # 3. Kirish (yangi betdan)
+    intro_h = doc.add_heading(i18n.t(lang, "intro"), level=1)
+    intro_h.paragraph_format.page_break_before = True
     for text in data["intro"]:
         _body(doc, text)
 

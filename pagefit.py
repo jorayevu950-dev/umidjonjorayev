@@ -373,6 +373,11 @@ def _edge_fix(data, no_title):
             guard += 1
             big = cur_fill > 25.5
             tail = name in ("intro", "concl") and cur_pages > 1 and cur_fill < 6
+            if name.startswith("ch") and cur_pages > 1 and cur_fill < 5.0:
+                # bobning oxirgi beti 1-4 qatorli «dumcha»: Word'da sig'ib ketishi mumkin - olib tashlaymiz
+                if _shrink_section(data, name, no_title, 1):
+                    changed = True
+                break
             if not (big or tail):
                 break
             if not _trim_section_tail(data, name):

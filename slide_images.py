@@ -224,3 +224,14 @@ def fill_images(data, img_dir, stamp, target):
             slides[idx]["image_caption"] = slides[idx].get("title", "")
         added += 1
     return added
+
+
+def fill_doc_images(data, img_dir, stamp, target):
+    """Hujjat (referat, mustaqil ish...) kichik bo'limlariga rasm qo'shadi."""
+    flat = [sub for ch in data.get("chapters", []) for sub in ch.get("subs", [])]
+    pseudo = {"topic": data.get("topic"), "slides": flat}
+    added = fill_images(pseudo, img_dir, stamp, target)
+    for sub in flat:
+        if sub.get("image") and not sub.get("image_credit"):
+            sub["image_credit"] = "Wikimedia Commons / Openverse"
+    return added

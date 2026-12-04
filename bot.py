@@ -66,6 +66,7 @@ from make_pptx import create_presentation
 from storage import Storage
 
 import make_pptx
+import pagefit
 import payments
 import slide_images
 import persistence
@@ -88,7 +89,7 @@ storage = Storage(config.DB_PATH)
 
 _LOCK_SOCKET = None
 
-VERSION = "v9.7-premium-slides"
+VERSION = "v9.8-exact-pages"
 MENU, TOPIC, FAN, SIZE, TITUL, INFO, PLAN, R_PHOTO, R_BG, R_DRESS, R_REF, FEEDBACK, \
     BOOK_ASK, BOOK_TEXT, SOLVE_SUB, SOLVE_TEXT, OCR_PHOTO, PDF_PHOTO, ZIP_FILES, OBY_ASK, OBY_WORK, OBY_REL, OBY_PHOTO, WLANG, TPL = range(25)
 
@@ -2381,6 +2382,23 @@ async def plan_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return PLAN
 
 
+def _fit_pages(data, kind, lang, size, no_title):
+    """Hujjatni aynan so'ralgan bet soniga moslaydi (kam bo'lsa - qo'shimcha matn yozdiradi)."""
+    got, exact = pagefit.fit(data, size, no_title)
+    for _ in range(3):
+        if got >= size:
+            break
+        try:
+            ai_engine.extend_document(data, kind=kind, lang=lang,
+                                      subs_needed=max(3, (size - got) * 4), paras_each=3)
+        except Exception:  # noqa: BLE001
+            log.warning("Qo'shimcha matn yozilmadi", exc_info=True)
+            break
+        got, exact = pagefit.fit(data, size, no_title)
+    log.info("Betlar: so'ralgan=%s, hisoblangan=%s", size, got)
+    return got
+
+
 def _save_file(data, kind):
     """Tayyor tuzilmadan .docx yoki .pptx yaratadi."""
     if kind == "prezentatsiya":
@@ -2481,12 +2499,18 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
 
     try:
         ai_engine.progress_reset("reja va bo'limlar tuzilmoqda")
+        is_doc = kind != "prezentatsiya"
+        no_title = bool((info or {}).get("no_title"))
+        img_want = int(img_target or 0)
+        img_want = 6 if img_want < 0 else min(img_want, 6)
+        ai_engine.set_doc_hint(no_title=no_title, img_n=img_want if is_doc else 0)
         try:
+            # Rasmlarni pastda o'zimiz (takrorlanmaydigan qilib) qo'shamiz: shuning uchun bu yerda rasm so'ralmaydi
             data, mode, note = await asyncio.wait_for(
                 asyncio.to_thread(
-                    workflow.build_work, kind, topic, info, size, plan, use_images, stamp, False, lang, img_target, source_text
+                    workflow.build_work, kind, topic, info, size, plan, False, stamp, False, lang, 0, source_text
                 ),
-                timeout=config.GENERATE_TIMEOUT,
+                timeout=max(int(config.GENERATE_TIMEOUT), 240),
             )
         except asyncio.TimeoutError:
             ai_engine.cancel_current()
@@ -2494,10 +2518,28 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
         if mode != "ai":
             raise ai_engine.AIError("Tizim hozir band. Qaytadan urinib ko'ring.")
 
+        data["kind"] = kind
+        if is_doc:
+            if img_want > 0:
+                ai_engine.progress_reset("rasmlar tanlanmoqda")
+                try:
+                    await asyncio.wait_for(
+                        asyncio.to_thread(slide_images.fill_doc_images, data, config.IMG_DIR, stamp, img_want),
+                        timeout=75,
+                    )
+                except Exception:  # noqa: BLE001
+                    log.warning("Hujjat rasmlarini qo'shib bo'lmadi", exc_info=True)
+            ai_engine.progress_reset("betlar soni moslanmoqda")
+            try:
+                await asyncio.wait_for(
+                    asyncio.to_thread(_fit_pages, data, kind, lang, size, no_title), timeout=100
+                )
+            except Exception:  # noqa: BLE001
+                log.warning("Betlar sonini moslab bo'lmadi", exc_info=True)
+
         if kind == "prezentatsiya":
             data["theme"] = context.user_data.get("theme") or make_pptx.DEFAULT_THEME
-            want = int(img_target or 0)
-            want = 6 if want < 0 else min(want, 6)
+            want = img_want
             if want > 0:
                 try:
                     await asyncio.wait_for(
@@ -2571,10 +2613,14 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
     except Exception as exc:  # noqa: BLE001
         log.exception("Fayl yaratishda xatolik: %s", exc)
         try:
-            await status.edit_text(
+            err_txt = (
                 "Xatolik yuz berdi \U0001f614\n"
                 "Iltimos, qaytadan urinib ko'ring yoki /cancel bilan boshidan boshlang."
             )
+            if _is_free(user.id):
+                err_txt += "\n\n<b>Sabab (admin uchun):</b>\n<code>%s</code>" % html.escape(
+                    _noai("%s: %s" % (exc.__class__.__name__, exc))[:350])
+            await status.edit_text(err_txt, parse_mode=ParseMode.HTML)
         except Exception:  # noqa: BLE001
             pass
         return
