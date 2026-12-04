@@ -1495,6 +1495,14 @@ def ai_solve(subject, problem, sample="", lang="uz", topic=""):
             + str(sample)[:4000] + "\n"
         )
     topic_block = ("\nMAVZU (majburiy — yechim aynan shu mavzu asosida bo'lsin):\n" + str(topic)[:500] + "\n") if topic else ""
+    # Namuna matni o'qilmagan bo'lsa ham (masalan, skaner PDF) — matqar/nazmex
+    # yechimi baribir standart tartibda bo'lsin.
+    if not sample_block and subject in ("Materiallar qarshiligi", "Nazariy mexanika"):
+        sample_block = (
+            "\nNAMUNA TARTIBI (yechim aynan shu tartibda bo'lsin):\n"
+            "Berilgan, Xususiy og'irliklar, Bo'ylama kuch N, Normal kuchlanish, "
+            "Tekshiruv, Xulosa; natijalar jadval bilan berilsin.\n"
+        )
 
     prompt = f"""Sen {subject} fanidan tajribali o'qituvchisan. Talaba yuborgan misol/masalani yechib ber.
 

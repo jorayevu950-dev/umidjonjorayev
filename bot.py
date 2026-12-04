@@ -3173,7 +3173,7 @@ async def solve_sub(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["solve_subject"] = name
     await query.message.edit_text(
         "🧮 <b>" + name + "</b>\n\n"
-        "Mavzuni yozing (majburiy). Yechim aynan shu mavzu asosida bo'ladi.\n"
+        "Mavzuni yozing (majburiy). AI aynan shu mavzu asosida yechadi.\n"
         "Masalan: <i>Cho'zilish-siqilish, Burilish, Kesish kuchi epyurasi</i>\n\nBekor qilish: /cancel",
         parse_mode=ParseMode.HTML,
     )
@@ -3190,7 +3190,7 @@ async def solve_fan(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["solve_subject"] = name
     await update.message.reply_text(
         "📚 <b>" + name + "</b>\n\n"
-        "Mavzuni yozing (majburiy). Yechim aynan shu mavzu asosida bo'ladi.\n\nBekor qilish: /cancel",
+        "Mavzuni yozing (majburiy). AI aynan shu mavzu asosida yechadi.\n\nBekor qilish: /cancel",
         parse_mode=ParseMode.HTML,
     )
     return SOLVE_TOPIC
@@ -3226,10 +3226,13 @@ def _extract_sample_text(raw, filename):
             try:
                 pdf_mod = __import__(mod)
                 reader = pdf_mod.PdfReader(io.BytesIO(raw))
-                return "\n".join((pg.extract_text() or "") for pg in reader.pages)
+                txt = "\n".join((pg.extract_text() or "") for pg in reader.pages)
+                if len(txt.strip()) >= 20:
+                    return txt
             except Exception:  # noqa: BLE001
                 continue
-        return ""
+        # Skaner PDF (rasmli) bo'lsa — sahifalarni rasm qilib o'qiymiz
+        return _pdf_pages_ocr(raw)
     # Rasm bo'lsa — OCR
     try:
         return tools.image_to_text(raw) or ""
@@ -3237,18 +3240,49 @@ def _extract_sample_text(raw, filename):
         return ""
 
 
+def _pdf_pages_ocr(raw):
+    """PDF sahifalarini rasmga aylantirib OCR qiladi (skaner PDF uchun)."""
+    try:
+        import fitz  # PyMuPDF
+        doc = fitz.open(stream=raw, filetype="pdf")
+        parts = []
+        for page in list(doc)[:6]:  # ko'pi bilan 6 sahifa
+            try:
+                pix = page.get_pixmap(dpi=150)
+                parts.append(tools.image_to_text(pix.tobytes("png")) or "")
+            except Exception:  # noqa: BLE001
+                continue
+        return "\n".join(x for x in parts if x.strip())
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 async def solve_sample(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """3-qadam: namuna majburiy — rasm / fayl / matn."""
     text = ""
+    sent_file = False
     try:
         name, raw = await _download(update, context)
+        sent_file = True
         text = _extract_sample_text(raw, name)
     except Exception:  # noqa: BLE001
         text = (update.message.text or "").strip()
     if len((text or "").strip()) < 20:
+        # Fayl/rasm yuborilgan bo'lsa — rad etmaymiz: namuna qabul qilinadi,
+        # matni o'qilmagan bo'lsa ham yechim shu namunadagi tartibda bo'ladi.
+        if sent_file:
+            context.user_data["solve_sample"] = ""
+            await update.message.reply_text(
+                "✅ Namuna qabul qilindi.\n"
+                "(Namuna faylining matni to'liq o'qilmadi, lekin yechim baribir "
+                "shu namunadagi tartibda bo'ladi.)\n\n"
+                "Endi <b>masala rasmini</b> yuboring.\n"
+                "Rasm aniq, to'g'ridan, soyasiz bo'lsin. Agar rasm o'qilmasa — masalani matn qilib yozishingiz ham mumkin.\n\nBekor qilish: /cancel",
+                parse_mode=ParseMode.HTML,
+            )
+            return SOLVE_PHOTO
         await update.message.reply_text(
-            "Namuna juda qisqa yoki o'qilmadi. Namuna matni, rasmi yoki faylini "
-            "to'liqroq yuboring (kamida 20 belgi).\n\nBekor qilish: /cancel"
+            "Namuna juda qisqa. Namuna matnini to'liqroq yozing yoki namuna rasm/faylini yuboring.\n\nBekor qilish: /cancel"
         )
         return SOLVE_SAMPLE
     context.user_data["solve_sample"] = text.strip()[:4000]
@@ -3262,7 +3296,7 @@ async def solve_sample(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def solve_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """4-qadam: masala rasmi (yoki matni) -> yechim tayyorlanadi -> narx -> tasdiqlash."""
+    """4-qadam: masala rasmi (yoki matni) -> AI yechadi -> narx -> tasdiqlash."""
     subject = context.user_data.get("solve_subject", "Matematika")
     code = context.user_data.get("solve_code", "other")
     topic = context.user_data.get("solve_topic", "")
@@ -3303,7 +3337,7 @@ async def solve_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if not ai_available():
         await msg.reply_text(
-            "Misol yechish xizmati hozircha ishlamayapti. Keyinroq urinib ko'ring."
+            "Misol yechish xizmati hozircha ishlamayapti (AI kaliti topilmadi). Keyinroq urinib ko'ring."
         )
         return MENU
 
