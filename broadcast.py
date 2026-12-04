@@ -144,16 +144,13 @@ async def track(update, context):
     if not user or user.is_bot:
         return
     remember(user.id)
-    if _admin(update) and update.effective_message and update.effective_message.text:
-        text = update.effective_message.text.strip().split()[0].split('@')[0]
-        if text == '/start':
-            await update.effective_message.reply_text('📢 Admin yangilik paneli. E’lon uchun quyidagi tugmani bosing yoki «Yangilik yuborish» deb yozing.', reply_markup=panel())
-    # Boshqa handlerlar davom etadi: botning mavjud /start va suhbatlari buzilmaydi.
+    # Yangilik tugmasi start_with_news orqali mavjud pastki menyuga qo'shiladi.
+    # /start javobini almashtirmaymiz va alohida panel yubormaymiz.
 
 
 async def _begin(message, context):
     context.user_data['news_wait_at'] = time.time()
-    await message.reply_text('📝 Endi yangilikni yuboring: matn, rasm, video yoki fayl.\nAvval ko‘rib, keyin «Yuborish» bilan tasdiqlaysiz.\nBekor qilish: «Yangilikni bekor qilish».')
+    await message.reply_text('📝 Endi yangilikni yuboring: matn, rasm, video yoki fayl.\nAvval ko‘rib, keyin «Yuborish» bilan tasdiqlaysiz.\nBekor qilish: «Yangilikni bekor qilish».', reply_markup=panel())
 
 
 async def text_entry(update, context):
