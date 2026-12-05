@@ -12,18 +12,21 @@ Ixtiyoriy muhit o'zgaruvchilari (Railway Variables):
   SOLVE_MODEL           - yechish modeli (standart: config.ANTHROPIC_MODEL)
   SOLVE_MODEL_HARD      - "qiyin" masalalar uchun model (standart: SOLVE_MODEL)
   SOLVE_ANALYZE_MODEL   - rasmni baholash modeli (standart: SOLVE_MODEL)
-  SOLVE_THINKING_BUDGET - 0 = o'chiq; masalan 6000 = Claude "o'ylab" yechadi (aniqroq, qimmatroq)
+  SOLVE_THINKING_BUDGET - Claude "o'ylab" yechishi uchun token (standart 5000; 0 = o'chiq)
+  SOLVE_VERIFY          - 1 (standart) = yechim ikkinchi marta mustaqil tekshiriladi; 0 = o'chiq
 """
 
 import ast
 import base64
 import html
 import io
+import json
 import logging
 import math
 import os
 import re
 import time
+import unicodedata
 
 import config
 from ai_engine import AIError, _http_json, _parse_json
@@ -272,6 +275,8 @@ o'rniga qo'yilgan sonlar va natija. Qisqa, lekin bosqich tashlab ketilmasin.
 6. Formulalar oddiy Unicode matnda: x², x₁, √(…), ∫, Σ, π, σ, τ, Δ, ≤, ≥, ≠, ≈, ·, ×, →, ∞, ⁻⁶. \
 LaTeX ($, \\frac, \\sqrt) ISHLATMA. Emoji ishlatma. Kasr: (a+b)/(c+d). Qatorlar qisqa bo'lsin.
 7. Hisoblarni ehtiyotkorlik bilan bajar; natijalarni ikki marta tekshir.
+8. Hujjat TOZA YAKUNIY yechim bo'lsin. Hisoblash paytida xato yoki ziddiyat topsang, uni avval o'zing ichingda to'g'rila, hujjatga faqat to'g'ri yechimni yoz. "Tuzatilgan hisob", "qayta tekshirish natijasi", "xato bo'lsa..." kabi bo'limlar yoki o'zini tuzatuvchi gaplar BO'LMASIN. Tekshiruv bandi muvaffaqiyatli bajarilgan bo'lsin (natijalar mos kelsin).
+9. ANIQ KATTALIK VA ANIQ QIYMAT: to'ldirilmagan belgi ('?', '...', 'P?', 'N_tepa') va noaniq iboralar ('taxminan', 'sxemadagi strelkalar bo'yicha', 'rasmga qarab') ishlatma. Har bir kuch, uzunlik, yuza, burchak, yo'nalish (yuqoriga/pastga, cho'zilish/siqilish) aniq son va birlik bilan yozilsin. Rasmdagi qiymat noaniq bo'lsa, eng ehtimolli qiymatni tanla, "assumptions" da ayt, ammo hujjat matnida aniq son ishlat.
 {sample_rule}
 
 JSON TUZILMASI
@@ -317,12 +322,100 @@ Chizma kerak bo'lmasa (oddiy hisob) "figure" qo'shma. Mexanika masalalarida sxem
 
 def _sample_rule(code, has_sample):
     if has_sample:
-        return ("8. Talaba NAMUNA yubordi (yuqorida). Yechimni aynan shu namunaning tuzilishi, bo'limlari va "
+        return ("10. Talaba NAMUNA yubordi (yuqorida). Yechimni aynan shu namunaning tuzilishi, bo'limlari va "
                 "yozilish uslubiga qarab yoz. " + GENERAL_STRUCTURE)
     if SUBJECTS.get(code, {}).get("mech"):
-        return ("8. Yechim quyidagi NAMUNAga qarab yoziladi (tuzilishi, bo'limlar, sxema va epyuralar, "
+        return ("10. Yechim quyidagi NAMUNAga qarab yoziladi (tuzilishi, bo'limlar, sxema va epyuralar, "
                 "tekshiruv, xulosa, qabul qilinganlar):\n" + MECH_SAMPLE)
-    return "8. " + GENERAL_STRUCTURE
+    return "10. " + GENERAL_STRUCTURE
+
+
+_REVIEW_PROMPT = (
+    "Quyida shu masalaning YECHIM LOYIHASI (JSON). Uni mustaqil, bosqichma-bosqich tekshir:\n"
+    "1) Rasmdagi har bir berilgan qiymat (son, birlik, yo'nalish, o'lcham) loyihaga to'g'ri ko'chirilganmi;\n"
+    "2) har bir formula va har bir hisobni QAYTADAN hisobla, natijalar mos keladimi;\n"
+    "3) birliklar, ishoralar va yo'nalishlar (yuqoriga/pastga, cho'zilish/siqilish) to'g'rimi;\n"
+    "4) tekshiruv bandi haqiqatan bajarilganmi va natijalari mos keladimi;\n"
+    "5) '?', '...', 'taxminan', 'tuzatilgan hisob', to'ldirilmagan belgilar yoki o'zini tuzatuvchi joylar yo'qmi.\n"
+    "Xato yoki kamchilik topsang: TO'LIQ TUZATILGAN yakuniy yechimni xuddi shu JSON tuzilmasida qaytar "
+    "(hujjatda xato yoki tuzatish haqida gap bo'lmasin, faqat to'g'ri yakuniy yechim). "
+    "Xato topmasang: loyihani o'zgartirmasdan, shu JSON ni qaytar. Faqat JSON qaytar.\n"
+)
+
+_BAD_PATTERNS = (
+    (re.compile(r"\?"), "'?' belgisi"),
+    (re.compile(r"\.\.\.|…"), "'...' (to'ldirilmagan joy)"),
+    (re.compile(r"tuzatilgan hisob|qayta tekshir|qayta hisobla|ziddiyat|mos kelmaydi|mos kelishi kerak|xatoni ko'rsatadi",
+                re.I), "o'zini tuzatuvchi ibora"),
+    (re.compile(r"\b[A-Za-z\u0370-\u03ff]_[A-Za-z]{2,}\b"), "to'ldirilmagan belgi (masalan N_tepa)"),
+    (re.compile(r"sxemadagi strelkalar bo'yicha|sxemaga qarab|rasmga qarab|taxminan to'g'ri", re.I), "noaniq ibora"),
+)
+
+
+def _all_strings(data):
+    out = [data.get("title", ""), data.get("subtitle", "")]
+    out += data.get("given", []) + data.get("answer", []) + data.get("assumptions", [])
+    for sec in data.get("sections", []):
+        out.append(sec.get("heading", ""))
+        out += sec.get("lines", [])
+        tb = sec.get("table")
+        if tb:
+            out += tb.get("headers", []) + [c for r in tb.get("rows", []) for c in r]
+        fig = sec.get("figure")
+        if isinstance(fig, dict):
+            out.append(str(fig.get("caption", "")))
+            out += [str(it.get("s", "")) for it in (fig.get("items") or []) if isinstance(it, dict)]
+    return [str(x) for x in out if x]
+
+
+def quality_issues(data):
+    """Yechimdagi to'ldirilmagan yoki o'zini tuzatuvchi joylarni topadi (bo'sh ro'yxat = toza)."""
+    found = []
+    for text in _all_strings(data):
+        for rx, label in _BAD_PATTERNS:
+            m = rx.search(text)
+            if m and not any(label in f for f in found):
+                a = max(0, m.start() - 25)
+                found.append("%s: «…%s…»" % (label, text[a:m.end() + 25].replace("\n", " ")))
+    return found
+
+
+def _thinking_budget():
+    try:
+        return max(0, int(os.environ.get("SOLVE_THINKING_BUDGET", "5000")))
+    except ValueError:
+        return 5000
+
+
+def _solve_once(model, system, content, budget):
+    try:
+        text = _call_models(model, system, content, 12000, timeout=300, thinking_budget=budget)
+        return _normalize(_parse_json(text))
+    except AIError as exc:
+        if "JSON" not in str(exc) and "kesilib" not in str(exc) and "to'liq emas" not in str(exc):
+            raise
+        content = content + [{"type": "text", "text": (
+            "MUHIM: oldingi javob buzuq yoki to'liq emas chiqdi. Yechimni ixchamroq qil (chizma elementlarini kamaytir) "
+            "va faqat to'liq, yaroqli JSON qaytar.")}]
+        text = _call_models(model, system, content, 12000, timeout=300, thinking_budget=budget)
+        return _normalize(_parse_json(text))
+
+
+def _review(model, system, fan, topic, raw_img, mt, draft, issues, budget):
+    note = ""
+    if issues:
+        note = "Avtomatik tekshiruv quyidagi kamchiliklarni topdi, ularni albatta tuzat: " + "; ".join(issues[:8]) + "\n"
+    content = [
+        {"type": "text", "text": "Fan: %s\nMAVZU: %s\nMasala rasmi:" % (fan, topic)},
+        _img_block(raw_img, mt),
+        {"type": "text", "text": _REVIEW_PROMPT + note + "\nYECHIM LOYIHASI (JSON):\n"
+                                + json.dumps(draft, ensure_ascii=False)},
+    ]
+    try:
+        return _normalize(_parse_json(_call_models(model, system, content, 12000, timeout=300, thinking_budget=budget)))
+    except AIError as exc:
+        log.warning("Tekshiruv bosqichi o'xshamadi, loyiha ishlatiladi: %s", exc)
+        return draft
 
 
 def solve(code, fan, topic, raw_img, mt, difficulty, sample=None, lang="uz"):
@@ -346,20 +439,19 @@ def solve(code, fan, topic, raw_img, mt, difficulty, sample=None, lang="uz"):
     content.append(_img_block(raw_img, mt))
     content.append({"type": "text", "text": "Masalani mavzu doirasida yech va faqat JSON qaytar."})
 
-    budget = int(os.environ.get("SOLVE_THINKING_BUDGET") or 0)
+    budget = _thinking_budget()
     model = _model("solve", difficulty)
-    try:
-        text = _call_models(model, system, content, 12000, timeout=300, thinking_budget=budget)
-        data = _parse_json(text)
-    except AIError as exc:
-        if "JSON" not in str(exc) and "kesilib" not in str(exc):
-            raise
-        content.append({"type": "text", "text": (
-            "MUHIM: oldingi javob buzuq chiqdi. Yechimni ixchamroq qil (chizma elementlarini kamaytir) "
-            "va faqat to'liq, yaroqli JSON qaytar.")})
-        text = _call_models(model, system, content, 12000, timeout=300, thinking_budget=budget)
-        data = _parse_json(text)
-    return _normalize(data)
+    data = _solve_once(model, system, content, budget)
+
+    issues = quality_issues(data)
+    verify = os.environ.get("SOLVE_VERIFY", "1") not in ("0", "false", "False")
+    simple = difficulty == "oson" and not SUBJECTS.get(code, {}).get("mech")
+    if issues or (verify and not simple):
+        data = _review(model, system, fan, topic, raw_img, mt, data, issues, budget)
+        left = quality_issues(data)
+        if left:
+            log.warning("Tekshiruvdan keyin ham kamchilik qoldi: %s", left[:3])
+    return data
 
 
 def _lines(v):
@@ -413,57 +505,117 @@ LEVEL_NAMES = {
     "en": {"oson": "Easy", "ortacha": "Medium", "qiyin": "Hard"},
 }
 
-_FONT = {"ok": None, "reg": "Helvetica", "bold": "Helvetica-Bold", "glyphs": None}
+_FONT = {"ok": None, "src": "", "reg": "Helvetica", "bold": "Helvetica-Bold", "glyphs": None}
 
 
 def _setup_fonts():
+    """Shrift: 1) pdffonts.py ichiga joylangan DejaVu, 2) fonts/ papkasi, 3) tizim shrifti.
+    Hech biri bo'lmasa - Helvetica (belgilar ASCII ga o'giriladi, "?" chiqmaydi)."""
     if _FONT["ok"] is not None:
         return
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
-    base = os.path.dirname(os.path.abspath(__file__))
-    dirs = [os.path.join(base, "fonts"), "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu",
-            "/usr/share/fonts/TTF", "/usr/local/share/fonts"]
+
+    reg = bold = None
+    src = ""
     try:
-        import matplotlib
-        dirs.append(os.path.join(os.path.dirname(matplotlib.__file__), "mpl-data", "fonts", "ttf"))
-    except Exception:  # noqa: BLE001
-        pass
+        import pdffonts
+        reg = base64.b64decode(pdffonts.REGULAR_B64)
+        bold = base64.b64decode(pdffonts.BOLD_B64)
+        src = "embedded"
+    except Exception as exc:  # noqa: BLE001
+        log.warning("pdffonts.py topilmadi (%s): shrift fayllari qidiriladi", exc)
 
-    def find(name):
-        for d in dirs:
-            p = os.path.join(d, name)
-            if os.path.exists(p):
-                return p
-        return None
+    if not reg:
+        base = os.path.dirname(os.path.abspath(__file__))
+        dirs = [os.path.join(base, "fonts"), "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu",
+                "/usr/share/fonts/TTF", "/usr/local/share/fonts"]
+        try:
+            import matplotlib
+            dirs.append(os.path.join(os.path.dirname(matplotlib.__file__), "mpl-data", "fonts", "ttf"))
+        except Exception:  # noqa: BLE001
+            pass
 
-    reg, bold, obl = find("DejaVuSans.ttf"), find("DejaVuSans-Bold.ttf"), find("DejaVuSans-Oblique.ttf")
+        def find(name):
+            for d in dirs:
+                p = os.path.join(d, name)
+                if os.path.exists(p):
+                    return p
+            return None
+
+        rp, bp = find("DejaVuSans.ttf"), find("DejaVuSans-Bold.ttf")
+        if rp and bp:
+            reg, bold = open(rp, "rb").read(), open(bp, "rb").read()
+            src = "file"
+
     if reg and bold:
-        pdfmetrics.registerFont(TTFont("DJ", reg))
-        pdfmetrics.registerFont(TTFont("DJ-B", bold))
-        pdfmetrics.registerFont(TTFont("DJ-I", obl or reg))
+        pdfmetrics.registerFont(TTFont("DJ", io.BytesIO(reg)))
+        pdfmetrics.registerFont(TTFont("DJ-B", io.BytesIO(bold)))
+        pdfmetrics.registerFont(TTFont("DJ-I", io.BytesIO(reg)))
         pdfmetrics.registerFontFamily("DJ", normal="DJ", bold="DJ-B", italic="DJ-I", boldItalic="DJ-B")
-        _FONT.update(ok=True, reg="DJ", bold="DJ-B",
+        _FONT.update(ok=True, src=src, reg="DJ", bold="DJ-B",
                      glyphs=set(pdfmetrics.getFont("DJ").face.charToGlyph.keys()))
     else:
-        log.warning("DejaVu shrifti topilmadi: fonts/ papkasiga DejaVuSans.ttf va DejaVuSans-Bold.ttf qo'ying")
-        _FONT.update(ok=False)
+        log.warning("PDF shrifti topilmadi: pdffonts.py ni bot papkasiga qo'ying. Belgilar ASCII ga o'giriladi.")
+        _FONT.update(ok=False, src="none")
+
+
+_ASCII_MAP = {
+    "−": "-", "–": "-", "—": "-", "×": "x", "·": "*", "⋅": "*", "÷": "/", "≤": "<=", "≥": ">=", "≠": "!=",
+    "≈": "~", "→": "->", "←": "<-", "⇒": "=>", "↔": "<->", "∞": "inf", "√": "sqrt", "∑": "sum", "Σ": "Sum",
+    "∫": "int", "∂": "d", "Δ": "Delta", "π": "pi", "σ": "sigma", "τ": "tau", "ε": "eps", "γ": "gamma",
+    "α": "alpha", "β": "beta", "δ": "delta", "θ": "theta", "λ": "lambda", "μ": "mu", "ν": "nu", "ρ": "rho",
+    "φ": "phi", "ϕ": "phi", "ω": "omega", "Ω": "Omega", "η": "eta", "κ": "kappa", "ψ": "psi", "ξ": "xi",
+    "ζ": "zeta", "Π": "Pi", "Φ": "Phi", "Ψ": "Psi", "Γ": "Gamma", "Θ": "Theta", "Λ": "Lambda",
+    "°": "deg", "±": "+-", "✓": "(OK)", "‘": "'", "’": "'", "ʻ": "'", "ʼ": "'", "“": '"', "”": '"',
+    "«": '"', "»": '"', "…": "...", "•": "*", "№": "No", "\u00a0": " ",
+}
+
+
+def _renderable(ch):
+    g = _FONT["glyphs"]
+    return (ord(ch) in g) if g is not None else ord(ch) < 256
+
+
+def _ascii_piece(ch):
+    if ch in _ASCII_MAP:
+        return _ASCII_MAP[ch]
+    out = "".join(_ASCII_MAP.get(c, c) for c in unicodedata.normalize("NFKD", ch))
+    return out if out and all(ord(c) < 128 for c in out) else ""
+
+
+def _sup_sub_kind(ch):
+    name = unicodedata.name(ch, "")
+    return "^" if "SUPERSCRIPT" in name else "_" if "SUBSCRIPT" in name else ""
 
 
 def _clean(s):
+    """PDF ga yoziladigan matnni tozalaydi. Shriftda yo'q belgi "?" bo'lmaydi: ASCII ga o'giriladi yoki tashlanadi."""
     s = str(s).replace("\r", "").replace("\t", "    ").replace("$", "")
     s = s.replace("\\cdot", "·").replace("\\times", "×")
-    g = _FONT["glyphs"]
-    out = []
-    for ch in s:
-        if ch == "\n" or ch == " ":
+    chars = list(s)
+    out, i, n = [], 0, len(chars)
+    while i < n:
+        ch = chars[i]
+        if ch in "\n ":
             out.append(ch)
+            i += 1
         elif ord(ch) < 32:
-            continue
-        elif g is None:
-            out.append(ch if ord(ch) < 256 else "?")
+            i += 1
+        elif _renderable(ch):
+            out.append(ch)
+            i += 1
         else:
-            out.append(ch if ord(ch) in g else "?")
+            kind = _sup_sub_kind(ch)
+            if kind:  # yuqori/pastki indeks qatori: x⁻⁴ -> x^-4, P₁ -> P_1
+                run = ""
+                while i < n and _sup_sub_kind(chars[i]) == kind and not _renderable(chars[i]):
+                    run += _ascii_piece(chars[i])
+                    i += 1
+                out.append(kind + run)
+            else:
+                out.append(_ascii_piece(ch))
+                i += 1
     return "".join(out)
 
 

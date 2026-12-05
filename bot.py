@@ -3437,7 +3437,7 @@ async def _solve_analyze(message, context, uid):
         lines.append("💵 Narxi: <b>%s</b> so'm" % _money(price))
         lines.append("💳 Balansingiz: <b>%s</b> so'm" % _money(payments.get_balance(uid)))
         btn = "✅ Yechish — %s so'm" % _money(price)
-    lines.append("\nJavob <b>PDF</b> fayl bo'lib yuboriladi (taxminan 1–3 daqiqa). "
+    lines.append("\nJavob <b>PDF</b> fayl bo'lib yuboriladi (taxminan 2–5 daqiqa, yechim ikki marta tekshiriladi). "
                  "Yechilmasa, pul to'liq qaytariladi.")
     await _safe_edit(
         status, "\n".join(lines), parse_mode=ParseMode.HTML,
@@ -3505,12 +3505,12 @@ async def solve_go(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 return SOLVE_CONFIRM
             _ACTIVE_ORDERS.add(order)
         await _safe_edit(query.message,
-                         "⏳ <b>Yechilmoqda...</b>\nBu 1–3 daqiqa vaqt oladi. Iltimos, kuting.",
+                         "⏳ <b>Yechilmoqda...</b>\nBu 2–5 daqiqa vaqt oladi: yechim ikki marta tekshiriladi. Iltimos, kuting.",
                          parse_mode=ParseMode.HTML)
         try:
             pdf, fname = await asyncio.wait_for(
                 asyncio.to_thread(solver.solve_to_pdf, code, fan, topic, img, mt, diff, sample, _solve_lang(uid)),
-                timeout=330)
+                timeout=780)
             await context.bot.send_document(
                 chat_id=chat_id, document=io.BytesIO(pdf), filename=fname,
                 caption="🧮 %s\n📝 %s\n📊 %s" % (fan, topic[:200], solver.DIFF_LABEL.get(diff, "")),
