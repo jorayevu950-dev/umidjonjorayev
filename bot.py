@@ -12,6 +12,7 @@ Ishga tushirish:  python bot.py
 """
 
 import asyncio
+import contextvars
 import datetime
 import html
 import io
@@ -41,6 +42,7 @@ from telegram.ext import (
     ContextTypes,
     ConversationHandler,
     MessageHandler,
+    TypeHandler,
     filters,
 )
 
@@ -69,6 +71,7 @@ import make_pptx
 import pagefit
 import payments
 import solver
+import userbase
 import slide_images
 import persistence
 
@@ -188,6 +191,8 @@ KIND_TITLES = {
 
 # Pastdagi doimiy tugmalar (matn -> amal)
 BOTTOM_LABELS = {
+    "💳 Balansim": "balance",
+    "➕ Hisobni to'ldirish": "topup",
     "📄 Referat": "referat",
     "📝 Mustaqil ish": "mustaqil",
     "📚 Amaliy hisobot": "amaliy",
@@ -204,15 +209,22 @@ BOTTOM_LABELS = {
     "ℹ️ Yordam": "help",
     "📋 Obyektivka": "obyektivka",
     "🌐 Sayt": "site",
+    "👥 Foydalanuvchilarim": "users",  # faqat admin uchun ko'rinadi
 }
 
+# Joriy update egasining ID si (track_user o'rnatadi) — bottom_menu() admin tugmasini shunga qarab qo'shadi
+_CUR_UID = contextvars.ContextVar("cur_uid", default=0)
 
-def bottom_menu():
-    """Pastda doimiy turadigan tugmalar (BOTTOM_LABELS tartibida)."""
-    labels = list(BOTTOM_LABELS.keys())
+
+def bottom_menu(user_id=None):
+    """Pastda doimiy turadigan tugmalar (BOTTOM_LABELS tartibida). «Foydalanuvchilarim» faqat admin uchun."""
+    labels = [lbl for lbl, act in BOTTOM_LABELS.items() if act != "users"]
     rows = []
     for i in range(0, len(labels), 2):
         rows.append([KeyboardButton(lbl) for lbl in labels[i:i + 2]])
+    uid = user_id or _CUR_UID.get()
+    if uid and int(uid) == _admin_id():
+        rows.append([KeyboardButton("👥 Foydalanuvchilarim")])
     return ReplyKeyboardMarkup(
         rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="Mavzuni yozing..."
     )
@@ -266,7 +278,8 @@ HELLO = (
     "📚 <b>Amaliy hisobot</b>, 📰 <b>Tezis</b>, 📄 <b>Ilmiy maqola</b> — .docx\n"
     "🧮 <b>Misol yechish</b> — materiallar qarshiligi, nazariy mexanika, oliy matematika, fizika va boshqa fanlar (javob PDF)\n"
     "🖼 <b>Rasmdan matn</b>, 🖼 <b>Rasmdan PDF</b>, 🗜 <b>Arxiv (ZIP)</b>\n"
-    "📋 <b>Obyektivka</b> — ma'lumotnoma (Word + PDF, 3x4 rasm bilan)\n\n"
+    "📋 <b>Obyektivka</b> — ma'lumotnoma (Word + PDF, 3x4 rasm bilan)\n"
+    "💳 <b>Balansim</b> — hisobingiz, narxlar va hisobni to'ldirish\n\n"
     "Pastdagi tugmalardan birini bosib boshlang.\n"
     "\U0001f310 Hujjat tilini o'zgartirish: \"Til / Язык / Language\" tugmasi.\n\n"
     "Mavzuni yozasiz — men rejani tuzaman, matnni yozaman va "
@@ -309,12 +322,11 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     context.user_data.clear()
     await update.message.reply_text(
-        HELLO, reply_markup=bottom_menu(), parse_mode=ParseMode.HTML
+        HELLO, reply_markup=bottom_menu(user.id), parse_mode=ParseMode.HTML
     )
 
-    await update.message.reply_text(_balance_text(user.id), reply_markup=_pay_kb(), parse_mode=ParseMode.HTML)
     if user.id == _admin_id():
-        await update.message.reply_text("Admin: /tolovlar, /tasdiq USER_ID, /rad USER_ID, /balans USER_ID, /buyurtmalar. O‘zingiz uchun ishlar bepul.")
+        await update.message.reply_text("Admin: «👥 Foydalanuvchilarim» tugmasi, /tolovlar, /tasdiq USER_ID, /rad USER_ID, /balans USER_ID, /buyurtmalar. O‘zingiz uchun ishlar bepul.")
     if claimed:
         await update.message.reply_text(
             "🔐 Siz <b>administrator</b> etib belgilandingiz.\n\n"
@@ -352,7 +364,7 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "5️⃣ Bot rejani taklif qiladi — tasdiqlaysiz (yoki o'zgartirasiz)\n\n"
             "Natijada rasmlar bilan tayyor <b>.pptx</b> yoki <b>.docx</b> fayl keladi.\n\n"
             f"{mode}\n"
-            "Slayd va mustaqil ish — pullik. Narxlar: /narxlar. Balans: /balans.\n"
+            "Pullik xizmatlar narxi va balans: «💳 Balansim» tugmasi (yoki /balans).\n"
             "Bekor qilish uchun /cancel",
             reply_markup=main_menu(),
             parse_mode=ParseMode.HTML,
@@ -611,11 +623,25 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not action:
         return MENU
 
+    if action == "balance":
+        await update.message.reply_text(_balance_text(update.effective_user.id), reply_markup=_pay_kb(),
+                                        parse_mode=ParseMode.HTML)
+        return None  # joriy suhbat holati saqlanadi
+    if action == "topup":
+        await _topup_prompt(update.message, update.effective_user.id)
+        return None
+    if action == "users":
+        if update.effective_user.id != _admin_id():
+            await update.message.reply_text("Bu tugma faqat administrator uchun.")
+            return None
+        text, kb = _users_view(0)
+        await update.message.reply_text(text, reply_markup=kb, parse_mode=ParseMode.HTML)
+        return None
+
     if action == "solve":
         _solve_reset(context, update.effective_user.id)
         await update.message.reply_text(
-            "🧮 <b>Masala yechish</b>\n\nFanni tanlang. Javob <b>PDF</b> fayl ko'rinishida yuboriladi.\n\n"
-            + solver.prices_html(),
+            "🧮 <b>Masala yechish</b>\n\nFanni tanlang. Javob <b>PDF</b> fayl ko'rinishida yuboriladi.",
             reply_markup=_subject_keyboard(),
             parse_mode=ParseMode.HTML,
         )
@@ -808,8 +834,6 @@ async def _ask_pages(message, context):
     unit = "slayd" if context.user_data.get("kind") == "prezentatsiya" else "bet"
     minimum = 10 if context.user_data.get("kind") in payments.PAID_KINDS else 5
     await message.reply_text("Nechta %s kerak? %d–30 oralig‘ida raqam yozing." % (unit, minimum))
-    if minimum == 10:
-        await message.reply_text(payments.prices_html(), parse_mode=ParseMode.HTML)
     return SIZE
 
 
@@ -1931,7 +1955,7 @@ def _balance_text(uid):
     if _is_free(uid):
         return "\u267e <b>Sizda cheksiz foydalanish:</b> to'lov va kunlik limit yo'q."
     return ("\U0001f4b3 <b>Balansingiz:</b> %s so'm\n\n" % _money(payments.get_balance(uid))
-            + payments.prices_html())
+            + payments.prices_html() + "\n\n" + solver.prices_html())
 
 
 async def _not_enough(context, chat_id, uid, price):
@@ -1948,6 +1972,91 @@ async def _not_enough(context, chat_id, uid, price):
             InlineKeyboardButton("\U0001f4e4 Chek yuborish", callback_data="pay:amt:%d" % price)
         ]]),
     )
+
+
+# ---------------------------------------------------------------------------
+# 5b. Balansim / Hisobni to'ldirish tugmalari va admin uchun foydalanuvchilar ro'yxati
+# ---------------------------------------------------------------------------
+async def _topup_prompt(message, uid):
+    """«Hisobni to'ldirish» tugmasi: summa tanlash."""
+    if _is_free(uid):
+        await message.reply_text("♾ Sizda cheksiz foydalanish: hisobni to'ldirish shart emas.")
+        return
+    if not _admin_id() or not payments.card_info()[0]:
+        await message.reply_text("To‘lov sozlamalari tayyor emas. Administratorga yozing.")
+        return
+    await message.reply_text(
+        "Qancha summa to'laysiz?\n<i>Kerakli summani tanlang yoki o'zingiz yozing.</i>",
+        reply_markup=_amount_kb(), parse_mode=ParseMode.HTML)
+
+
+_USERS_PER_PAGE = 15
+
+
+def _users_view(page):
+    total = userbase.count()
+    pages = max(1, (total + _USERS_PER_PAGE - 1) // _USERS_PER_PAGE)
+    page = max(0, min(int(page), pages - 1))
+    rows = userbase.page(page * _USERS_PER_PAGE, _USERS_PER_PAGE)
+    lines = ["👥 <b>Foydalanuvchilarim</b>",
+             "Jami: <b>%d</b> · Bugun faol: <b>%d</b>" % (total, userbase.active_today()), ""]
+    for i, r in enumerate(rows, start=page * _USERS_PER_PAGE + 1):
+        name = html.escape(r["full_name"] or "-")
+        uname = (" @" + html.escape(r["username"])) if r["username"] else ""
+        bal = "♾" if _is_free(r["user_id"]) else "%s so'm" % _money(payments.get_balance(r["user_id"]))
+        lines.append("%d. <b>%s</b>%s\n    🆔 <code>%d</code> · 💳 %s · 🕒 %s"
+                     % (i, name, uname, r["user_id"], bal, userbase.local_time(r["last_seen"])))
+    if not rows:
+        lines.append("Hozircha foydalanuvchi yo'q.")
+    lines.append("\n<i>Balans qo'shish: /plus ID SUMMA</i>")
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("⬅️ Oldingi", callback_data="users:p:%d" % (page - 1)))
+    nav.append(InlineKeyboardButton("%d/%d" % (page + 1, pages), callback_data="users:noop"))
+    if page < pages - 1:
+        nav.append(InlineKeyboardButton("Keyingi ➡️", callback_data="users:p:%d" % (page + 1)))
+    return "\n".join(lines), InlineKeyboardMarkup([nav])
+
+
+async def users_cmd(update, context):
+    """/users — faqat admin."""
+    if update.effective_user.id != _admin_id():
+        await update.message.reply_text("Bu buyruq faqat administrator uchun.")
+        return
+    text, kb = _users_view(0)
+    await update.message.reply_text(text, reply_markup=kb, parse_mode=ParseMode.HTML)
+
+
+async def users_page_cb(update, context):
+    query = update.callback_query
+    await _safe_answer(query)
+    try:
+        if query.from_user.id == _admin_id() and query.data.startswith("users:p:"):
+            text, kb = _users_view(int(query.data.rsplit(":", 1)[1]))
+            await _safe_edit(query.message, text, reply_markup=kb, parse_mode=ParseMode.HTML)
+    finally:
+        raise ApplicationHandlerStop
+
+
+_TRACKED = {}
+
+
+async def track_user(update, context):
+    """Har bir foydalanuvchini ro'yxatga yozadi va joriy foydalanuvchi ID sini eslab qoladi."""
+    user = update.effective_user
+    if user is None or user.is_bot:
+        return
+    _CUR_UID.set(user.id)
+    key = (user.username or "", user.full_name or "")
+    rec = _TRACKED.get(user.id)
+    now = time.time()
+    if rec and rec[1] == key and now - rec[0] < 600:
+        return
+    _TRACKED[user.id] = (now, key)
+    try:
+        await asyncio.to_thread(userbase.track, user.id, user.username, user.full_name)
+    except Exception:  # noqa: BLE001
+        log.warning("Foydalanuvchini ro'yxatga yozib bo'lmadi: %s", user.id)
 
 
 def _unit_price(context):
@@ -3636,6 +3745,12 @@ def main():
     if not _admin_id():
         raise RuntimeError("Railway Variables da ADMIN_ID ni o‘z Telegram ID ingizga sozlang.")
 
+    try:
+        added = userbase.backfill()
+        print("Foydalanuvchilar ro'yxati: to'lov jadvallaridan +%d" % added)
+    except Exception:  # noqa: BLE001
+        log.exception("Foydalanuvchilar ro'yxatini to'ldirib bo'lmadi")
+
     # Tarmoq javob bermasa cheksiz kutmaslik uchun umumiy chegara
     socket.setdefaulttimeout(45)
 
@@ -3860,6 +3975,9 @@ def main():
         persistent=True,
     )
 
+    app.add_handler(TypeHandler(Update, track_user), group=-3)
+    app.add_handler(CallbackQueryHandler(users_page_cb, pattern="^users:"), group=-2)
+    app.add_handler(CommandHandler(["users", "foydalanuvchilar"], users_cmd), group=-2)
     app.add_handler(CallbackQueryHandler(pay_dispatch, pattern="^pay:"), group=-2)
     app.add_handler(CommandHandler(["balans", "narxlar", "tolovlar", "tasdiq", "rad", "buyurtmalar", "qaytar",
                                     "plus", "minus", "cheksiz", "cheksiz_ochir", "cheksizlar"],
