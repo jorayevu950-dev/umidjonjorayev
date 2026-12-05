@@ -277,6 +277,13 @@ LaTeX ($, \\frac, \\sqrt) ISHLATMA. Emoji ishlatma. Kasr: (a+b)/(c+d). Qatorlar 
 7. Hisoblarni ehtiyotkorlik bilan bajar; natijalarni ikki marta tekshir.
 8. Hujjat TOZA YAKUNIY yechim bo'lsin. Hisoblash paytida xato yoki ziddiyat topsang, uni avval o'zing ichingda to'g'rila, hujjatga faqat to'g'ri yechimni yoz. "Tuzatilgan hisob", "qayta tekshirish natijasi", "xato bo'lsa..." kabi bo'limlar yoki o'zini tuzatuvchi gaplar BO'LMASIN. Tekshiruv bandi muvaffaqiyatli bajarilgan bo'lsin (natijalar mos kelsin).
 9. ANIQ KATTALIK VA ANIQ QIYMAT: to'ldirilmagan belgi ('?', '...', 'P?', 'N_tepa') va noaniq iboralar ('taxminan', 'sxemadagi strelkalar bo'yicha', 'rasmga qarab') ishlatma. Har bir kuch, uzunlik, yuza, burchak, yo'nalish (yuqoriga/pastga, cho'zilish/siqilish) aniq son va birlik bilan yozilsin. Rasmdagi qiymat noaniq bo'lsa, eng ehtimolli qiymatni tanla, "assumptions" da ayt, ammo hujjat matnida aniq son ishlat.
+10. MATRITSA: matritsani ro'yxat ([[1,2],[3,4]]) yoki to'g'ri chiziqli matn ko'rinishida yozma. Matritsa yoki determinant bor \
+qatorni {{"row": ["A =", {{"m": [[1,0,1],[3,1,2],[0,1,-1]]}}, ", det A = 0"]}} shaklida ber (PDF da qavslar bilan chiziladi). \
+"m" — qatorlar ro'yxati; determinant uchun {{"m": [...], "br": "bar"}}, kvadrat qavs uchun "br": "bracket". \
+Bir qatorga bir nechta matritsa qo'yish mumkin: ["A·B =", {{"m":...}}, "=", {{"m":...}}]. Bunday "row" elementlari \
+"given", "lines" va "answer" ichida ishlaydi.
+11. INDEKS: pastki va yuqori indekslarni a_ij, x_1, P_2, A^T, A^(-1), 10^(-4) ko'rinishida yoz — PDF ularni haqiqiy \
+indeks qilib chizadi. Matritsa elementlarida ham shunday (a_11, a_ij).
 {sample_rule}
 
 JSON TUZILMASI
@@ -322,12 +329,12 @@ Chizma kerak bo'lmasa (oddiy hisob) "figure" qo'shma. Mexanika masalalarida sxem
 
 def _sample_rule(code, has_sample):
     if has_sample:
-        return ("10. Talaba NAMUNA yubordi (yuqorida). Yechimni aynan shu namunaning tuzilishi, bo'limlari va "
+        return ("12. Talaba NAMUNA yubordi (yuqorida). Yechimni aynan shu namunaning tuzilishi, bo'limlari va "
                 "yozilish uslubiga qarab yoz. " + GENERAL_STRUCTURE)
     if SUBJECTS.get(code, {}).get("mech"):
-        return ("10. Yechim quyidagi NAMUNAga qarab yoziladi (tuzilishi, bo'limlar, sxema va epyuralar, "
+        return ("12. Yechim quyidagi NAMUNAga qarab yoziladi (tuzilishi, bo'limlar, sxema va epyuralar, "
                 "tekshiruv, xulosa, qabul qilinganlar):\n" + MECH_SAMPLE)
-    return "10. " + GENERAL_STRUCTURE
+    return "12. " + GENERAL_STRUCTURE
 
 
 _REVIEW_PROMPT = (
@@ -347,17 +354,28 @@ _BAD_PATTERNS = (
     (re.compile(r"\.\.\.|…"), "'...' (to'ldirilmagan joy)"),
     (re.compile(r"tuzatilgan hisob|qayta tekshir|qayta hisobla|ziddiyat|mos kelmaydi|mos kelishi kerak|xatoni ko'rsatadi",
                 re.I), "o'zini tuzatuvchi ibora"),
-    (re.compile(r"\b[A-Za-z\u0370-\u03ff]_[A-Za-z]{2,}\b"), "to'ldirilmagan belgi (masalan N_tepa)"),
+    (re.compile(r"_(tepa|past|yuqori|pastki|chap|ong)\b", re.I), "to'ldirilmagan belgi (masalan N_tepa)"),
     (re.compile(r"sxemadagi strelkalar bo'yicha|sxemaga qarab|rasmga qarab|taxminan to'g'ri", re.I), "noaniq ibora"),
 )
 
 
+def _flat(items):
+    out = []
+    for x in items:
+        if isinstance(x, dict):
+            for p in x.get("row", []):
+                out += [c for r in p["m"] for c in r] if isinstance(p, dict) else [p]
+        else:
+            out.append(x)
+    return out
+
+
 def _all_strings(data):
     out = [data.get("title", ""), data.get("subtitle", "")]
-    out += data.get("given", []) + data.get("answer", []) + data.get("assumptions", [])
+    out += _flat(data.get("given", []) + data.get("answer", [])) + data.get("assumptions", [])
     for sec in data.get("sections", []):
         out.append(sec.get("heading", ""))
-        out += sec.get("lines", [])
+        out += _flat(sec.get("lines", []))
         tb = sec.get("table")
         if tb:
             out += tb.get("headers", []) + [c for r in tb.get("rows", []) for c in r]
@@ -454,10 +472,22 @@ def solve(code, fan, topic, raw_img, mt, difficulty, sample=None, lang="uz"):
     return data
 
 
-def _lines(v):
-    if isinstance(v, str):
+def _lines(v, rows=False):
+    """Qatorlar ro'yxati. rows=True bo'lsa {"row": [matn, {"m": [[...]]}, ...]} elementlari saqlanadi."""
+    if isinstance(v, (str, dict)):
         v = [v]
-    return [str(x) for x in (v or []) if str(x).strip()]
+    out = []
+    for x in v or []:
+        if isinstance(x, dict):
+            if not rows:
+                continue
+            raw = x["row"] if isinstance(x.get("row"), list) else [x]
+            parts = [q for q in (_norm_part(p) for p in raw) if q not in (None, "")]
+            if parts:
+                out.append({"row": parts})
+        elif str(x).strip():
+            out.append(str(x))
+    return out
 
 
 def _normalize(data):
@@ -467,7 +497,7 @@ def _normalize(data):
     for s in data.get("sections") or []:
         if not isinstance(s, dict):
             continue
-        sec = {"heading": str(s.get("heading") or ""), "lines": _lines(s.get("lines"))}
+        sec = {"heading": str(s.get("heading") or ""), "lines": _lines(s.get("lines"), True)}
         t = s.get("table")
         if isinstance(t, dict) and t.get("headers") and t.get("rows"):
             sec["table"] = {"headers": [str(h) for h in t["headers"]],
@@ -478,9 +508,9 @@ def _normalize(data):
     out = {
         "title": str(data.get("title") or "Masala yechimi"),
         "subtitle": str(data.get("subtitle") or ""),
-        "given": _lines(data.get("given")),
+        "given": _lines(data.get("given"), True),
         "sections": secs,
-        "answer": _lines(data.get("answer")),
+        "answer": _lines(data.get("answer"), True),
         "assumptions": _lines(data.get("assumptions")),
     }
     if not secs or not out["answer"]:
@@ -619,8 +649,45 @@ def _clean(s):
     return "".join(out)
 
 
+_SUB_RX = re.compile(r"(?<=[A-Za-z0-9\u0370-\u03ff)\]])_(\{[^}]*\}|\([^)]*\)|[A-Za-z0-9\u0370-\u03ff]+)")
+_SUP_RX = re.compile(r"\^(\{[^}]*\}|\([^)]*\)|[+\-\u2212]?[A-Za-z0-9\u0370-\u03ff]+)")
+
+
+def _script_tag(tag):
+    def fn(m):
+        g = m.group(1)
+        if g[0] in "{(":
+            g = g[1:-1]
+        return "<%s>%s</%s>" % (tag, g, tag)
+    return fn
+
+
 def _esc(s):
-    return html.escape(_clean(s), quote=False)
+    """Paragraph uchun matn: HTML-escape + a_ij -> aᵢⱼ (pastki), x^2 -> x² (yuqori indeks)."""
+    t = html.escape(_clean(s), quote=False)
+    t = _SUB_RX.sub(_script_tag("sub"), t)
+    return _SUP_RX.sub(_script_tag("super"), t)
+
+
+_SUBMAP = str.maketrans("0123456789+-=()aeoxhklmnpst", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓₕₖₗₘₙₚₛₜ")
+_SUPMAP = str.maketrans("0123456789+-=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ")
+
+
+def _dclean(s):
+    """Chizma yozuvlari uchun (markup yo'q): a_1 -> a₁, x^2 -> x² (imkon bo'lsa), aks holda o'zgarmaydi."""
+    t = _clean(s)
+
+    def conv(table):
+        def fn(m):
+            g = m.group(1)
+            if g[0] in "{(":
+                g = g[1:-1]
+            if g and all(ch in "0123456789+-=()aeoxhklmnpstni" for ch in g.replace("−", "-")):
+                return g.replace("−", "-").translate(table)
+            return m.group(0)
+        return fn
+    t = _SUB_RX.sub(conv(_SUBMAP), t)
+    return _SUP_RX.sub(conv(_SUPMAP), t)
 
 
 def _num(v, default=0.0):
@@ -754,7 +821,7 @@ def _add_item(d, it):
         _arrow_head(d, x1, y1, x2, y2, stroke, size=5, w=0.8)
         _arrow_head(d, x2, y2, x1, y1, stroke, size=5, w=0.8)
         if it.get("s"):
-            d.add(String((x1 + x2) / 2, (y1 + y2) / 2 + 3, _clean(it["s"]), fontName=_FONT["reg"],
+            d.add(String((x1 + x2) / 2, (y1 + y2) / 2 + 3, _dclean(it["s"]), fontName=_FONT["reg"],
                          fontSize=_clamp(_num(it.get("size"), 8), 5, 14), textAnchor="middle"))
     elif t == "rect":
         d.add(Rect(_num(it.get("x")), _num(it.get("y")), _num(it.get("w")), _num(it.get("h")),
@@ -783,7 +850,7 @@ def _add_item(d, it):
             d.add(Line(px, py, px + dx, py + dy, strokeColor=stroke, strokeWidth=0.7))
     elif t == "text":
         anchor = it.get("anchor") if it.get("anchor") in ("start", "middle", "end") else "start"
-        d.add(String(_num(it.get("x")), _num(it.get("y")), _clean(it.get("s", "")),
+        d.add(String(_num(it.get("x")), _num(it.get("y")), _dclean(it.get("s", "")),
                      fontName=_FONT["bold"] if it.get("bold") else _FONT["reg"],
                      fontSize=_clamp(_num(it.get("size"), 9), 5, 16), textAnchor=anchor,
                      fillColor=_col(it.get("color"), colors.black)))
@@ -865,14 +932,14 @@ def _graph_drawing(fig):
                 seg += [X(x), Y(y)]
         if cv.get("label"):
             d.add(Line(L + pw - 150, legend_y + 2.5, L + pw - 135, legend_y + 2.5, strokeColor=color, strokeWidth=1.8))
-            d.add(String(L + pw - 132, legend_y, _clean(cv["label"])[:34], fontName=_FONT["reg"], fontSize=8))
+            d.add(String(L + pw - 132, legend_y, _dclean(cv["label"])[:34], fontName=_FONT["reg"], fontSize=8))
             legend_y -= 11
     for p in (fig.get("points") or [])[:30]:
         if isinstance(p, dict):
             px, py = X(_num(p.get("x"))), Y(_num(p.get("y")))
             d.add(Circle(px, py, 2.6, fillColor=colors.black, strokeColor=colors.black))
             if p.get("label"):
-                d.add(String(px + 4, py + 4, _clean(p["label"]), fontName=_FONT["reg"], fontSize=8))
+                d.add(String(px + 4, py + 4, _dclean(p["label"]), fontName=_FONT["reg"], fontSize=8))
     return d
 
 
@@ -918,7 +985,14 @@ def make_pdf(data, fan, topic, difficulty, lang="uz"):
     def para_lines(lines):
         out = []
         for raw in lines:
+            if isinstance(raw, dict):
+                out.append(_mathrow_class()(raw["row"]))
+                continue
             s = str(raw)
+            parts = _split_matrices(s)
+            if parts:
+                out.append(_mathrow_class()(parts))
+                continue
             lead = len(s) - len(s.lstrip(" "))
             s = s.strip()
             if not s:
@@ -999,6 +1073,145 @@ def make_pdf(data, fan, topic, difficulty, lang="uz"):
                             bottomMargin=16 * mm, title=_clean(data["title"]), author=_clean(bot_name))
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
     return buf.getvalue()
+
+
+_MATH_CLS = {}
+_MATRIX_RX = re.compile(r"\[\s*\[[^\[\]]*\](?:\s*,\s*\[[^\[\]]*\])*\s*\]")
+
+
+def _norm_part(p):
+    """{"row": [...]} dagi bo'lak: matn (str) yoki matritsa {"m": [[...]], "br": "paren|bracket|bar"}."""
+    if isinstance(p, dict) and isinstance(p.get("m"), list):
+        rows = [[str(c) for c in r][:8] for r in p["m"] if isinstance(r, (list, tuple)) and r][:8]
+        if not rows:
+            return None
+        br = p.get("br") if p.get("br") in ("paren", "bracket", "bar") else "paren"
+        return {"m": rows, "br": br}
+    if isinstance(p, (str, int, float)):
+        return str(p).strip()
+    return None
+
+
+def _split_matrices(text):
+    """«A = [[1,2],[3,4]]» ko'rinishidagi ro'yxatli yozuvni [matn, matritsa, ...] ga ajratadi (yo'q bo'lsa None)."""
+    parts, pos, found = [], 0, False
+    for m in _MATRIX_RX.finditer(text):
+        rows = [[c.strip() for c in r.split(",")] for r in re.findall(r"\[([^\[\]]*)\]", m.group(0)[1:-1])]
+        if not rows or any((not c or len(c) > 14) for r in rows for c in r):
+            continue
+        before = text[pos:m.start()].strip()
+        if before:
+            parts.append(before)
+        parts.append({"m": rows, "br": "paren"})
+        pos, found = m.end(), True
+    if not found:
+        return None
+    after = text[pos:].strip()
+    if after:
+        parts.append(after)
+    return parts
+
+
+def _mathrow_class():
+    if "c" in _MATH_CLS:
+        return _MATH_CLS["c"]
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import Flowable, Paragraph
+
+    class MathRow(Flowable):
+        """Bir qator: matn va matritsalar (qavslar bilan chiziladi): A = ( 1 0 1 / 3 1 2 / 0 1 -1 )."""
+
+        def __init__(self, parts, size=10.5):
+            Flowable.__init__(self)
+            self.parts, self.size = parts, size
+            self.hAlign = "LEFT"
+            self.spaceBefore = 3
+            self.spaceAfter = 3
+            self.scale = 1.0
+            self._build()
+
+        def _para(self, text):
+            st = ParagraphStyle("mr", fontName=_FONT["reg"], fontSize=self.size, leading=self.size * 1.3)
+            p = Paragraph(_esc(text), st)
+            p.wrap(3000, 400)
+            return p, max(p.getActualLineWidths0() or [0]) + 0.6, p.height
+
+        def _build(self):
+            size, self.rowh, self.bw = self.size, self.size * 1.8, 7
+            self.items, total, first = [], 0.0, True
+            for part in self.parts:
+                gap = 0 if first else 6
+                if isinstance(part, dict):
+                    rows = part["m"]
+                    ncol = max(len(r) for r in rows)
+                    cells = [[self._para(c) for c in (r + [""] * (ncol - len(r)))] for r in rows]
+                    colw = [max(cells[i][j][1] for i in range(len(rows))) + 10 for j in range(ncol)]
+                    w = sum(colw) + 2 * self.bw + 4
+                    h = len(rows) * self.rowh + 4
+                    self.items.append({"k": "m", "gap": gap, "w": w, "h": h, "cells": cells, "colw": colw,
+                                       "br": part["br"]})
+                else:
+                    if not part:
+                        continue
+                    p, w, h = self._para(part)
+                    if part[0] in ",.;:)":
+                        gap = 1
+                    self.items.append({"k": "t", "gap": gap, "w": w, "h": h, "p": p})
+                total += gap + self.items[-1]["w"]
+                first = False
+            self.W = max(total, 1.0)
+            self.H = max([it["h"] for it in self.items] + [size * 1.4])
+
+        def wrap(self, availWidth, availHeight):
+            self.scale = min(1.0, availWidth / self.W)
+            self.width, self.height = self.W * self.scale, self.H * self.scale
+            return self.width, self.height
+
+        def _bracket(self, c, x, y0, y1, side, kind):
+            c.setLineWidth(0.9)
+            bw = self.bw
+            if kind == "bar":
+                xm = x + bw / 2.0
+                c.line(xm, y0, xm, y1)
+            elif kind == "bracket":
+                xe = x + bw - 1 if side == "l" else x + 1
+                xi = xe + (4 if side == "l" else -4)
+                c.line(xe, y0, xe, y1)
+                c.line(xe, y1, xi, y1)
+                c.line(xe, y0, xi, y0)
+            else:
+                xe = x + bw - 1 if side == "l" else x + 1
+                dx = -(bw - 1.5) if side == "l" else (bw - 1.5)
+                path = c.beginPath()
+                path.moveTo(xe, y1)
+                path.curveTo(xe + dx, y1 - (y1 - y0) * 0.18, xe + dx, y0 + (y1 - y0) * 0.18, xe, y0)
+                c.drawPath(path, stroke=1, fill=0)
+
+        def draw(self):
+            c = self.canv
+            c.saveState()
+            c.scale(self.scale, self.scale)
+            x, mid = 0.0, self.H / 2.0
+            for it in self.items:
+                x += it["gap"]
+                if it["k"] == "t":
+                    it["p"].drawOn(c, x, mid - it["h"] / 2.0)
+                else:
+                    top, bot = mid + it["h"] / 2.0 - 1, mid - it["h"] / 2.0 + 1
+                    self._bracket(c, x, bot, top, "l", it["br"])
+                    x0 = x + self.bw + 2
+                    for i, row in enumerate(it["cells"]):
+                        yc = top - 2 - self.rowh * (i + 0.5)
+                        cx = x0
+                        for j, (p, w, h) in enumerate(row):
+                            p.drawOn(c, cx + (it["colw"][j] - w) / 2.0, yc - h / 2.0)
+                            cx += it["colw"][j]
+                    self._bracket(c, x0 + sum(it["colw"]) + 2, bot, top, "r", it["br"])
+                x += it["w"]
+            c.restoreState()
+
+    _MATH_CLS["c"] = MathRow
+    return MathRow
 
 
 def pdf_filename(fan, topic):
