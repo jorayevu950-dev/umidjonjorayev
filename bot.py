@@ -68,6 +68,7 @@ from storage import Storage
 import make_pptx
 import pagefit
 import payments
+import solver
 import slide_images
 import persistence
 
@@ -91,12 +92,14 @@ _LOCK_SOCKET = None
 
 VERSION = "v9.8-exact-pages"
 MENU, TOPIC, FAN, SIZE, TITUL, INFO, PLAN, R_PHOTO, R_BG, R_DRESS, R_REF, FEEDBACK, \
-    BOOK_ASK, BOOK_TEXT, SOLVE_SUB, SOLVE_FAN, SOLVE_TOPIC, SOLVE_SAMPLE, SOLVE_PHOTO, SOLVE_PAY, OCR_PHOTO, PDF_PHOTO, ZIP_FILES, OBY_ASK, OBY_WORK, OBY_REL, OBY_PHOTO, WLANG, TPL = range(29)
+    BOOK_ASK, BOOK_TEXT, SOLVE_SUB, SOLVE_TEXT, OCR_PHOTO, PDF_PHOTO, ZIP_FILES, OBY_ASK, OBY_WORK, OBY_REL, OBY_PHOTO, WLANG, TPL, \
+    SOLVE_FAN, SOLVE_SAMPLE, SOLVE_PHOTO, SOLVE_CONFIRM = range(29)
 
 
 _STATE_NAMES = ("MENU", "TOPIC", "FAN", "SIZE", "TITUL", "INFO", "PLAN", "R_PHOTO", "R_BG", "R_DRESS",
-                "R_REF", "FEEDBACK", "BOOK_ASK", "BOOK_TEXT", "SOLVE_SUB", "SOLVE_FAN", "SOLVE_TOPIC", "SOLVE_SAMPLE", "SOLVE_PHOTO", "SOLVE_PAY", "OCR_PHOTO",
-                "PDF_PHOTO", "ZIP_FILES", "OBY_ASK", "OBY_WORK", "OBY_REL", "OBY_PHOTO", "WLANG", "TPL")
+                "R_REF", "FEEDBACK", "BOOK_ASK", "BOOK_TEXT", "SOLVE_SUB", "SOLVE_TEXT", "OCR_PHOTO",
+                "PDF_PHOTO", "ZIP_FILES", "OBY_ASK", "OBY_WORK", "OBY_REL", "OBY_PHOTO", "WLANG", "TPL",
+                "SOLVE_FAN", "SOLVE_SAMPLE", "SOLVE_PHOTO", "SOLVE_CONFIRM")
 _STATE_SIG = ",".join("%s=%d" % (n, globals()[n]) for n in _STATE_NAMES)
 
 
@@ -261,7 +264,7 @@ HELLO = (
     "📄 <b>Referat</b> — reja, kirish, bo'limlar, xulosa bilan .docx\n"
     "📝 <b>Mustaqil ish</b> — titul varaq va mundarija bilan .docx\n"
     "📚 <b>Amaliy hisobot</b>, 📰 <b>Tezis</b>, 📄 <b>Ilmiy maqola</b> — .docx\n"
-    "🧮 <b>Misol yechish</b> — matematika, fizika, kimyo va boshqa fanlar\n"
+    "🧮 <b>Misol yechish</b> — materiallar qarshiligi, nazariy mexanika, oliy matematika, fizika va boshqa fanlar (javob PDF)\n"
     "🖼 <b>Rasmdan matn</b>, 🖼 <b>Rasmdan PDF</b>, 🗜 <b>Arxiv (ZIP)</b>\n"
     "📋 <b>Obyektivka</b> — ma'lumotnoma (Word + PDF, 3x4 rasm bilan)\n\n"
     "Pastdagi tugmalardan birini bosib boshlang.\n"
@@ -609,10 +612,10 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return MENU
 
     if action == "solve":
+        _solve_reset(context, update.effective_user.id)
         await update.message.reply_text(
-            "🧮 <b>Misol / masala yechish</b>\n\n"
-            "Tartib: fan → mavzu → namuna → masala rasmi → narx → javob (faqat PDF).\n\n"
-            "Fanni tanlang:",
+            "🧮 <b>Masala yechish</b>\n\nFanni tanlang. Javob <b>PDF</b> fayl ko'rinishida yuboriladi.\n\n"
+            + solver.prices_html(),
             reply_markup=_subject_keyboard(),
             parse_mode=ParseMode.HTML,
         )
@@ -1382,14 +1385,8 @@ def _offline_plan():
 
 
 def _subject_keyboard():
-    subjects = [
-        ("🏗 Materiallar qarshiligi", "matqar"),
-        ("⚙️ Nazariy mexanika", "nazmex"),
-        ("📐 Oliy matematika", "oliymat"),
-        ("⚛️ Fizika", "fizika"),
-        ("📚 Boshqa fan", "other"),
-    ]
-    rows = [[InlineKeyboardButton(lbl, callback_data="subj:" + code)] for lbl, code in subjects]
+    rows = [[InlineKeyboardButton("%s %s" % (s["icon"], s["name"]), callback_data="subj:" + code)]
+            for code, s in solver.SUBJECTS.items()]
     return InlineKeyboardMarkup(rows)
 
 
@@ -2602,12 +2599,11 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
             )
 
         img_line = (f"\U0001f5bc Rasmlar: {img_count} ta\n" if img_count else "")
-        lang_name = i18n.LANG_NAMES.get(data.get('lang', 'uz'), "O'zbekcha")
         caption = (
             "\u2705 <b>Tayyor!</b>\n\n"
             f"\U0001f4cc Mavzu: {topic}\n"
             f"\U0001f4e6 Tur: {KIND_TITLES.get(kind, kind)}\n"
-            f"\U0001f310 Til: {lang_name}\n"
+            f"\U0001f310 Til: {i18n.LANG_NAMES.get(data.get('lang', 'uz'), 'O\'zbekcha')}\n"
             f"{img_line}"
             f"{img_note}\n"
             "Faylni ochib, o'z ma'lumotlaringiz bilan to'ldirishingiz mumkin.\n"
@@ -3050,59 +3046,18 @@ async def myid_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ---------------------------------------------------------------------------
 # 6b. Yangi vositalar: manba (kitob), misol yechish, OCR, PDF, ZIP
 # ---------------------------------------------------------------------------
-SUBJECT_NAMES = {
-    "matqar": "Materiallar qarshiligi",
-    "nazmex": "Nazariy mexanika",
-    "oliymat": "Oliy matematika",
-    "fizika": "Fizika",
-    "other": "Boshqa fan",
-    # Eski kodlar (orqaga moslik uchun):
-    "math": "Matematika", "kimyo": "Kimyo",
-    "bio": "Biologiya", "geom": "Geometriya", "it": "Informatika",
-    "econ": "Iqtisodiyot", "eng": "Ingliz tili",
-}
-
-# Misol yechish narxlari (so'm). Qiyinchilikni AI aniqlaydi.
-# Fizika va "Boshqa fan" — "qolgan fanlar" qoidasi bilan: har doim 15 000.
-SOLVE_PRICES = {
-    "oliymat": {"oson": 15000, "o'rtacha": 18000, "qiyin": 20000},
-    "matqar": {"oson": 20000, "o'rtacha": 22000, "qiyin": 25000},
-    "nazmex": {"oson": 20000, "o'rtacha": 22000, "qiyin": 25000},
-}
-SOLVE_FIXED_PRICE = 15000
-SOLVE_DIFFICULTY_LABEL = {"oson": "🟢 Oson", "o'rtacha": "🟡 O'rtacha", "qiyin": "🔴 Qiyin"}
-
-
-def solve_price(subject_code, difficulty):
-    """Fan + qiyinchilik -> narx (so'm)."""
-    table = SOLVE_PRICES.get(subject_code)
-    if not table:
-        return SOLVE_FIXED_PRICE
-    return table.get(difficulty, table["o'rtacha"])
-
-
 async def _download(update, context):
-    """Xabardagi rasm yoki faylni yuklab, (nom, baytlar) qaytaradi.
-
-    Telegram ba'zan birinchi urinishda faylni bermaydi (tarmoq uzilishi) —
-    shuning uchun 3 marta urinadi, orasida 1 soniya kutadi.
-    """
+    """Xabardagi rasm yoki faylni yuklab, (nom, baytlar) qaytaradi."""
     msg = update.message
     photos = getattr(msg, "photo", None) or []
+    if photos:
+        f = await context.bot.get_file(photos[-1].file_id)
+        return "rasm.jpg", bytes(await f.download_as_bytearray())
     doc = getattr(msg, "document", None)
-    if not photos and doc is None:
-        raise RuntimeError("fayl yoq")
-    name = "rasm.jpg" if photos else (doc.file_name or "fayl")
-    file_id = photos[-1].file_id if photos else doc.file_id
-    last_err = None
-    for _ in range(3):
-        try:
-            f = await context.bot.get_file(file_id)
-            return name, bytes(await f.download_as_bytearray())
-        except Exception as exc:  # noqa: BLE001
-            last_err = exc
-            await asyncio.sleep(1)
-    raise RuntimeError("yuklab bo'lmadi: %s" % last_err)
+    if doc is not None:
+        f = await context.bot.get_file(doc.file_id)
+        return (doc.file_name or "fayl"), bytes(await f.download_as_bytearray())
+    raise RuntimeError("fayl yoq")
 
 
 async def book_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -3166,381 +3121,322 @@ async def book_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return FAN
 
 
+# ---- Masala yechish: fan -> (namuna) -> mavzu -> rasm -> narx -> to'lov -> PDF ----
+_SOLVE_FILES = {}   # uid -> {"photo": (bytes, mt), "sample": {...}, "t": vaqt}  (xotirada, bazaga yozilmaydi)
+_SOLVE_BUSY = set()
+
+
+def _solve_cache(uid):
+    now = time.time()
+    for k in [k for k, v in _SOLVE_FILES.items() if now - v.get("t", 0) > 3600]:
+        _SOLVE_FILES.pop(k, None)
+    c = _SOLVE_FILES.setdefault(int(uid), {})
+    c["t"] = now
+    return c
+
+
+def _solve_reset(context, uid):
+    context.user_data.pop("solve", None)
+    _SOLVE_FILES.pop(int(uid), None)
+
+
+def _solve_lang(uid):
+    try:
+        lang = storage.get_lang(uid)
+    except Exception:  # noqa: BLE001
+        lang = "uz"
+    return lang if lang in ("uz", "ru", "en") else "uz"
+
+
+async def _safe_edit(message, text, **kwargs):
+    try:
+        await message.edit_text(text, **kwargs)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("edit_text o'tkazib yuborildi: %s", exc)
+
+
+def _topic_prompt(code, fan):
+    subj = solver.SUBJECTS.get(code, {})
+    hint = subj.get("hint") or ""
+    text = ("🧮 <b>%s</b>\n\n📝 <b>Mavzuni yozing</b> (majburiy).\n"
+            "Yechim aynan shu mavzu doirasida bo'ladi." % html.escape(fan))
+    if hint:
+        text += "\n\n<i>%s</i>" % html.escape(hint)
+    return text + "\n\nBekor qilish: /cancel"
+
+
+_PHOTO_PROMPT = (
+    "📷 <b>Masala rasmini yuboring</b>\n\n"
+    "Shart, sonlar va sxema/chizma aniq ko'rinsin (yorug' joyda, tik, to'liq). "
+    "Javob <b>PDF</b> fayl bo'lib keladi.\n\nBekor qilish: /cancel"
+)
+
+
 async def solve_sub(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """1-qadam: fan tanlandi."""
     query = update.callback_query
     await _safe_answer(query)
     code = query.data.split(":", 1)[1]
+    subj = solver.SUBJECTS.get(code)
+    if not subj:
+        return SOLVE_SUB
+    _SOLVE_FILES.pop(query.from_user.id, None)
+    sv = {"code": code}
+    context.user_data["solve"] = sv
     if code == "other":
-        await query.message.edit_text(
+        await _safe_edit(
+            query.message,
             "📚 <b>Boshqa fan</b>\n\nFan nomini yozing (majburiy).\n"
-            "Masalan: <i>Kimyo, Elektrotexnika, Qurilish mexanikasi</i>\n\nBekor qilish: /cancel",
-            parse_mode=ParseMode.HTML,
-        )
+            "Masalan: <i>Kimyo</i>, <i>Statistika</i>, <i>Elektrotexnika</i>...\n\nBekor qilish: /cancel",
+            parse_mode=ParseMode.HTML)
         return SOLVE_FAN
-    name = SUBJECT_NAMES.get(code, "Matematika")
-    context.user_data["solve_code"] = code
-    context.user_data["solve_subject"] = name
-    await query.message.edit_text(
-        "🧮 <b>" + name + "</b>\n\n"
-        "Mavzuni yozing (majburiy). AI aynan shu mavzu asosida yechadi.\n"
-        "Masalan: <i>Cho'zilish-siqilish, Burilish, Kesish kuchi epyurasi</i>\n\nBekor qilish: /cancel",
-        parse_mode=ParseMode.HTML,
-    )
-    return SOLVE_TOPIC
+    sv["fan"] = subj["name"]
+    await _safe_edit(query.message, _topic_prompt(code, subj["name"]), parse_mode=ParseMode.HTML)
+    return SOLVE_TEXT
 
 
 async def solve_fan(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Boshqa fan: fan nomi majburiy yoziladi."""
+    sv = context.user_data.get("solve") or {}
+    if sv.get("code") != "other":
+        await update.message.reply_text("Avval fanni tanlang:", reply_markup=_subject_keyboard())
+        return SOLVE_SUB
     name = (update.message.text or "").strip()
-    if len(name) < 2:
-        await update.message.reply_text("Fan nomini to'liqroq yozing. Masalan: Kimyo.")
+    if not 3 <= len(name) <= 60:
+        await update.message.reply_text("Fan nomini to'liq yozing (3–60 belgi). Masalan: Kimyo")
         return SOLVE_FAN
-    context.user_data["solve_code"] = "other"
-    context.user_data["solve_subject"] = name
+    sv["fan"] = name
     await update.message.reply_text(
-        "📚 <b>" + name + "</b>\n\n"
-        "Mavzuni yozing (majburiy). AI aynan shu mavzu asosida yechadi.\n\nBekor qilish: /cancel",
-        parse_mode=ParseMode.HTML,
-    )
-    return SOLVE_TOPIC
-
-
-async def solve_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """2-qadam: mavzu majburiy."""
-    topic = (update.message.text or "").strip()
-    if len(topic) < 3:
-        await update.message.reply_text("Mavzuni to'liqroq yozing (kamida 3 belgi).")
-        return SOLVE_TOPIC
-    context.user_data["solve_topic"] = topic
-    await update.message.reply_text(
-        "📌 Mavzu: <b>" + topic + "</b>\n\n"
-        "Endi <b>namunani</b> yuboring (majburiy) — yechim aynan shu namunadagi tartibda bo'ladi.\n"
-        "Namuna: rasm, PDF/Word fayl yoki matn bo'lishi mumkin.\n\nBekor qilish: /cancel",
-        parse_mode=ParseMode.HTML,
-    )
+        "📎 <b>Namuna yuboring</b> (majburiy)\n\n"
+        "<b>%s</b> fanidan yechilgan masalaning namunasini yuboring: <b>rasm</b>, <b>PDF</b> yoki <b>matn</b> ko'rinishida. "
+        "Yechim aynan shu namunadagi tuzilish va uslubda yoziladi.\n\nBekor qilish: /cancel" % html.escape(name),
+        parse_mode=ParseMode.HTML)
     return SOLVE_SAMPLE
 
 
-def _extract_sample_text(raw, filename):
-    """Namuna faylidan matn ajratadi: txt/docx/pdf/rasm (OCR)."""
-    name = (filename or "").lower()
-    if name.endswith(".txt"):
-        return raw.decode("utf-8", "ignore")
-    if name.endswith(".docx"):
-        import docx
-        d = docx.Document(io.BytesIO(raw))
-        return "\n".join(p.text for p in d.paragraphs if p.text.strip())
-    if name.endswith(".pdf"):
-        for mod in ("pypdf", "PyPDF2"):
-            try:
-                pdf_mod = __import__(mod)
-                reader = pdf_mod.PdfReader(io.BytesIO(raw))
-                return "\n".join((pg.extract_text() or "") for pg in reader.pages)
-            except Exception:  # noqa: BLE001
-                continue
-        return ""
-    # Rasm bo'lsa — OCR
-    try:
-        return tools.image_to_text(raw) or ""
-    except Exception:  # noqa: BLE001
-        return ""
-
-
 async def solve_sample(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """3-qadam: namuna majburiy — rasm / fayl / matn."""
-    text = ""
+    sv = context.user_data.get("solve") or {}
+    if sv.get("code") != "other" or not sv.get("fan"):
+        await update.message.reply_text("Avval fanni tanlang:", reply_markup=_subject_keyboard())
+        return SOLVE_SUB
+    msg = update.message
+    doc = msg.document
+    mime = (getattr(doc, "mime_type", "") or "") if doc else ""
+    fname = (getattr(doc, "file_name", "") or "").lower() if doc else ""
+    sample = None
     try:
-        name, raw = await _download(update, context)
-        text = _extract_sample_text(raw, name)
+        if msg.photo or mime.startswith("image/"):
+            _, raw = await _download(update, context)
+            data, mt = solver.prep_image(raw)
+            sample = {"kind": "image", "data": data, "mt": mt}
+        elif doc and (mime == "application/pdf" or fname.endswith(".pdf")):
+            if (doc.file_size or 0) > 8 * 1024 * 1024:
+                await msg.reply_text("PDF juda katta (8 MB dan oshmasin). Kichikroq fayl yuboring.")
+                return SOLVE_SAMPLE
+            _, raw = await _download(update, context)
+            sample = {"kind": "pdf", "data": raw, "mt": "application/pdf"}
+        elif msg.text:
+            t = msg.text.strip()
+            if len(t) < 40:
+                await msg.reply_text("Matn namunasi juda qisqa. To'liq yechilgan masalani yuboring yoki rasm/PDF qiling.")
+                return SOLVE_SAMPLE
+            sample = {"kind": "text", "data": t[:12000], "mt": ""}
+        else:
+            await msg.reply_text("Namunani rasm, PDF yoki matn qilib yuboring.")
+            return SOLVE_SAMPLE
     except Exception:  # noqa: BLE001
-        text = (update.message.text or "").strip()
-    if len((text or "").strip()) < 20:
-        await update.message.reply_text(
-            "Namuna juda qisqa yoki o'qilmadi. Namuna matni, rasmi yoki faylini "
-            "to'liqroq yuboring (kamida 20 belgi).\n\nBekor qilish: /cancel"
-        )
+        log.exception("Namunani o'qishda xato")
+        await msg.reply_text("Namunani o'qib bo'lmadi. Boshqa rasm yoki PDF yuboring.")
         return SOLVE_SAMPLE
-    context.user_data["solve_sample"] = text.strip()[:4000]
-    await update.message.reply_text(
-        "✅ Namuna qabul qilindi (" + str(len(text.strip())) + " belgi).\n\n"
-        "Endi <b>masala rasmini</b> yuboring.\n"
-        "Rasm aniq, to'g'ridan, soyasiz bo'lsin. Agar rasm o'qilmasa — masalani matn qilib yozishingiz ham mumkin.\n\nBekor qilish: /cancel",
-        parse_mode=ParseMode.HTML,
-    )
+    _solve_cache(update.effective_user.id)["sample"] = sample
+    await msg.reply_text("✅ Namuna qabul qilindi.")
+    await msg.reply_text(_topic_prompt("other", sv["fan"]), parse_mode=ParseMode.HTML)
+    return SOLVE_TEXT
+
+
+async def solve_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    sv = context.user_data.get("solve") or {}
+    if not sv.get("code") or not sv.get("fan"):
+        await update.message.reply_text("Avval fanni tanlang:", reply_markup=_subject_keyboard())
+        return SOLVE_SUB
+    topic = (update.message.text or "").strip()
+    if not 3 <= len(topic) <= 200:
+        await update.message.reply_text("Mavzuni aniq yozing (3–200 belgi). Mavzu majburiy.")
+        return SOLVE_TEXT
+    uid = update.effective_user.id
+    sv["topic"] = topic
+    if _solve_cache(uid).get("photo"):  # mavzu o'zgartirilgan, rasm allaqachon bor
+        return await _solve_analyze(update.message, context, uid)
+    await update.message.reply_text(_PHOTO_PROMPT, parse_mode=ParseMode.HTML)
     return SOLVE_PHOTO
 
 
 async def solve_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """4-qadam: masala rasmi (yoki matni) -> AI yechadi -> narx -> tasdiqlash."""
-    subject = context.user_data.get("solve_subject", "Matematika")
-    code = context.user_data.get("solve_code", "other")
-    topic = context.user_data.get("solve_topic", "")
-    sample = context.user_data.get("solve_sample", "")
-    problem_text = ""
-    photo_raw = None
-    msg = update.message
-    if getattr(msg, "photo", None):
-        try:
-            _name, photo_raw = await _download(update, context)
-        except Exception:  # noqa: BLE001
-            await msg.reply_text("Rasmni yuklab bo'lmadi. Qayta yuboring.")
-            return SOLVE_PHOTO
-        try:
-            problem_text = (await asyncio.to_thread(tools.image_to_text, photo_raw) or "").strip()
-        except Exception:  # noqa: BLE001
-            problem_text = ""
-        if len(problem_text) < 5:
-            await msg.reply_text(
-                "Rasmdagi matn o'qilmadi. Aniqroq, yorug'roq rasm yuboring — "
-                "yoki masalani matn qilib yozing."
-            )
-            return SOLVE_PHOTO
-    elif getattr(msg, "document", None):
-        try:
-            _name, photo_raw = await _download(update, context)
-            problem_text = (await asyncio.to_thread(tools.image_to_text, photo_raw) or "").strip()
-        except Exception:  # noqa: BLE001
-            problem_text = ""
-        if len(problem_text) < 5:
-            await msg.reply_text("Fayldagi matn o'qilmadi. Rasm yoki matn yuboring.")
-            return SOLVE_PHOTO
-    else:
-        problem_text = (msg.text or "").strip()
-        if len(problem_text) < 5:
-            await msg.reply_text("Masala juda qisqa. To'liqroq yozing yoki rasmini yuboring.")
-            return SOLVE_PHOTO
+    sv = context.user_data.get("solve") or {}
+    if not sv.get("code") or not sv.get("fan") or not sv.get("topic"):
+        await update.message.reply_text("Avval fanni tanlang:", reply_markup=_subject_keyboard())
+        return SOLVE_SUB
+    uid = update.effective_user.id
+    try:
+        _, raw = await _download(update, context)
+        img, mt = solver.prep_image(raw)
+    except Exception:  # noqa: BLE001
+        log.exception("Masala rasmini o'qishda xato")
+        await update.message.reply_text("Rasmni o'qib bo'lmadi. Boshqa rasm yuboring.")
+        return SOLVE_PHOTO
+    _solve_cache(uid)["photo"] = (img, mt)
+    return await _solve_analyze(update.message, context, uid)
 
-    if not ai_available():
-        await msg.reply_text(
-            "Misol yechish xizmati hozircha ishlamayapti (AI kaliti topilmadi). Keyinroq urinib ko'ring."
-        )
-        return MENU
 
-    context.user_data["solve_photo"] = photo_raw
-    context.user_data["solve_problem"] = problem_text
-    status = await msg.reply_text("🧮 Yechilmoqda, 10-60 soniya... Qiyinchilik ham aniqlanmoqda.")
+async def _solve_analyze(message, context, uid):
+    sv = context.user_data.get("solve") or {}
+    cache = _solve_cache(uid)
+    img, mt = cache["photo"]
+    status = await message.reply_text("🔍 Masala tahlil qilinmoqda, murakkabligi aniqlanmoqda...")
     try:
         res = await asyncio.wait_for(
-            asyncio.to_thread(
-                ai_engine.ai_solve, subject,
-                problem_text, sample,
-                storage.get_lang(update.effective_user.id),
-                topic,
-            ),
-            timeout=180,
-        )
-    except asyncio.TimeoutError:
-        await status.edit_text("⏳ Vaqt tugadi. Qayta urinib ko'ring.")
-        return MENU
-    except Exception as exc:  # noqa: BLE001
-        log.exception("Misol yechishda xato")
-        await status.edit_text("❌ Yechib bo'lmadi.\n<code>" + str(exc)[:150] + "</code>", parse_mode=ParseMode.HTML)
-        return MENU
+            asyncio.to_thread(solver.analyze, sv["code"], sv["fan"], sv["topic"], img, mt, _solve_lang(uid)),
+            timeout=90)
+    except Exception:  # noqa: BLE001
+        log.exception("Masalani tahlil qilishda xato")
+        await _safe_edit(status, "❌ Rasmni tahlil qilib bo'lmadi. Birozdan so'ng rasmni qayta yuboring.")
+        return SOLVE_PHOTO
+    if not res["readable"]:
+        cache.pop("photo", None)
+        why = (" (%s)" % html.escape(res["reason"])) if res["reason"] else ""
+        await _safe_edit(status, "📷 Rasm o'qilmadi%s.\nAniqroq, yorug' joyda va to'liq qilib qayta yuboring." % why,
+                         parse_mode=ParseMode.HTML)
+        return SOLVE_PHOTO
+    if not res["on_topic"]:
+        why = ("\n" + html.escape(res["reason"])) if res["reason"] else ""
+        await _safe_edit(
+            status,
+            "⚠️ Bu masala «<b>%s</b>» mavzusiga mos kelmayapti.%s\n\n"
+            "To'g'ri masala rasmini yuboring yoki mavzuni o'zgartiring." % (html.escape(sv["topic"]), why),
+            parse_mode=ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✏️ Mavzuni o'zgartirish", callback_data="solvego:topic")]]))
+        return SOLVE_PHOTO
 
-    difficulty = res.get("difficulty") or "o'rtacha"
-    price = 0 if _is_free(update.effective_user.id) else solve_price(code, difficulty)
-    context.user_data["solve_result"] = res
-    context.user_data["solve_price"] = price
-    context.user_data["solve_difficulty"] = difficulty
-    bal = payments.get_balance(update.effective_user.id)
-    head = (
-        "🧮 <b>" + subject + "</b>\n📌 Mavzu: " + topic + "\n"
-        "📊 Qiyinchilik: " + SOLVE_DIFFICULTY_LABEL.get(difficulty, difficulty) + "\n"
-        "💰 Narx: <b>" + _money(price) + " so'm</b>\n"
-        "💳 Balansingiz: " + _money(bal) + " so'm"
-    )
-    if _is_free(update.effective_user.id):
-        kb = InlineKeyboardMarkup([
-            [InlineKeyboardButton("✅ Tasdiqlash — PDF olish", callback_data="solve:pay")],
-            [InlineKeyboardButton("❌ Bekor qilish", callback_data="solve:cancel")],
-        ])
-        await status.edit_text(head + "\n\nTasdiqlasangiz javob PDF bo'lib keladi.", reply_markup=kb, parse_mode=ParseMode.HTML)
-        return SOLVE_PAY
-    if bal >= price:
-        kb = InlineKeyboardMarkup([
-            [InlineKeyboardButton("✅ Tasdiqlash (" + _money(price) + " so'm)", callback_data="solve:pay")],
-            [InlineKeyboardButton("❌ Bekor qilish", callback_data="solve:cancel")],
-        ])
-        await status.edit_text(head + "\n\nTasdiqlasangiz pul balansdan yechiladi, javob PDF bo'lib keladi.", reply_markup=kb, parse_mode=ParseMode.HTML)
-        return SOLVE_PAY
-    kb = InlineKeyboardMarkup([
-        [InlineKeyboardButton("💳 Balansni to'ldirish", callback_data="pay:topup")],
-        [InlineKeyboardButton("🔄 Balansni tekshirish", callback_data="solve:check")],
-        [InlineKeyboardButton("❌ Bekor qilish", callback_data="solve:cancel")],
-    ])
-    await status.edit_text(
-        head + "\n\n❗ Balans yetmaydi. Balansni to'ldiring, keyin «🔄 Balansni tekshirish» ni bosing.",
-        reply_markup=kb, parse_mode=ParseMode.HTML,
-    )
-    return SOLVE_PAY
+    price = solver.price_for(sv["code"], res["difficulty"])
+    sv["difficulty"], sv["price"] = res["difficulty"], price
+    lines = ["🧮 <b>%s</b>" % html.escape(sv["fan"]), "📝 Mavzu: %s" % html.escape(sv["topic"]), ""]
+    if res["summary"]:
+        lines.append("📋 <b>Masala:</b> %s" % html.escape(res["summary"]))
+    lines.append("📊 Murakkabligi: <b>%s</b>" % solver.DIFF_LABEL[res["difficulty"]])
+    if _is_free(uid):
+        lines.append("♾ Siz uchun bepul.")
+        btn = "✅ Yechish"
+    else:
+        lines.append("💵 Narxi: <b>%s</b> so'm" % _money(price))
+        lines.append("💳 Balansingiz: <b>%s</b> so'm" % _money(payments.get_balance(uid)))
+        btn = "✅ Yechish — %s so'm" % _money(price)
+    lines.append("\nJavob <b>PDF</b> fayl bo'lib yuboriladi (taxminan 1–3 daqiqa). "
+                 "Yechilmasa, pul to'liq qaytariladi.")
+    await _safe_edit(
+        status, "\n".join(lines), parse_mode=ParseMode.HTML,
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton(btn, callback_data="solvego:yes")],
+            [InlineKeyboardButton("❌ Bekor qilish", callback_data="solvego:no")],
+        ]))
+    return SOLVE_CONFIRM
 
 
-async def solve_pay(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """5-qadam: narx tasdiqlandi -> pul yechiladi -> javob FAQAT PDF."""
+async def solve_need_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("📷 Masalani <b>rasm</b> qilib yuboring.", parse_mode=ParseMode.HTML)
+    return SOLVE_PHOTO
+
+
+async def solve_need_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("Yuqoridagi tugmalardan birini bosing: ✅ Yechish yoki ❌ Bekor qilish.")
+    return SOLVE_CONFIRM
+
+
+async def solve_go(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await _safe_answer(query)
     action = query.data.split(":", 1)[1]
-    if action == "cancel":
-        context.user_data.pop("solve_result", None)
-        await query.message.edit_text("❌ Bekor qilindi.")
+    uid = query.from_user.id
+    chat_id = update.effective_chat.id
+    sv = context.user_data.get("solve") or {}
+
+    if action == "no":
+        _solve_reset(context, uid)
+        await _safe_edit(query.message, "❌ Bekor qilindi. Pul yechilmadi.")
+        await context.bot.send_message(chat_id=chat_id, text="Pastdagi tugmalardan birini tanlang.",
+                                       reply_markup=bottom_menu())
         return MENU
-    uid = update.effective_user.id
-    price = int(context.user_data.get("solve_price") or 0)
-    if action == "check":
-        bal = payments.get_balance(uid)
-        if _is_free(uid) or bal >= price:
-            kb = InlineKeyboardMarkup([
-                [InlineKeyboardButton("✅ Tasdiqlash (" + _money(price) + " so'm)", callback_data="solve:pay")],
-                [InlineKeyboardButton("❌ Bekor qilish", callback_data="solve:cancel")],
-            ])
-            await query.message.edit_text(
-                "✅ Balans yetarli: " + _money(bal) + " so'm. Tasdiqlaysizmi?",
-                reply_markup=kb, parse_mode=ParseMode.HTML,
-            )
-        else:
-            await query.answer("Hali ham yetmaydi: " + _money(bal) + " / " + _money(price) + " so'm", show_alert=True)
-        return SOLVE_PAY
-    # action == "pay"
-    res = context.user_data.get("solve_result") or {}
-    if not _is_free(uid) and price > 0:
-        if payments.get_balance(uid) < price:
-            await query.answer("Balans yetmaydi.", show_alert=True)
-            return SOLVE_PAY
-        if not payments.take_balance(uid, price, reason="solve"):
-            await query.answer("To'lovda xato. Qayta urinib ko'ring.", show_alert=True)
-            return SOLVE_PAY
-    await query.message.edit_text("📄 PDF tayyorlanmoqda...")
+    if action == "topic":
+        if not sv.get("code") or not sv.get("fan"):
+            await _safe_edit(query.message, "Avval fanni tanlang:", reply_markup=_subject_keyboard())
+            return SOLVE_SUB
+        await _safe_edit(query.message, _topic_prompt(sv["code"], sv["fan"]), parse_mode=ParseMode.HTML)
+        return SOLVE_TEXT
+
+    # action == "yes"
+    cache = _SOLVE_FILES.get(int(uid)) or {}
+    if not (sv.get("topic") and sv.get("price") and cache.get("photo")):
+        _solve_reset(context, uid)
+        await _safe_edit(query.message, "⌛ Sessiya tugagan. Qaytadan boshlash uchun «🧮 Misol yechish» tugmasini bosing.")
+        await context.bot.send_message(chat_id=chat_id, text="Pastdagi tugmalardan birini tanlang.",
+                                       reply_markup=bottom_menu())
+        return MENU
+    if uid in _SOLVE_BUSY:
+        return SOLVE_CONFIRM
+    _SOLVE_BUSY.add(uid)
+
+    price = int(sv["price"])
+    code, fan, topic, diff = sv["code"], sv["fan"], sv["topic"], sv["difficulty"]
+    img, mt = cache["photo"]
+    sample = cache.get("sample")
+    order, delivered, returned, err = "", 0, 0, ""
     try:
-        pdf_bytes = await asyncio.to_thread(
-            _solve_pdf,
-            context.user_data.get("solve_subject", "Matematika"),
-            context.user_data.get("solve_topic", ""),
-            context.user_data.get("solve_photo"),
-            res,
-        )
-    except Exception as exc:  # noqa: BLE001
-        log.exception("Solve PDF xatosi")
-        await query.message.reply_text("❌ PDF yaratilmadi: " + str(exc)[:120])
+        if not _is_free(uid):
+            order = payments.reserve(uid, price, 1)
+            if order is None:
+                order = ""
+                await _not_enough(context, chat_id, uid, price)
+                return SOLVE_CONFIRM
+            _ACTIVE_ORDERS.add(order)
+        await _safe_edit(query.message,
+                         "⏳ <b>Yechilmoqda...</b>\nBu 1–3 daqiqa vaqt oladi. Iltimos, kuting.",
+                         parse_mode=ParseMode.HTML)
+        try:
+            pdf, fname = await asyncio.wait_for(
+                asyncio.to_thread(solver.solve_to_pdf, code, fan, topic, img, mt, diff, sample, _solve_lang(uid)),
+                timeout=330)
+            await context.bot.send_document(
+                chat_id=chat_id, document=io.BytesIO(pdf), filename=fname,
+                caption="🧮 %s\n📝 %s\n📊 %s" % (fan, topic[:200], solver.DIFF_LABEL.get(diff, "")),
+                read_timeout=120, write_timeout=120)
+            delivered = 1
+        except asyncio.TimeoutError:
+            err = "⏳ Yechish juda uzoq davom etdi."
+        except Exception:  # noqa: BLE001
+            log.exception("Masala yechishda xato")
+            err = "❌ Masalani yechib bo'lmadi."
+    finally:
+        _SOLVE_BUSY.discard(uid)
+        if order:
+            _ACTIVE_ORDERS.discard(order)
+            returned = payments.settle(order, delivered)
+
+    if delivered:
+        extra = ""
+        if order:
+            extra = "\n💳 Hisob: %s so'm. Balans: %s so'm." % (_money(price), _money(payments.get_balance(uid)))
+        _solve_reset(context, uid)
+        await context.bot.send_message(chat_id=chat_id, text="✅ Tayyor!%s\n\nYana kerakmi? Pastdagi tugmalardan tanlang." % extra,
+                                       reply_markup=bottom_menu())
         return MENU
-    await context.bot.send_document(
-        chat_id=update.effective_chat.id,
-        document=InputFile(io.BytesIO(pdf_bytes), filename="misol_yechimi.pdf"),
-        caption="✅ <b>Misol yechimi</b> — faqat PDF.\n📌 " + context.user_data.get("solve_topic", ""),
-        parse_mode=ParseMode.HTML,
-    )
-    for key in ("solve_code", "solve_subject", "solve_topic", "solve_sample",
-                "solve_photo", "solve_problem", "solve_result", "solve_price", "solve_difficulty"):
-        context.user_data.pop(key, None)
+
+    extra = ""
+    if order:
+        extra = "\n💳 Pul to'liq qaytarildi (%s so'm). Balans: %s so'm." % (_money(returned), _money(payments.get_balance(uid)))
     await context.bot.send_message(
-        chat_id=update.effective_chat.id,
-        text="Yana kerakmi? Pastdagi tugmalardan tanlang.",
-        reply_markup=bottom_menu(),
-    )
-    return MENU
-
-
-# ---------- Yechim PDF'i (faqat PDF) ----------
-def _solve_pdf_font():
-    """DejaVu bo'lsa — o'zbek harflari to'liq chiqadi; bo'lmasa Helvetica + soddalashtirish."""
-    import glob
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.ttfonts import TTFont
-    for path in glob.glob("/usr/share/fonts/**/DejaVuSans*.ttf", recursive=True) + glob.glob("/usr/local/share/fonts/**/DejaVuSans*.ttf", recursive=True):
-        try:
-            name = "DejaVu-" + ("Bold" if "Bold" in path else "Regular")
-            if name not in pdfmetrics.getRegisteredFontNames():
-                pdfmetrics.registerFont(TTFont(name, path))
-            return name, "DejaVu-Bold" if "Bold" in path else name
-        except Exception:  # noqa: BLE001
-            continue
-    return "Helvetica", "Helvetica-Bold"
-
-
-_PDF_SUB = str.maketrans({
-    "ʻ": "'", "ʼ": "'", "‘": "'", "’": "'",
-    "ғ": "g'", "Ғ": "G'", "қ": "q", "Қ": "Q",
-    "ў": "o'", "Ў": "O'", "ҳ": "h", "Ҳ": "H",
-    "ş": "sh", "Ş": "Sh", "ç": "ch", "Ç": "Ch",
-    "ğ": "g", "Ğ": "G", "ñ": "n", "ý": "y",
-    "±": "+/-", "−": "-", "–": "-", "—": "-",
-    "≤": "<=", "≥": ">=", "≠": "!=", "≈": "~",
-    "√": "sqrt", "σ": "sigma", "Δ": "Delta", "α": "alfa",
-    "β": "beta", "γ": "gamma", "λ": "lambda", "π": "pi",
-    "φ": "fi", "ε": "epsilon", "∞": "inf",
-})
-
-
-def _pdf_text(s, font_is_dejavu):
-    s = str(s or "")
-    return s if font_is_dejavu else s.translate(_PDF_SUB)
-
-
-def _solve_pdf(subject, topic, photo_raw, res):
-    """Yechimni PDF qiladi: sarlavha, masala rasmi, berilgan, qadamlar, jadval, javob."""
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.units import mm
-    from reportlab.platypus import Image as RLImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-    from reportlab.lib.styles import ParagraphStyle
-    from reportlab.lib.enums import TA_CENTER, TA_LEFT
-    from reportlab.lib import colors
-
-    font, font_b = _solve_pdf_font()
-    dejavu = font.startswith("DejaVu")
-    T = lambda s: _pdf_text(s, dejavu)  # noqa: E731
-    out = io.BytesIO()
-    doc = SimpleDocTemplate(out, pagesize=A4, leftMargin=18 * mm, rightMargin=15 * mm,
-                            topMargin=15 * mm, bottomMargin=15 * mm,
-                            title="Misol yechimi", author="Talaba Yordamchisi")
-    st = ParagraphStyle("body", fontName=font, fontSize=12, leading=17, alignment=TA_LEFT)
-    st_c = ParagraphStyle("center", parent=st, alignment=TA_CENTER)
-    st_h = ParagraphStyle("h", fontName=font_b, fontSize=16, leading=21, alignment=TA_CENTER)
-    st_s = ParagraphStyle("sub", fontName=font_b, fontSize=13, leading=18)
-    story = []
-    story.append(Paragraph(T("Misol / masala yechimi"), st_h))
-    story.append(Paragraph(T("Fan: " + subject + "   |   Mavzu: " + topic), st_c))
-    story.append(Spacer(1, 6 * mm))
-    if photo_raw:
-        try:
-            img = RLImage(io.BytesIO(photo_raw), width=150 * mm, height=110 * mm)
-            img.hAlign = "CENTER"
-            story.append(Paragraph(T("Masala:"), st_s))
-            story.append(img)
-            story.append(Spacer(1, 4 * mm))
-        except Exception:  # noqa: BLE001
-            pass
-    if res.get("given"):
-        story.append(Paragraph(T("Berilgan:"), st_s))
-        story.append(Paragraph(T(res["given"]), st))
-        story.append(Spacer(1, 3 * mm))
-    if res.get("formula"):
-        story.append(Paragraph(T("Formula:"), st_s))
-        story.append(Paragraph(T(res["formula"]), st))
-        story.append(Spacer(1, 3 * mm))
-    steps = res.get("steps") or []
-    if steps:
-        story.append(Paragraph(T("Yechish (qadam-baqadam):"), st_s))
-        for i, step in enumerate(steps, start=1):
-            story.append(Paragraph(T(f"{i}. {step}"), st))
-        story.append(Spacer(1, 3 * mm))
-    table = res.get("table") or []
-    if table:
-        rows = [[Paragraph(T(c), st) for c in row] for row in table]
-        t = Table(rows)
-        t.setStyle(TableStyle([
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-            ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        chat_id=chat_id, text=err + extra + "\nQayta urinib ko'rasizmi?",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("🔁 Qayta urinish", callback_data="solvego:yes")],
+            [InlineKeyboardButton("❌ Bekor qilish", callback_data="solvego:no")],
         ]))
-        story.append(Paragraph(T("Natijalar jadvali:"), st_s))
-        story.append(t)
-        story.append(Spacer(1, 3 * mm))
-    if res.get("final"):
-        story.append(Paragraph(T("Javob: " + res["final"]), st_s))
-    story.append(Spacer(1, 6 * mm))
-    story.append(Paragraph(T("Yechim namunadagi tartibda, mavzu asosida tuzildi."), st_c))
-    doc.build(story)
-    return out.getvalue()
+    return SOLVE_CONFIRM
 
 
 async def ocr_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -3890,24 +3786,24 @@ def main():
                 MessageHandler(_BTN_FILTER, menu_text),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, solve_fan),
             ],
-            SOLVE_TOPIC: [
+            SOLVE_SAMPLE: [
+                MessageHandler(_BTN_FILTER, menu_text),
+                MessageHandler(_PHOTO_FILTER | filters.Document.ALL | (filters.TEXT & ~filters.COMMAND), solve_sample),
+            ],
+            SOLVE_TEXT: [
                 MessageHandler(_BTN_FILTER, menu_text),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, solve_topic),
             ],
-            SOLVE_SAMPLE: [
-                MessageHandler(_BTN_FILTER, menu_text),
-                MessageHandler(filters.PHOTO, solve_sample),
-                MessageHandler(filters.Document.ALL, solve_sample),
-                MessageHandler(filters.TEXT & ~filters.COMMAND, solve_sample),
-            ],
             SOLVE_PHOTO: [
                 MessageHandler(_BTN_FILTER, menu_text),
-                MessageHandler(filters.PHOTO, solve_photo),
-                MessageHandler(filters.Document.ALL, solve_photo),
-                MessageHandler(filters.TEXT & ~filters.COMMAND, solve_photo),
+                MessageHandler(_PHOTO_FILTER, solve_photo),
+                CallbackQueryHandler(solve_go, pattern="^solvego:"),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, solve_need_photo),
             ],
-            SOLVE_PAY: [
-                CallbackQueryHandler(solve_pay, pattern="^solve:(pay|check|cancel)$"),
+            SOLVE_CONFIRM: [
+                MessageHandler(_BTN_FILTER, menu_text),
+                CallbackQueryHandler(solve_go, pattern="^solvego:"),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, solve_need_confirm),
             ],
             OCR_PHOTO: [
                 MessageHandler(_BTN_FILTER, menu_text),
