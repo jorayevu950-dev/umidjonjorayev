@@ -12,6 +12,8 @@ import re
 from lxml import etree
 import i18n
 from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION, XL_MARKER_STYLE
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
@@ -467,6 +469,7 @@ def create_presentation(data, out_dir, stamp="", theme=None):
             _decor(slide, th)
             _bullets(slide, th, bullets, size=22 if len(bullets) <= 4 else (20 if len(bullets) <= 5 else 18),
                      width=9.6)
+        _set_notes(slide, item)
         _footer(slide, th, topic, number)
         number += 1
 
@@ -764,54 +767,224 @@ def _p_plan(prs, data, topic, lang, number):
     _p_footer(slide, topic, number)
 
 
+def _set_notes(slide, item):
+    """Ma'ruzachi izohi (nutq matni) slaydning «Izohlar» qismiga yoziladi."""
+    text = _plain(item.get("notes") or "").strip()
+    if not text:
+        return
+    try:
+        slide.notes_slide.notes_text_frame.text = text
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _fit_size(items, width, height, max_size=22, min_size=13, gap_pt=10.0, line_spacing=1.1):
+    """Matn berilgan kenglik/balandlikka sig'adigan eng katta shrift o'lchamini tanlaydi."""
+    texts = [_plain(x) for x in items if str(x).strip()] or [""]
+    size = max_size
+    while size >= min_size:
+        per_line = max(8, int(width / (0.45 * size / 72.0)))
+        lines = sum(max(1, -(-len(t) // per_line)) for t in texts)
+        need = lines * size * 1.2 * line_spacing / 72.0 + gap_pt * (len(texts) - 1) / 72.0
+        if need <= height:
+            return size
+        size -= 1
+    return min_size
+
+
+def _takeaway_bar(slide, text, top):
+    """Slaydning bitta asosiy xabari: pastdagi to'q ko'k lenta."""
+    h = 0.68
+    _card(slide, 0.75, top, 11.83, h, "0B2447", radius=0.25)
+    d = 0.42
+    badge = _rect(slide, 0.75 + 0.22, top + (h - d) / 2, d, d, "F7931E", shape=MSO_SHAPE.OVAL)
+    tf = badge.text_frame
+    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    pr = tf.paragraphs[0]
+    pr.alignment = PP_ALIGN.CENTER
+    rn = pr.add_run()
+    rn.text = "\u2192"
+    rn.font.bold = True
+    rn.font.size = Pt(16)
+    rn.font.name = "Calibri"
+    rn.font.color.rgb = _c("FFFFFF")
+    size = 17 if len(text) <= 80 else (15 if len(text) <= 110 else 13)
+    _textbox(slide, 0.75 + 0.22 + d + 0.25, top, 11.83 - d - 0.9, h, text, size=size, bold=True,
+             color="FFFFFF", anchor=MSO_ANCHOR.MIDDLE, font="Calibri")
+
+
+def _valid_chart(ch):
+    if not isinstance(ch, dict):
+        return None
+    ctype = str(ch.get("type") or "").lower()
+    labels = [str(x) for x in (ch.get("labels") or [])]
+    try:
+        values = [float(v) for v in (ch.get("values") or [])]
+    except (TypeError, ValueError):
+        return None
+    if ctype not in ("bar", "line", "pie") or len(labels) != len(values) or len(labels) < 2:
+        return None
+    return {"type": ctype, "title": str(ch.get("title") or "").strip(), "labels": labels,
+            "values": values, "unit": str(ch.get("unit") or "").strip()}
+
+
+def _chart_card(slide, ch, left, top, width, height, index):
+    """Haqiqiy (tahrirlanadigan) PowerPoint diagrammasi: ustunli, chiziqli yoki doira."""
+    _card(slide, left, top, width, height)
+    title = ch["title"]
+    if ch["unit"] and ch["unit"] not in title:
+        title = (title + ", " if title else "") + ch["unit"]
+    head_h = 0.0
+    if title:
+        head_h = 0.75
+        _textbox(slide, left + 0.3, top + 0.12, width - 0.6, 0.6, title, size=15, bold=True,
+                 color="1B2A41", anchor=MSO_ANCHOR.MIDDLE, font="Calibri")
+    labels = ch["labels"]
+    if ch["type"] != "pie" and len(labels) > 4:
+        labels = [(x if len(x) <= 14 else x[:13] + "\u2026") for x in labels]
+    cd = CategoryChartData()
+    cd.categories = labels
+    cd.add_series(title or "1", ch["values"])
+    kind = {"bar": XL_CHART_TYPE.COLUMN_CLUSTERED, "line": XL_CHART_TYPE.LINE_MARKERS,
+            "pie": XL_CHART_TYPE.PIE}[ch["type"]]
+    gf = slide.shapes.add_chart(kind, Inches(left + 0.2), Inches(top + 0.1 + head_h),
+                                Inches(width - 0.4), Inches(height - 0.25 - head_h), cd)
+    chart = gf.chart
+    chart.font.size = Pt(12)
+    chart.font.name = "Calibri"
+    chart.font.color.rgb = _c("1B2A41")
+    chart.has_title = False
+    whole = all(abs(v - round(v)) < 1e-9 for v in ch["values"])
+    fmt = "#,##0" if whole else "#,##0.0"
+    plot = chart.plots[0]
+    plot.has_data_labels = True
+    dl = plot.data_labels
+    dl.font.size = Pt(12)
+    dl.font.bold = True
+    series = plot.series[0]
+    if ch["type"] == "pie":
+        chart.has_legend = True
+        chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+        chart.legend.include_in_layout = False
+        chart.legend.font.size = Pt(12)
+        dl.show_percentage = True
+        dl.show_value = False
+        dl.number_format = "0%"
+        dl.number_format_is_linked = False
+        dl.position = XL_LABEL_POSITION.BEST_FIT
+        dl.font.color.rgb = _c("FFFFFF")
+        dl.font.size = Pt(13)
+        for i in range(len(labels)):
+            pt = series.points[i]
+            pt.format.fill.solid()
+            pt.format.fill.fore_color.rgb = _c(P_COLORS[(index + i) % 5])
+    else:
+        chart.has_legend = False
+        dl.number_format = fmt
+        dl.number_format_is_linked = False
+        va = chart.value_axis
+        va.has_major_gridlines = True
+        va.major_gridlines.format.line.color.rgb = _c("D3DEEE")
+        va.format.line.fill.background()
+        va.tick_labels.font.size = Pt(11)
+        va.tick_labels.font.color.rgb = _c("5B6B82")
+        ca = chart.category_axis
+        ca.tick_labels.font.size = Pt(12)
+        ca.format.line.color.rgb = _c("9FB3CF")
+        ca.has_major_gridlines = False
+        if ch["type"] == "bar":
+            plot.gap_width = 55
+            dl.position = XL_LABEL_POSITION.OUTSIDE_END
+            for i in range(len(labels)):
+                pt = series.points[i]
+                pt.format.fill.solid()
+                pt.format.fill.fore_color.rgb = _c(P_COLORS[(index + i) % 5])
+        else:
+            col = _c(P_COLORS[(index + 1) % 5])
+            dl.position = XL_LABEL_POSITION.ABOVE
+            series.smooth = False
+            series.format.line.color.rgb = col
+            series.format.line.width = Pt(3.5)
+            series.marker.style = XL_MARKER_STYLE.CIRCLE
+            series.marker.size = 9
+            series.marker.format.fill.solid()
+            series.marker.format.fill.fore_color.rgb = col
+            series.marker.format.line.color.rgb = _c("FFFFFF")
+
+
 def _p_body(prs, item, topic, number, index):
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _gradient(slide, *P_LIGHT)
     _p_title(slide, item["title"])
     bullets = [b for b in item["bullets"] if str(b).strip()][:5]
     stats = _stat_list(item)
+    chart = _valid_chart(item.get("chart"))
+    take = _plain(item.get("takeaway") or "").strip()
+    if not (8 <= len(take) <= 170):
+        take = ""
     has_img = bool(item.get("image")) and os.path.exists(item.get("image", ""))
-    total = sum(len(str(b)) for b in bullets)
-    size = 22 if total < 240 else (20 if total < 360 else (18 if total < 500 else 16))
+    top = 1.6
+    H = 4.2 if take else 5.0          # asosiy qism balandligi (pastda lenta uchun joy qoladi)
 
-    if has_img:
+    if chart:
+        # Diagramma bor: bir tomonda matn, ikkinchi tomonda diagramma (rasm o'rniga)
+        text_w, ch_w, gap = 6.15, 5.45, 0.23
+        left_side = (index % 2 == 1)
+        tx = 0.75 + (ch_w + gap if left_side else 0)
+        cx = 0.75 if left_side else 0.75 + text_w + gap
+        _card(slide, tx, top, text_w, H)
+        size = _fit_size(bullets, text_w - 0.9, H - 0.55, 21)
+        _rich_text(slide, tx + 0.45, top + 0.25, text_w - 0.9, H - 0.5, bullets, size=size, gap=10,
+                   anchor=MSO_ANCHOR.MIDDLE)
+        _chart_card(slide, chart, cx, top, ch_w, H, index)
+    elif has_img:
         left_side = (index % 2 == 1)
         text_w, img_w = 6.9, 4.7
         tx = 0.75 if not left_side else 12.58 - text_w
         ix = 0.75 if left_side else 12.58 - img_w
-        _card(slide, tx, 1.6, text_w, 5.0)
-        _rich_text(slide, tx + 0.45, 1.85, text_w - 0.9, 4.2, bullets, size=size, gap=12, anchor=MSO_ANCHOR.MIDDLE)
-        pic = _round_picture(slide, item["image"], ix, 1.6, img_w, 4.1)
+        _card(slide, tx, top, text_w, H)
+        size = _fit_size(bullets, text_w - 0.9, H - 0.55, 22)
+        _rich_text(slide, tx + 0.45, top + 0.25, text_w - 0.9, H - 0.5, bullets, size=size, gap=12,
+                   anchor=MSO_ANCHOR.MIDDLE)
+        pic = _round_picture(slide, item["image"], ix, top, img_w, H - 0.9)
         cap = item.get("image_caption", "")
         if cap and pic is not None and not stats:
-            _textbox(slide, ix, 5.8, img_w, 0.7, cap if len(cap) <= 110 else cap[:108] + "…", size=11,
-                     color="5B6B82", align=PP_ALIGN.CENTER, font="Calibri")
+            _textbox(slide, ix, top + H - 0.8, img_w, 0.7, cap if len(cap) <= 110 else cap[:108] + "\u2026",
+                     size=11, color="5B6B82", align=PP_ALIGN.CENTER, font="Calibri")
         if stats:
             n = len(stats)
             bw = min(2.3, (img_w + 0.2) / n)
             for k, st in enumerate(stats):
-                _bubble(slide, ix + k * (bw - 0.05), 5.15, bw + 0.15, 1.45, st["value"], st["label"],
+                _bubble(slide, ix + k * (bw - 0.05), top + H - 1.45, bw + 0.15, 1.45, st["value"], st["label"],
                         P_COLORS[(index + k) % 5])
     elif stats:
-        _card(slide, 0.75, 1.6, 7.7, 5.0)
-        _rich_text(slide, 1.2, 1.85, 6.9, 4.2, bullets, size=size, gap=12, anchor=MSO_ANCHOR.MIDDLE)
-        spots = [(9.0, 1.7), (9.7, 3.35), (8.9, 5.0)]
+        _card(slide, 0.75, top, 7.7, H)
+        size = _fit_size(bullets, 6.9, H - 0.55, 22)
+        _rich_text(slide, 1.2, top + 0.25, 6.9, H - 0.5, bullets, size=size, gap=12, anchor=MSO_ANCHOR.MIDDLE)
+        n = len(stats)
+        bh = min(1.55, (H - 0.1) / n - 0.1)
+        step = (H - bh - 0.1) / max(1, n - 1) if n > 1 else 0
+        xs = [9.0, 9.7, 8.9]
         for k, st in enumerate(stats):
-            x, y = spots[k]
-            _bubble(slide, x, y, 3.5, 1.55, st["value"], st["label"], P_COLORS[(index + k) % 5])
+            _bubble(slide, xs[k], top + 0.1 + k * step if n > 1 else top + (H - bh) / 2, 3.5, bh,
+                    st["value"], st["label"], P_COLORS[(index + k) % 5])
     else:
-        # kartochkalar to'ri (2 ustun)
+        # kartochkalar to'ri (2 ustun); toq sonda oxirgisi butun kenglikka cho'ziladi
         cols = 2 if len(bullets) > 1 else 1
         rows = (len(bullets) + cols - 1) // cols
         gap = 0.25
         cw = (11.83 - gap * (cols - 1)) / cols
-        ch = min(2.4, (5.0 - gap * (rows - 1)) / rows)
+        ch = min(2.4, (H - gap * (rows - 1)) / rows)
         for i, text in enumerate(bullets):
-            cx = 0.75 + (i % cols) * (cw + gap)
-            cy = 1.6 + (i // cols) * (ch + gap)
-            _card(slide, cx, cy, cw, ch)
+            cxp = 0.75 + (i % cols) * (cw + gap)
+            cyp = top + (i // cols) * (ch + gap)
+            w_i = cw
+            if cols == 2 and i == len(bullets) - 1 and len(bullets) % 2 == 1:
+                w_i = 11.83
+            _card(slide, cxp, cyp, w_i, ch)
             d = 0.5
-            c = _rect(slide, cx + 0.25, cy + (ch - d) / 2, d, d, P_COLORS[(index + i) % 5], shape=MSO_SHAPE.OVAL)
+            c = _rect(slide, cxp + 0.25, cyp + (ch - d) / 2, d, d, P_COLORS[(index + i) % 5], shape=MSO_SHAPE.OVAL)
             tf = c.text_frame
             tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
             tf.vertical_anchor = MSO_ANCHOR.MIDDLE
@@ -823,9 +996,12 @@ def _p_body(prs, item, topic, number, index):
             rn.font.size = Pt(14)
             rn.font.name = "Calibri"
             rn.font.color.rgb = _c("FFFFFF")
-            _rich_text(slide, cx + 0.95, cy + 0.2, cw - 1.2, ch - 0.4, [text],
-                       size=19 if len(str(text)) < 130 else (17 if len(str(text)) < 200 else 15), gap=0,
+            tsize = _fit_size([text], w_i - 1.2, ch - 0.4, 20, 12, gap_pt=0)
+            _rich_text(slide, cxp + 0.95, cyp + 0.2, w_i - 1.2, ch - 0.4, [text], size=tsize, gap=0,
                        anchor=MSO_ANCHOR.MIDDLE)
+    if take:
+        _takeaway_bar(slide, take, top + H + 0.2)
+    _set_notes(slide, item)
     _p_footer(slide, topic, number)
 
 
