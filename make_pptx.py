@@ -8,6 +8,9 @@ oldindan ko'rib tanlaydi; tanlov data["theme"] orqali keladi.
 
 import os
 import re
+import shutil
+import tempfile
+import threading
 
 from lxml import etree
 import i18n
@@ -24,6 +27,16 @@ try:  # formulalar slaydda oddiy matn ko'rinishida chiqadi
     import omml as _omml
 except Exception:  # noqa: BLE001
     _omml = None
+
+try:  # formulalarni aniq matematik shaklda (rasm) chizish uchun
+    import formula_img as _fx
+except Exception:  # noqa: BLE001
+    _fx = None
+if _fx is None or not _fx.available():
+    print("OGOHLANTIRISH: matplotlib o'rnatilmagan - slaydlarda formulalar chizilmaydi. "
+          "requirements.txt ga matplotlib qo'shing.")
+
+_TL = threading.local()  # har bir so'rov uchun formulalar vaqtinchalik papkasi
 
 
 def _c(hex6):
@@ -417,6 +430,15 @@ def _title_slide(prs, th, data, work_title, lang="uz"):
 # ---------------------------------------------------------------------------
 def create_presentation(data, out_dir, stamp="", theme=None):
     """Tayyor tuzilma asosida .pptx yaratadi va fayl yo'lini qaytaradi."""
+    _TL.fx_dir = tempfile.mkdtemp(prefix="fx_")
+    try:
+        return _create_presentation(data, out_dir, stamp, theme)
+    finally:
+        shutil.rmtree(_TL.fx_dir, ignore_errors=True)
+        _TL.fx_dir = None
+
+
+def _create_presentation(data, out_dir, stamp="", theme=None):
     th = get_theme(theme or data.get("theme"))
     if th.get("engine") == "premium":
         return _create_premium(data, out_dir, stamp, th)
@@ -455,20 +477,37 @@ def create_presentation(data, out_dir, stamp="", theme=None):
         if not bullets:
             continue
         slide = new_slide(item["title"])
-        has_img = bool(item.get("image")) and os.path.exists(item.get("image", ""))
-        placed = has_img and _picture(slide, th, item["image"], item.get("image_caption", ""))
+        take = _plain(item.get("takeaway") or "").strip()
+        if not (8 <= len(take) <= 170):
+            take = ""
+        ph = 3.7 if take else 4.55            # o'ng panel (rasm / diagramma / formulalar) balandligi
+        chart = _valid_chart(item.get("chart"))
+        forms = [] if chart else _render_formulas(_formula_list(item), th["text"])
+        placed = False
+        if chart:
+            _chart_box(slide, chart, 7.1, 1.7, 5.4, ph, 0, _theme_palette(th), th["text"], th["muted"],
+                       th["line"], th["card_bg"], font=th["font"], shadow=False, radius=0.06)
+            placed = True
+        elif forms:
+            placed = _formula_box(slide, forms, 7.1, 1.7, 5.4, ph, th["card_bg"], shadow=False, radius=0.06)
+        if not placed and item.get("image") and os.path.exists(item.get("image", "")):
+            placed = _picture(slide, th, item["image"], item.get("image_caption", ""), max_h=ph)
         if placed:
             if th["cards"]:
-                _cards(slide, th, bullets[:5], left=0.95, top=1.7, width=5.85, height=4.9, numbers=False)
+                _cards(slide, th, bullets[:5], left=0.95, top=1.7, width=5.85,
+                       height=4.0 if take else 4.9, numbers=False)
             else:
+                base = 18 if len(bullets) <= 4 else 16
                 _bullets(slide, th, bullets, left=0.95, top=1.75, width=5.85,
-                         size=18 if len(bullets) <= 4 else 16, gap=10)
+                         size=base - (2 if take else 0), gap=10)
         elif th["cards"]:
-            _cards(slide, th, bullets[:5], numbers=False)
+            _cards(slide, th, bullets[:5], height=4.1 if take else 5.0, numbers=False)
         else:
             _decor(slide, th)
-            _bullets(slide, th, bullets, size=22 if len(bullets) <= 4 else (20 if len(bullets) <= 5 else 18),
-                     width=9.6)
+            base = 22 if len(bullets) <= 4 else (20 if len(bullets) <= 5 else 18)
+            _bullets(slide, th, bullets, size=base - (2 if take else 0), width=9.6)
+        if take:
+            _takeaway_strip(slide, th, take)
         _set_notes(slide, item)
         _footer(slide, th, topic, number)
         number += 1
@@ -829,9 +868,55 @@ def _valid_chart(ch):
             "values": values, "unit": str(ch.get("unit") or "").strip()}
 
 
-def _chart_card(slide, ch, left, top, width, height, index):
-    """Haqiqiy (tahrirlanadigan) PowerPoint diagrammasi: ustunli, chiziqli yoki doira."""
-    _card(slide, left, top, width, height)
+def _formula_list(item):
+    return [str(f).strip() for f in (item.get("formulas") or []) if str(f).strip()][:2]
+
+
+def _render_formulas(forms, color):
+    """Formulalarni aniq matematik shaklda PNG qiladi: [(yo'l, kenglik_dyuym, balandlik_dyuym)]."""
+    fx_dir = getattr(_TL, "fx_dir", None)
+    if _fx is None or not forms or not fx_dir:
+        return []
+    out = []
+    for f in forms:
+        r = _fx.render(f, color=color, out_dir=fx_dir)
+        if r:
+            out.append(r)
+    return out
+
+
+def _formula_box(slide, rendered, left, top, width, height, card_fill, shadow=False, radius=0.07):
+    """Formulalar kartochkasi: har bir formula alohida, markazda, kartochkaga sig'adigan o'lchamda."""
+    if not rendered:
+        return False
+    if shadow:
+        _card(slide, left, top, width, height, card_fill)
+    else:
+        _rect(slide, left, top, width, height, card_fill, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=radius)
+    n = len(rendered)
+    pad_x, pad_y, gap = 0.35, 0.3, 0.3
+    slot_w = width - 2 * pad_x
+    slot_h = (height - 2 * pad_y - gap * (n - 1)) / n
+    for i, (path, w_in, h_in) in enumerate(rendered):
+        scale = min(1.25, slot_w / w_in, slot_h / h_in)
+        w, h = w_in * scale, h_in * scale
+        x = left + (width - w) / 2
+        y = top + pad_y + i * (slot_h + gap) + (slot_h - h) / 2
+        try:
+            slide.shapes.add_picture(path, Inches(x), Inches(y), Inches(w), Inches(h))
+        except Exception:  # noqa: BLE001
+            return False
+    return True
+
+
+def _chart_box(slide, ch, left, top, width, height, index, colors, text, muted, grid, card_fill,
+               font="Calibri", shadow=True, radius=0.07):
+    """Haqiqiy (tahrirlanadigan) PowerPoint diagrammasi: ustunli, chiziqli yoki doira. Har qanday dizayn uchun."""
+    if shadow:
+        _card(slide, left, top, width, height, card_fill)
+    else:
+        _rect(slide, left, top, width, height, card_fill, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=radius)
+    n_col = len(colors)
     title = ch["title"]
     if ch["unit"] and ch["unit"] not in title:
         title = (title + ", " if title else "") + ch["unit"]
@@ -839,7 +924,7 @@ def _chart_card(slide, ch, left, top, width, height, index):
     if title:
         head_h = 0.75
         _textbox(slide, left + 0.3, top + 0.12, width - 0.6, 0.6, title, size=15, bold=True,
-                 color="1B2A41", anchor=MSO_ANCHOR.MIDDLE, font="Calibri")
+                 color=text, anchor=MSO_ANCHOR.MIDDLE, font=font)
     labels = ch["labels"]
     if ch["type"] != "pie" and len(labels) > 4:
         labels = [(x if len(x) <= 14 else x[:13] + "\u2026") for x in labels]
@@ -852,8 +937,8 @@ def _chart_card(slide, ch, left, top, width, height, index):
                                 Inches(width - 0.4), Inches(height - 0.25 - head_h), cd)
     chart = gf.chart
     chart.font.size = Pt(12)
-    chart.font.name = "Calibri"
-    chart.font.color.rgb = _c("1B2A41")
+    chart.font.name = font
+    chart.font.color.rgb = _c(text)
     chart.has_title = False
     whole = all(abs(v - round(v)) < 1e-9 for v in ch["values"])
     fmt = "#,##0" if whole else "#,##0.0"
@@ -868,6 +953,7 @@ def _chart_card(slide, ch, left, top, width, height, index):
         chart.legend.position = XL_LEGEND_POSITION.BOTTOM
         chart.legend.include_in_layout = False
         chart.legend.font.size = Pt(12)
+        chart.legend.font.color.rgb = _c(text)
         dl.show_percentage = True
         dl.show_value = False
         dl.number_format = "0%"
@@ -878,20 +964,21 @@ def _chart_card(slide, ch, left, top, width, height, index):
         for i in range(len(labels)):
             pt = series.points[i]
             pt.format.fill.solid()
-            pt.format.fill.fore_color.rgb = _c(P_COLORS[(index + i) % 5])
+            pt.format.fill.fore_color.rgb = _c(colors[(index + i) % n_col])
     else:
         chart.has_legend = False
         dl.number_format = fmt
         dl.number_format_is_linked = False
         va = chart.value_axis
         va.has_major_gridlines = True
-        va.major_gridlines.format.line.color.rgb = _c("D3DEEE")
+        va.major_gridlines.format.line.color.rgb = _c(grid)
         va.format.line.fill.background()
         va.tick_labels.font.size = Pt(11)
-        va.tick_labels.font.color.rgb = _c("5B6B82")
+        va.tick_labels.font.color.rgb = _c(muted)
         ca = chart.category_axis
         ca.tick_labels.font.size = Pt(12)
-        ca.format.line.color.rgb = _c("9FB3CF")
+        ca.tick_labels.font.color.rgb = _c(text)
+        ca.format.line.color.rgb = _c(muted)
         ca.has_major_gridlines = False
         if ch["type"] == "bar":
             plot.gap_width = 55
@@ -899,9 +986,9 @@ def _chart_card(slide, ch, left, top, width, height, index):
             for i in range(len(labels)):
                 pt = series.points[i]
                 pt.format.fill.solid()
-                pt.format.fill.fore_color.rgb = _c(P_COLORS[(index + i) % 5])
+                pt.format.fill.fore_color.rgb = _c(colors[(index + i) % n_col])
         else:
-            col = _c(P_COLORS[(index + 1) % 5])
+            col = _c(colors[(index + 1) % n_col])
             dl.position = XL_LABEL_POSITION.ABOVE
             series.smooth = False
             series.format.line.color.rgb = col
@@ -910,7 +997,33 @@ def _chart_card(slide, ch, left, top, width, height, index):
             series.marker.size = 9
             series.marker.format.fill.solid()
             series.marker.format.fill.fore_color.rgb = col
-            series.marker.format.line.color.rgb = _c("FFFFFF")
+            series.marker.format.line.color.rgb = _c(card_fill)
+
+
+def _chart_card(slide, ch, left, top, width, height, index):
+    """Premium dizayn uchun diagramma kartochkasi."""
+    _chart_box(slide, ch, left, top, width, height, index, P_COLORS, "1B2A41", "5B6B82", "D3DEEE", "FFFFFF")
+
+
+def _theme_palette(th):
+    """Klassik dizaynlar uchun diagramma ranglari: dizayn aksenti birinchi."""
+    second = th["head_bg"] if th["head_bg"].upper() != th["bg"].upper() else "3A6EA5"
+    pal = [th["accent"], second, "4CAF50", "F7931E", "E5484D", "1B9AAA"]
+    out = []
+    for c in pal:
+        if c.upper() not in [x.upper() for x in out]:
+            out.append(c)
+    return out
+
+
+def _takeaway_strip(slide, th, text, y=5.95):
+    """Klassik dizaynlar uchun: slaydning asosiy xabari pastdagi lentada."""
+    x, w, h = 0.95, 11.4, 0.7
+    _rect(slide, x, y, w, h, th["card_bg"], shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.2)
+    _rect(slide, x, y + 0.1, 0.09, h - 0.2, th["accent"])
+    size = 16 if len(text) <= 90 else 14
+    _textbox(slide, x + 0.35, y, w - 0.55, h, text, size=size, bold=True, color=th["text"],
+             anchor=MSO_ANCHOR.MIDDLE, font=th["font"])
 
 
 def _p_body(prs, item, topic, number, index):
@@ -920,6 +1033,7 @@ def _p_body(prs, item, topic, number, index):
     bullets = [b for b in item["bullets"] if str(b).strip()][:5]
     stats = _stat_list(item)
     chart = _valid_chart(item.get("chart"))
+    forms = [] if chart else _render_formulas(_formula_list(item), "1B2A41")
     take = _plain(item.get("takeaway") or "").strip()
     if not (8 <= len(take) <= 170):
         take = ""
@@ -927,8 +1041,8 @@ def _p_body(prs, item, topic, number, index):
     top = 1.6
     H = 4.2 if take else 5.0          # asosiy qism balandligi (pastda lenta uchun joy qoladi)
 
-    if chart:
-        # Diagramma bor: bir tomonda matn, ikkinchi tomonda diagramma (rasm o'rniga)
+    if chart or forms:
+        # Diagramma yoki formulalar bor: bir tomonda matn, ikkinchi tomonda diagramma/formulalar (rasm o'rniga)
         text_w, ch_w, gap = 6.15, 5.45, 0.23
         left_side = (index % 2 == 1)
         tx = 0.75 + (ch_w + gap if left_side else 0)
@@ -937,7 +1051,10 @@ def _p_body(prs, item, topic, number, index):
         size = _fit_size(bullets, text_w - 0.9, H - 0.55, 21)
         _rich_text(slide, tx + 0.45, top + 0.25, text_w - 0.9, H - 0.5, bullets, size=size, gap=10,
                    anchor=MSO_ANCHOR.MIDDLE)
-        _chart_card(slide, chart, cx, top, ch_w, H, index)
+        if chart:
+            _chart_card(slide, chart, cx, top, ch_w, H, index)
+        else:
+            _formula_box(slide, forms, cx, top, ch_w, H, "FFFFFF", shadow=True)
     elif has_img:
         left_side = (index % 2 == 1)
         text_w, img_w = 6.9, 4.7

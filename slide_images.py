@@ -25,7 +25,7 @@ log = logging.getLogger("slide_images")
 USER_AGENT = "TalabaYordamchisiBot/1.0 (education; Telegram bot) python-urllib"
 HTTP_TIMEOUT = 12
 MAX_DOWNLOAD = 8 * 1024 * 1024
-TOTAL_BUDGET = 60  # soniya
+TOTAL_BUDGET = 70  # soniya (bot 80 soniyada kutadi)
 
 _BAD_WORDS = re.compile(
     r"\b(logo|flag|coat[ _]of[ _]arms|signature|icon|symbol|seal|emblem|stamp|banner|"
@@ -157,9 +157,42 @@ def _pick_for(query, used, rng_seed):
     return []
 
 
+def _vision():
+    """Claude bilan rasmni tekshirish yoqilgan bo'lsa ai_engine modulini qaytaradi."""
+    try:
+        import ai_engine
+
+        return ai_engine if ai_engine.vision_enabled() else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _thumb_bytes(path, side=800):
+    """Tekshirish uchun rasmning kichraytirilgan JPEG nusxasi (tez va arzon)."""
+    from PIL import Image
+
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+        im.thumbnail((side, side))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=80)
+        return buf.getvalue()
+
+
+def _rm(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 def fill_images(data, img_dir, stamp, target):
     """
     Slaydlarga rasm qo'shadi. target - nechta rasm kerak (0 yoki kam - hech narsa).
+
+    Muhim: rasm faqat slaydning image_query'i bo'lsa qidiriladi (sarlavhaga qarab taxmin qilinmaydi),
+    va topilgan nomzodlarni Claude ko'rib tekshiradi: slayd mazmuniga aniq mos kelmasa rasm
+    QO'YILMAYDI (noto'g'ri rasmdan ko'ra rasmsiz yaxshi).
     Qo'shilgan rasmlar soni qaytariladi.
     """
     slides = data.get("slides") or []
@@ -172,47 +205,94 @@ def fill_images(data, img_dir, stamp, target):
     if need <= 0:
         return 0
 
-    # Rasm so'rovi bor, lekin rasmi yo'q slaydlar; teng oraliqda tanlanadi
+    # Faqat rasm so'rovi bor slaydlar (mavhum mavzuda AI so'rovni bo'sh qoldiradi); teng oraliqda tanlanadi
     pool = [i for i, s in enumerate(slides)
-            if not (s.get("image") and os.path.exists(s.get("image", ""))) and (s.get("image_query") or s.get("title"))]
+            if not (s.get("image") and os.path.exists(s.get("image", ""))) and (s.get("image_query") or "").strip()]
     if not pool:
         return 0
     if need < len(pool):
         step = len(pool) / need
         pool = [pool[int(k * step)] for k in range(need)]
 
-    seed = int(hashlib.md5((data.get("topic") or "").encode("utf-8")).hexdigest()[:6], 16)
+    topic = data.get("topic") or ""
+    seed = int(hashlib.md5(topic.encode("utf-8")).hexdigest()[:6], 16)
     used = set()
     lock = threading.Lock()
     deadline = time.time() + TOTAL_BUDGET
     results = {}
+    ai = _vision()
+
+    def fetch_group(idx, group_cands, round_no):
+        """Nomzodlarni yuklaydi: [(nomzod, vaqtinchalik_yo'l)]."""
+        got = []
+        for k, c in enumerate(group_cands):
+            if time.time() > deadline:
+                break
+            with lock:
+                if c["key"] in used:
+                    continue
+                used.add(c["key"])
+            tmp = os.path.join(img_dir, f"{stamp}_s{idx}_r{round_no}c{k}.jpg")
+            ok = False
+            for url in (c["url"], c.get("alt_url")):
+                if not url:
+                    continue
+                try:
+                    _download(url, tmp)
+                    ok = True
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    log.info("Rasm yuklanmadi: %s", exc)
+            if ok:
+                got.append((c, tmp))
+            else:
+                with lock:
+                    used.discard(c["key"])
+        return got
 
     def work(idx):
         if time.time() > deadline:
             return
         item = slides[idx]
-        query = item.get("image_query") or item.get("title")
+        query = (item.get("image_query") or "").strip()
+        caption = item.get("image_caption") or item.get("title") or query
+        context = f"{caption} («{topic}» mavzusidagi «{item.get('title', '')}» slaydi uchun)"
         cands = _pick_for(query, used, seed + idx)
-        for c in cands[:5]:
-            if time.time() > deadline:
+        final = os.path.join(img_dir, f"{stamp}_s{idx}.jpg")
+
+        for round_no, start in enumerate((0, 3)):
+            group_cands = cands[start:start + 3]
+            if not group_cands or time.time() > deadline:
                 return
-            with lock:
-                if c["key"] in used:
-                    continue
-                used.add(c["key"])
-            path = os.path.join(img_dir, f"{stamp}_s{idx}.jpg")
-            for url in (c["url"], c.get("alt_url")):
-                if not url:
-                    continue
+            group = fetch_group(idx, group_cands, round_no)
+            if not group:
+                continue
+            if ai is None:
+                pick = 0  # tekshiruv o'chiq (kalit yo'q yoki IMAGE_CHECK=0): eski usul
+            else:
                 try:
-                    _download(url, path)
+                    pick = ai.ai_pick_image(context, [(c["title"], _thumb_bytes(p)) for c, p in group], query)
                 except Exception as exc:  # noqa: BLE001
-                    log.info("Rasm yuklanmadi: %s", exc)
-                    continue
-                results[idx] = path
+                    log.info("Rasm tekshiruvi xato: %s", exc)
+                    pick = None
+            if pick is not None and 0 <= pick < len(group):
+                chosen_c, chosen_p = group[pick]
+                _rm(final)
+                os.replace(chosen_p, final)
+                for c, p in group:
+                    if p != chosen_p:
+                        _rm(p)
+                        with lock:
+                            used.discard(c["key"])
+                results[idx] = final
                 return
-            with lock:
-                used.discard(c["key"])
+            # mos rasm yo'q (-1) yoki tekshirib bo'lmadi (None): nomzodlarni bo'shatamiz
+            for c, p in group:
+                _rm(p)
+                with lock:
+                    used.discard(c["key"])
+            if pick is None:
+                return  # tekshiruv ishlamayapti - noto'g'ri rasm qo'ymaymiz
 
     with ThreadPoolExecutor(max_workers=4) as pool_exec:
         list(pool_exec.map(work, pool))

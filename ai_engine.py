@@ -734,6 +734,70 @@ def _stats(value, max_items=3):
     return out
 
 
+def _chart(value):
+    """AI taklif qilgan diagramma: faqat to'g'ri tuzilgan bo'lsa qaytariladi."""
+    if not isinstance(value, dict):
+        return None
+    ctype = str(value.get("type") or "").lower().strip()
+    if ctype not in ("bar", "line", "pie"):
+        return None
+    labels = [_s(x, 28) for x in (value.get("labels") or []) if _s(x, 28)]
+    nums = []
+    for v in (value.get("values") or []):
+        try:
+            f = float(str(v).replace(" ", "").replace(",", "."))
+        except (TypeError, ValueError):
+            return None
+        if f != f or abs(f) > 1e12:
+            return None
+        nums.append(f)
+    if not (2 <= len(labels) <= 8) or len(labels) != len(nums):
+        return None
+    if ctype == "pie" and (any(n < 0 for n in nums) or sum(nums) <= 0):
+        return None
+    return {"type": ctype, "title": _s(value.get("title"), 70), "labels": labels,
+            "values": nums, "unit": _s(value.get("unit"), 10)}
+
+
+def _formulas(value, max_items=2):
+    """Slayd formulalari (LaTeX, '@' belgili): faqat o'qiladigan, o'rtacha uzunlikdagilar."""
+    if isinstance(value, str):
+        value = [value]
+    out = []
+    for f in (value or []):
+        t = re.sub(r"\s+", " ", str(f or "")).strip().strip("$").strip()
+        if 2 <= len(t) <= 220 and t not in out:
+            out.append(t)
+    return out[:max_items]
+
+
+_FORMULA_IN_TEXT = re.compile(r"\$\$(.+?)\$\$|\$([^$\n]{2,160}?)\$", re.S)
+
+
+def _pull_formulas(bullets):
+    """Punkt ichiga yozilib qolgan $...$ formulalarni ajratib oladi (slaydda alohida chiziladi)."""
+    found, clean = [], []
+    for b in bullets:
+        def grab(m):
+            f = (m.group(1) or m.group(2) or "").strip()
+            if f:
+                found.append(f)
+            return "(formula)"
+        text = _FORMULA_IN_TEXT.sub(grab, str(b))
+        clean.append(re.sub(r"\s{2,}", " ", text).strip())
+    return clean, found
+
+
+def _slide_extras(raw):
+    """Slayd maydonlari: takeaway, notes, chart, formulas."""
+    return {
+        "takeaway": _s(raw.get("takeaway"), 110),
+        "notes": _s(raw.get("notes"), 600),
+        "chart": _chart(raw.get("chart")),
+        "formulas": _formulas(raw.get("formulas")),
+    }
+
+
 def _clean_topic(topic):
     return re.sub(r"\s+", " ", (topic or "").strip()).strip("«»\"' ")
 
@@ -1024,12 +1088,16 @@ def _paragraph_plan(size, n_ch, n_subs, img_n, no_title):
 
 
 def _write_sub(topic, info, ch_title, sub_title, sibling_titles, paras_n, kind, lang, keywords,
-               existing=None):
+               existing=None, start=0):
     """Bitta kichik bo'lim matni: paras_n ta abzats + rasm so'rovi (kichik, tez so'rov)."""
     WORK = {"referat": "REFERAT", "mustaqil": "MUSTAQIL ISH", "amaliy": "AMALIY HISOBOT",
             "tezis": "TEZIS", "maqola": "ILMIY MAQOLA"}
     must = ", ".join(f"«{k}»" for k in keywords) if keywords else "mavzu atamalari"
-    roles = "\n".join(f"  {i + 1}-abzats: {_PARA_ROLES[i % len(_PARA_ROLES)]}" for i in range(paras_n))
+    roles = "\n".join(f"  {i + 1}-abzats: {_PARA_ROLES[(start + i) % len(_PARA_ROLES)]}" for i in range(paras_n))
+    cont = ""
+    if start:
+        cont = (f"\nBu kichik bo'limning DAVOMI: undan oldingi {start} ta abzatsda tushuncha va ta'riflar "
+                "allaqachon berilgan, shuning uchun ta'rifni takrorlama - quyidagi rollar bo'yicha yangi ma'lumot ber.")
     others = "; ".join(t for t in sibling_titles if t != sub_title)[:300]
     avoid = ""
     if existing:
@@ -1041,7 +1109,7 @@ FAN: {info.get('fan') or '—'}
 {_src(info, 1800)}
 BOB: «{ch_title}»
 SHU KICHIK BO'LIM: «{sub_title}»
-Boshqa kichik bo'limlar (ularni takrorlama): {others or '—'}{avoid}
+Boshqa kichik bo'limlar (ularni takrorlama): {others or '—'}{cont}{avoid}
 
 TALABLAR:
 1. Aynan {paras_n} ta abzats yoz. Har abzats 85-105 so'z (4-6 gap):
@@ -1104,15 +1172,24 @@ def ai_document(topic, info, size=10, plan=None, kind="referat", lang="uz"):
     per_sub = _paragraph_plan(size, n_ch, n_subs, img_n, no_title)
     chapter_titles = [c["title"] for c in chapters]
 
+    # Har kichik bo'lim 2 abzatsli bo'laklarga bo'linadi: so'rovlar kichik va ko'p bo'lib parallel ketadi (tez)
     jobs = []
     idx = 0
     for ci, ch in enumerate(chapters):
         titles = list(ch["subs"])
         for si, st in enumerate(ch["subs"]):
-            jobs.append(("sub", (ci, si, ch["title"], st, titles, per_sub[idx])))
+            total_p = per_sub[idx]
             idx += 1
+            start = 0
+            while total_p > 0:
+                n = 2 if total_p >= 2 else 1
+                if total_p == 3:
+                    n = 3  # 2+1 o'rniga bitta uch abzatsli bo'lak
+                jobs.append(("sub", (ci, si, ch["title"], st, titles, n, start)))
+                start += n
+                total_p -= n
     tasks = [("intro", None)] + jobs
-    progress_reset(f"matn yozilmoqda: {len(jobs)} bo'lim", total=len(tasks))
+    progress_reset(f"matn yozilmoqda: {len(jobs)} bo'lak", total=len(tasks))
 
     def work(task):
         which, arg = task
@@ -1122,18 +1199,19 @@ def ai_document(topic, info, size=10, plan=None, kind="referat", lang="uz"):
                     return _intro_outro(topic, info, chapter_titles, keywords)
                 except AIError:
                     return None
-            ci, si, ch_title, st, titles, pn = arg
+            ci, si, ch_title, st, titles, pn, start = arg
             if _budget_over():
                 return None
-            return _write_sub_retry(topic, info, ch_title, st, titles, pn, kind, lang, keywords)
+            return _write_sub_retry(topic, info, ch_title, st, titles, pn, kind, lang, keywords,
+                                    start=start)
         finally:
             progress_step(plus=1)
 
-    workers = min(max(2, int(getattr(config, "DOC_CONCURRENCY", 6))), len(tasks))
+    workers = min(max(2, int(getattr(config, "DOC_CONCURRENCY", 10))), len(tasks))
     results = _pmap(work, tasks, workers)
     intro_res, written = results[0], results[1:]
 
-    # Yozilmay qolgan kichik bo'limlarni sekinroq (3 ta parallel) qayta urinib ko'ramiz
+    # Yozilmay qolgan bo'laklarni sekinroq (3 ta parallel) qayta urinib ko'ramiz
     failed = [i for i, res in enumerate(written) if not res]
     if failed and not _cancelled():
         _breaker_success()
@@ -1142,12 +1220,24 @@ def ai_document(topic, info, size=10, plan=None, kind="referat", lang="uz"):
         for i, res in zip(failed, retried):
             written[i] = res
 
-    by_chapter = [[] for _ in chapters]
+    # Bo'laklarni kichik bo'limlarga yig'amiz (tartib bo'yicha)
+    merged = {}
     for (which, arg), res in zip(jobs, written):
         if not res:
             continue
-        ci, si, ch_title, st, titles, pn = arg
-        by_chapter[ci].append({"title": st, **res})
+        ci, si, ch_title, st, titles, pn, start = arg
+        key = (ci, si)
+        slot = merged.setdefault(key, {"title": st, "parts": [], "image_query": "", "image_caption": ""})
+        slot["parts"].append((start, res["paras"]))
+        if not slot["image_query"] and res.get("image_query"):
+            slot["image_query"] = res["image_query"]
+            slot["image_caption"] = res.get("image_caption", "")
+
+    by_chapter = [[] for _ in chapters]
+    for (ci, si), slot in sorted(merged.items()):
+        paras = [p for _, group in sorted(slot["parts"], key=lambda x: x[0]) for p in group]
+        by_chapter[ci].append({"title": slot["title"], "paras": paras,
+                               "image_query": slot["image_query"], "image_caption": slot["image_caption"]})
 
     norm_chapters = []
     for ch, subs in zip(chapters, by_chapter):
@@ -1275,8 +1365,8 @@ JSON: {{"intro": ["..."], "conclusion": ["..."], "references": ["..."]}}"""
 def ai_presentation(topic, info, size=10, plan=None, lang="uz"):
     topic = _clean_topic(topic)
     info = info or {}
-    size = max(7, min(30, int(size)))
-    body = max(4, size - 4)
+    size = max(8, min(30, int(size)))
+    body = max(3, size - 5)  # titul, reja, xulosa, adabiyotlar va yakuniy slayd - jami aynan `size` ta
     keywords = _keywords(topic)
 
     progress_reset("slayd sarlavhalari tuzilmoqda")
@@ -1344,92 +1434,117 @@ JSON: {{"titles": ["...", "..."]}}"""
     return titles[:body]
 
 
+_SLIDE_RULES = """Har bir slayd uchun:
+- bullets: 3-4 punkt. HAR PUNKT shaklida: qisqa kalit ibora (1-3 so'z), nuqta, so'ng 1-2 gapli aniq izoh (jami 14-26 so'z). Masalan: «Mahalliylashtirish. Ehtiyot qismlarning katta qismi mamlakat ichida ishlab chiqariladi.» Punktlar aniq bo'lsin: atama, nom, haqiqiy fakt, mexanizm yoki xulosa; bir fikrni takrorlama.
+- punktlar ichida formula, LaTeX yoki «$» belgisini YOZMA: formulani so'z bilan ayt (masalan «geometrik qator yig'indisi formulasi»), uning to'liq ko'rinishini esa formulas maydoniga yoz.
+- formulas: 0-2 ta. FAQAT matematika, fizika, kimyo va texnika fanlarida shu slaydning asosiy, TO'G'RI va to'liq formulasi LaTeX ko'rinishida, lekin teskari chiziq o'rniga «@» belgisini ishlat, dollar belgisi qo'yma. Masalan: «@sum_{n=1}^{@infty} a_n», «S=@frac{a}{1-q}», «@lim_{n@to@infty}@left|@frac{a_{n+1}}{a_n}@right|<1». Formula kerak bo'lmagan fanlarda BO'SH ro'yxat.
+- takeaway: slaydning bitta asosiy xabari, 6-14 so'zli to'liq gap.
+- notes: ma'ruzachi uchun 2-4 gapli nutq matni (45-80 so'z): slaydni qanday tushuntirish, qo'shimcha misol yoki fakt.
+- stats: 0-3 ta ko'rsatkich {value, label}. FAQAT haqiqatan ishonchli, keng ma'lum yoki manba matnida bor raqamlar. Ishonching komil bo'lmasa BO'SH ro'yxat: raqam o'ylab topma. value 1-12 belgi («70 %», «66 t»), label 2-6 so'z.
+- chart: odatda null. FAQAT shu slaydda ishonchli, taqqoslanadigan real raqamlar bo'lsa va butun taqdimotda ko'pi bilan 1-2 ta slaydda: {"type": "bar|line|pie", "title": "...", "labels": ["..."], "values": [son], "unit": "%"} (2-7 ta nuqta). Ishonching komil bo'lmasa null.
+- image_query: inglizcha 2-5 so'z, shu slaydga xos aniq obyekt/hodisa (umumiy «business», «people», «technology» yozma). Agar mavzu mavhum bo'lsa (matematika, formula, qator, nazariya, algoritm, qonun, tushuncha) va uni fotosurat bilan to'g'ri ko'rsatib bo'lmasa — image_query va image_caption ni BO'SH qoldir: noto'g'ri rasm qo'ygandan ko'ra rasmsiz yaxshi; image_caption: o'zbekcha qisqa izoh.
+TAQIQ: «katta ahamiyatga ega», «dolzarb hisoblanadi» kabi bo'sh gaplar; o'ylab topilgan statistika."""
+
+_SLIDE_JSON = ('JSON: {"slides": [{"title": "{title}", "bullets": ["..."], "takeaway": "...", "notes": "...", '
+               '"stats": [{"value": "...", "label": "..."}], "chart": null, "formulas": [], '
+               '"image_query": "...", "image_caption": "..."}]}')
+
+
+def _parse_slide(s_, title_default):
+    bullets = _list(s_.get("bullets"), 5)
+    title = _s(s_.get("title"), 70) or title_default
+    if not title or len(bullets) < 2:
+        return None
+    item = {
+        "title": title,
+        "bullets": bullets,
+        "stats": _stats(s_.get("stats")),
+        "image_query": _s(s_.get("image_query"), 80),
+        "image_caption": _s(s_.get("image_caption"), 120),
+    }
+    item.update(_slide_extras(s_))
+    clean, extra_f = _pull_formulas(item["bullets"])
+    item["bullets"] = clean
+    item["formulas"] = _formulas(list(item.get("formulas") or []) + extra_f)
+    return item
+
+
 def _slide_batches(topic, info, titles, keywords, lang="uz"):
-    """Slaydlarni 4 tadan guruhlab yozadi (sifat uchun)."""
+    """Slaydlarni 3 tadan guruhlab, ko'p parallel yozadi (sifat va tezlik)."""
     must = ", ".join(f"«{k}»" for k in keywords) if keywords else "mavzu atamalari"
-    chunks = [titles[i:i + 4] for i in range(0, len(titles), 4)]
+    chunks = [titles[i:i + 3] for i in range(0, len(titles), 3)]
 
     def work(chunk):
         lst = "\n".join(f"{i+1}. {t}" for i, t in enumerate(chunk))
         prompt = f"""MAVZU: «{topic}»
+FAN: {info.get('fan') or '—'}
 {_src(info, 2500)}
 SLAYDLAR:
 {lst}
 
-Har bir slayd uchun 3-4 punkt yoz. HAR PUNKT shu shaklda bo'lsin: qisqa kalit ibora (1-3 so'z), nuqta, so'ng 1-2 gapli aniq izoh (jami 14-26 so'z). Masalan: «Mahalliylashtirish. Ehtiyot qismlarning katta qismi mamlakat ichida ishlab chiqariladi.»
-Punktlar ANIQ bo'lsin: atama, texnologiya nomi, haqiqiy fakt yoki xulosa. Bir fikrni takrorlama.
-stats: 0-3 ta ko'rsatkich (value va label). FAQAT haqiqatan ishonchli, keng ma'lum yoki manba matnida bor raqamlarni yoz. Ishonching komil bo'lmasa stats ni BO'SH ro'yxat qil, raqam o'ylab topma. value juda qisqa (1-12 belgi): «70 %», «66 t», «2026-yil»; label 2-6 so'z.
-TAQIQLANADI: «katta ahamiyatga ega», «dolzarb hisoblanadi» kabi bo'sh gaplar.
+{_SLIDE_RULES}
 {must} atamalaridan foydalan.
-Har slaydga inglizcha image_query (2-5 so'z) va o'zbekcha image_caption yoz.
 
 {i18n.ai_directive(lang)}
 
-JSON: {{"slides": [{{"title": "...", "bullets": ["..."], "stats": [{{"value": "...", "label": "..."}}], "image_query": "...", "image_caption": "..."}}]}}"""
+{_SLIDE_JSON.replace('{title}', '...')}"""
         try:
-            data = _json_call(prompt, max_tokens=2600, temperature=0.6)
+            data = _json_call(prompt, max_tokens=3200, temperature=0.6)
         except AIError:
             return []
         out = []
-        for i, s in enumerate((data or {}).get("slides") or []):
-            if not isinstance(s, dict):
+        for i, s_ in enumerate((data or {}).get("slides") or []):
+            if not isinstance(s_, dict):
                 continue
-            bullets = _list(s.get("bullets"), 5)
-            title = _s(s.get("title"), 70) or (chunk[i] if i < len(chunk) else "")
-            if title and len(bullets) >= 2:
-                out.append({
-                    "title": title,
-                    "bullets": bullets,
-                    "stats": _stats(s.get("stats")),
-                    "image_query": _s(s.get("image_query"), 80),
-                    "image_caption": _s(s.get("image_caption"), 120),
-                })
+            item = _parse_slide(s_, chunk[i] if i < len(chunk) else "")
+            if item:
+                out.append(item)
         return out
 
-    parts = _pmap(work, chunks, 2)
+    parts = _pmap(work, chunks, max(1, min(8, len(chunks))))
 
     slides = []
     for part in parts:
         slides.extend(part)
 
-    # Yetishmagan slaydlarni yakka tartibda to'ldirishga urinamiz
+    # Yetishmagan slaydlarni yakka tartibda parallel to'ldiramiz
     if len(slides) < len(titles):
-        have = {s["title"].strip().lower() for s in slides}
+        have = {s_["title"].strip().lower() for s_ in slides}
         missing = [t for t in titles if t.strip().lower() not in have]
-        for t in missing[:3]:
-            one = _slide_one(topic, t, must)
-            if one:
-                slides.append(one)
+        extra = _pmap(lambda t: _slide_one(topic, t, must, lang), missing[:8], min(4, len(missing[:8]) or 1))
+        slides.extend(x for x in extra if x)
+
+    # Diagramma: butun taqdimotda ko'pi bilan 2 ta
+    seen = 0
+    for s_ in slides:
+        if s_.get("chart"):
+            seen += 1
+            if seen > 2:
+                s_["chart"] = None
     return slides
 
 
-def _slide_one(topic, title, must):
+def _slide_one(topic, title, must, lang="uz"):
     """Bitta slaydni alohida yozadi (zaxira yo'l)."""
     prompt = f"""MAVZU: «{topic}»
 SLAYD: «{title}»
 
-Shu slayd uchun 3-4 punkt yoz: har punkt «qisqa kalit ibora. 1-2 gapli aniq izoh» shaklida (14-26 so'z).
-stats: 0-3 ta ishonchli ko'rsatkich (value 1-12 belgi, label 2-6 so'z); ishonching komil bo'lmasa bo'sh ro'yxat, raqam o'ylab topma.
+{_SLIDE_RULES}
 {must} atamalaridan foydalan.
-Inglizcha image_query (2-5 so'z) va o'zbekcha image_caption yoz.
 
-JSON: {{"slides": [{{"title": "{title}", "bullets": ["..."], "stats": [{{"value": "...", "label": "..."}}], "image_query": "...", "image_caption": "..."}}]}}"""
+{i18n.ai_directive(lang)}
+
+{_SLIDE_JSON.replace('{title}', title)}"""
     try:
-        data = _json_call(prompt, max_tokens=1000, temperature=0.6)
+        data = _json_call(prompt, max_tokens=1800, temperature=0.6)
     except AIError:
         return None
-    for s in (data or {}).get("slides") or []:
-        if not isinstance(s, dict):
-            continue
-        bullets = _list(s.get("bullets"), 5)
-        if len(bullets) >= 2:
-            return {
-                "title": _s(s.get("title"), 70) or title,
-                "bullets": bullets,
-                "stats": _stats(s.get("stats")),
-                "image_query": _s(s.get("image_query"), 80),
-                "image_caption": _s(s.get("image_caption"), 120),
-            }
+    for s_ in (data or {}).get("slides") or []:
+        if isinstance(s_, dict):
+            item = _parse_slide(s_, title)
+            if item:
+                item["chart"] = None
+                return item
     return None
 
 
@@ -1476,7 +1591,7 @@ def test_connection():
         return False, f"Kutilmagan xato: {exc}"
 
 
-def ai_solve(subject, problem, sample="", lang="uz", topic=""):
+def ai_solve(subject, problem, sample="", lang="uz"):
     """
     Misol/masalani qadam-baqadam yechadi.
     Qaytaradi: dict {"answer", "steps": [...], "final"}
@@ -1489,25 +1604,13 @@ def ai_solve(subject, problem, sample="", lang="uz", topic=""):
     sample_block = ""
     if sample and len(str(sample).strip()) > 20:
         sample_block = (
-            "\nNAMUNA (yechim AYNAN shu namunadagi tartibda, shu uslubda bo'lsin — "
-            "masalan, Materiallar qarshiligida: Berilgan, Xususiy og'irliklar, "
-            "Bo'ylama kuch N, Normal kuchlanish, Tekshiruv, Xulosa; jadval bo'lsa jadval ham):\n"
-            + str(sample)[:4000] + "\n"
-        )
-    topic_block = ("\nMAVZU (majburiy — yechim aynan shu mavzu asosida bo'lsin):\n" + str(topic)[:500] + "\n") if topic else ""
-    # Namuna matni o'qilmagan bo'lsa ham (masalan, skaner PDF) — matqar/nazmex
-    # yechimi baribir standart tartibda bo'lsin.
-    if not sample_block and subject in ("Materiallar qarshiligi", "Nazariy mexanika"):
-        sample_block = (
-            "\nNAMUNA TARTIBI (yechim aynan shu tartibda bo'lsin):\n"
-            "Berilgan, Xususiy og'irliklar, Bo'ylama kuch N, Normal kuchlanish, "
-            "Tekshiruv, Xulosa; natijalar jadval bilan berilsin.\n"
+            "\nNAMUNA (shu uslubda, shu tartibda yech):\n" + str(sample)[:2500] + "\n"
         )
 
     prompt = f"""Sen {subject} fanidan tajribali o'qituvchisan. Talaba yuborgan misol/masalani yechib ber.
 
 FAN: {subject}
-{topic_block}MASALA:
+MASALA:
 {problem[:2500]}
 {sample_block}
 TALABLAR:
@@ -1517,36 +1620,21 @@ TALABLAR:
 4. Oxirida aniq javob: "Javob: ..." (o'lchov birligi bilan).
 5. Agar masala shartida ma'lumot yetishmasa - shuni ayt va taxmin qilib yechma.
 6. Matn {i18n.ai_directive(lang)} bo'lsin.
-7. Yechimni sodda, yengil, tushunarli tilda yoz — talaba o'qib tushunadigan darajada.
-8. Masalaning qiyinchilik darajasini ham aniqla: "oson" (oddiy, 1-2 amalli), "o'rtacha" (bir necha bosqichli) yoki "qiyin" (murakkab, ko'p bosqichli, chizma/jadval talab qiladigan).
-9. Agar natijalar jadvalga tushsa (kesim, z, N, sigma kabi) — "table" ga jadval qatorlarini yoz: birinchi qator sarlavha bo'lsin.
 
-JSON: {{"given": "...", "formula": "...", "steps": ["...", "..."], "final": "...", "difficulty": "oson|o'rtacha|qiyin", "table": [["Kesim", "z, m", "N, kN"], ["...", "...", "..."]]}}"""
+JSON: {{"given": "...", "formula": "...", "steps": ["...", "..."], "final": "..."}}"""
 
-    data = _json_call(prompt, max_tokens=2800, temperature=0.3)
+    data = _json_call(prompt, max_tokens=1800, temperature=0.3)
     if not isinstance(data, dict):
         raise AIError("AI yechim qaytarmadi")
-    steps = [_s(x, 400) for x in _list(data.get("steps"), 16) if _s(x)]
+    steps = [_s(x, 400) for x in _list(data.get("steps"), 12) if _s(x)]
     final = _s(data.get("final"), 400)
     if not steps and not final:
         raise AIError("Yechim bo'sh chiqdi")
-    diff = _s(data.get("difficulty"), 20).lower()
-    diff_map = {"easy": "oson", "oson": "oson", "medium": "o'rtacha", "o'rtacha": "o'rtacha",
-                "orta": "o'rtacha", "hard": "qiyin", "qiyin": "qiyin", "difficult": "qiyin"}
-    difficulty = diff_map.get(diff, "o'rtacha")
-    table = []
-    for row in _list(data.get("table"), 30):
-        if isinstance(row, (list, tuple)):
-            table.append([_s(c, 80) for c in row][:5])
-        elif _s(row):
-            table.append([_s(row, 120)])
     return {
         "given": _s(data.get("given"), 400),
         "formula": _s(data.get("formula"), 400),
         "steps": steps,
         "final": final,
-        "difficulty": difficulty,
-        "table": table,
     }
 
 
