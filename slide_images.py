@@ -1,9 +1,14 @@
 # -*- coding: utf-8 -*-
 """
 Slaydlar uchun rasm topuvchi. Manbalar (tartib bilan):
-  1) Pexels   - bepul kalit kerak: Railway Variables ga PEXELS_API_KEY (https://www.pexels.com/api/)
-  2) Pixabay  - bepul kalit kerak: PIXABAY_API_KEY (https://pixabay.com/api/docs/)
-  3) Wikimedia Commons va Openverse - kalitsiz
+  1) Pixabay  - bepul kalit kerak: PIXABAY_API_KEY (https://pixabay.com/api/docs/)
+  2) Pexels   - bepul kalit kerak: Railway Variables ga PEXELS_API_KEY (hozir yangi kalit berilmaydi)
+  3) Openverse va Wikimedia Commons - kalitsiz
+Kalit berilmagan manba o'tkazib yuboriladi.
+MUHIM TUZATISHLAR:
+  - So'rov inglizchaga o'giriladi (Pixabay/Pexels/Openverse o'zbek/rus so'rovni tushunmaydi).
+  - image_query bo'sh bo'lsa ham slayd sarlavhasidan qidiriladi.
+  - Claude tekshiruvi xato bersa, slayd rasmsiz qolmaydi (tekshirilgan nomzoddan birinchisi olinadi).
 Kalit berilmagan manba o'tkazib yuboriladi.
 
 fill_images(data, img_dir, stamp, target) - data["slides"] ichidagi har bir slaydning
@@ -66,6 +71,66 @@ def _api_key(name):
         return ""
 
 
+
+# ---------------------------------------------------------------------------
+# So'rovni inglizchalash (Pixabay/Pexels/Openverse inglizcha so'rovni yaxshi tushunadi)
+# ---------------------------------------------------------------------------
+_CYR = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo", "ж": "zh",
+    "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o",
+    "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "kh", "ц": "ts",
+    "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu",
+    "я": "ya", "ғ": "gh", "қ": "q", "ў": "o", "ҳ": "h",
+}
+# Maktab mavzularida tez-tez uchraydigan so'zlar (o'zbek/rus -> ingliz)
+_TOPIC_EN = {
+    "fotosintez": "photosynthesis", "fotosintez": "photosynthesis", "fotosintez": "photosynthesis",
+    "tabiat": "nature", "tarix": "history", "geografiya": "geography", "geography": "geography",
+    "matematika": "mathematics", "fizika": "physics", "kimyo": "chemistry",
+    "biologiya": "biology", "adabiyot": "literature", "ona tili": "language",
+    "hayvon": "animal", "hayvonlar": "animals", "o'simlik": "plant", "o'simliklar": "plants",
+    "daraxt": "tree", "gul": "flower", "quyosh": "sun", "oy": "moon", "yulduz": "star",
+    "suv": "water", "dengiz": "sea", "okean": "ocean", "tog'": "mountain", "tog": "mountain",
+    "o'rmon": "forest", "cho'l": "desert", "shahar": "city", "qishloq": "village",
+    "maktab": "school", "kitob": "book", "kompyuter": "computer", "internet": "internet",
+    "sport": "sport", "futbol": "football", "musiqa": "music", "san'at": "art",
+    "inson": "human", "odam": "people", "bola": "child", "bolalar": "children",
+    "tana": "body", "salomatlik": "health", "kasallik": "disease", "dori": "medicine",
+    "avtomobil": "car", "mashina": "car", "samolyot": "airplane", "poyezd": "train",
+    "uy": "house", "bino": "building", "ko'prik": "bridge", "yo'l": "road",
+    "oziq-ovqat": "food", "meva": "fruit", "sabzavot": "vegetable", "non": "bread",
+    "hayot": "life", "oila": "family", "do'st": "friend", "bayram": "holiday",
+    "urush": "war", "tinchlik": "peace", "davlat": "country", "xalq": "people",
+    "qon": "blood", "yurak": "heart", "miya": "brain", "ko'z": "eye",
+    "yer": "earth", "osmon": "sky", "bulut": "cloud", "yomg'ir": "rain", "qor": "snow",
+    "elektr": "electricity", "magnit": "magnet", "atom": "atom", "molekula": "molecule",
+    "o'zbekiston": "uzbekistan", "toshkent": "tashkent", "samarqand": "samarkand",
+    "buyuk": "great", "ipak": "silk", "yo'li": "road",
+}
+
+
+def _to_english_query(query):
+    """O'zbek/rus so'rovni inglizcha qidiruv so'ziga aylantiradi."""
+    if not query:
+        return ""
+    low = query.lower()
+    # Kirillchani lotinchaga o'giramiz
+    trans = "".join(_CYR.get(ch, ch) for ch in low)
+    trans = trans.replace("'", "").replace("`", "").replace("ʼ", "")
+    words = re.findall(r"[a-z][a-z\-]+", trans)
+    out = []
+    for w in words:
+        if w in _TOPIC_EN:
+            out.append(_TOPIC_EN[w])
+        else:
+            # O'zbekcha qo'shimchalarni sodda tozalash (lar, ni, ga, da, dan...)
+            stem = re.sub(r"(lar|lor|ni|ga|ka|qa|da|de|ta|te|dan|den|ning|ning|ni|si|i|u)$", "", w)
+            out.append(stem or w)
+        if len(out) >= 4:
+            break
+    return " ".join(out) or " ".join(words[:3])
+
+
 # ---------------------------------------------------------------------------
 # Qidiruv manbalari
 # ---------------------------------------------------------------------------
@@ -95,7 +160,7 @@ def _search_pixabay(query, limit=12):
     if not key:
         return []
     params = {"key": key, "q": query[:100], "image_type": "photo", "per_page": str(max(3, limit)),
-              "safesearch": "true", "orientation": "horizontal"}
+              "safesearch": "true", "orientation": "horizontal", "lang": "en"}
     data = _json_get("https://pixabay.com/api/?" + urllib.parse.urlencode(params))
     out = []
     for h in data.get("hits") or []:
@@ -168,19 +233,42 @@ def _acceptable(c):
 
 
 def _candidates(query):
+    """Nomzodlarni yig'adi: inglizcha manbalar inglizcha so'rov bilan, Wikimedia asl so'rov bilan.
+    Manbalar parallel so'raladi (vaqt tejash uchun)."""
+    en = _to_english_query(query)
+    jobs = [
+        (_search_pixabay, en or query),
+        (_search_pexels, en or query),
+        (_search_openverse, en or query),
+        (_search_wikimedia, query),
+    ]
     found = []
-    for fn in (_search_pexels, _search_pixabay, _search_wikimedia, _search_openverse):
+    seen = set()
+
+    def run(job):
+        fn, q = job
+        if not q:
+            return []
         try:
-            found.extend(c for c in fn(query) if _acceptable(c))
+            return [c for c in fn(q) if _acceptable(c)]
         except Exception as exc:  # noqa: BLE001
             log.warning("Rasm qidiruvi xato (%s): %s", fn.__name__, exc)
-        if len(found) >= 9:      # yetarli nomzod bor - sekin manbalarni so'ramaymiz
-            break
+            return []
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        for part in ex.map(run, jobs):
+            for c in part:
+                if c["key"] not in seen:
+                    seen.add(c["key"])
+                    found.append(c)
+            if len(found) >= 9:
+                break
     return found
 
 
 def _simplify(query):
-    words = re.findall(r"[A-Za-z][A-Za-z\-]+", query or "")
+    en = _to_english_query(query)
+    words = re.findall(r"[A-Za-z][A-Za-z\-]+", en or query or "")
     return " ".join(words[:3])
 
 
@@ -267,9 +355,11 @@ def fill_images(data, img_dir, stamp, target):
     if need <= 0:
         return 0
 
-    # Faqat rasm so'rovi bor slaydlar (mavhum mavzuda AI so'rovni bo'sh qoldiradi); teng oraliqda tanlanadi
+    # Rasm so'rovi bor slaydlar; so'rovi bo'sh slayd ham sarlavhasi bo'yicha qidiriladi
+    # (AI ko'pincha image_query'ni bo'sh qoldiradi - shu sababli slaydlar rasmsiz qolardi)
     pool = [i for i, s in enumerate(slides)
-            if not (s.get("image") and os.path.exists(s.get("image", ""))) and (s.get("image_query") or "").strip()]
+            if not (s.get("image") and os.path.exists(s.get("image", "")))
+            and ((s.get("image_query") or "").strip() or (s.get("title") or "").strip())]
     if not pool:
         return 0
     if need < len(pool):
@@ -317,10 +407,12 @@ def fill_images(data, img_dir, stamp, target):
         return got
 
     def work(idx):
+        check_failed = False
+        last_group = []
         if time.time() > deadline:
             return
         item = slides[idx]
-        query = (item.get("image_query") or "").strip()
+        query = (item.get("image_query") or "").strip() or (item.get("title") or "").strip()
         caption = item.get("image_caption") or item.get("title") or query
         context = f"{caption} («{topic}» mavzusidagi «{item.get('title', '')}» slaydi uchun)"
         cands = _pick_for(query, used, seed + idx)
@@ -329,10 +421,11 @@ def fill_images(data, img_dir, stamp, target):
         for round_no, start in enumerate((0, 3, 6)):
             group_cands = cands[start:start + 3]
             if not group_cands or time.time() > deadline:
-                return
+                break  # fallback pastdagi tekshiruv-xato holatini qamrab olsin
             group = fetch_group(idx, group_cands, round_no)
             if not group:
                 continue
+            last_group = group
             if ai is None:
                 pick = 0  # tekshiruv o'chiq (kalit yo'q yoki IMAGE_CHECK=0): eski usul
             else:
@@ -353,13 +446,33 @@ def fill_images(data, img_dir, stamp, target):
                 results[idx] = final
                 return
             # mos rasm yo'q (-1) yoki tekshirib bo'lmadi (None): nomzodlarni bo'shatamiz
+            # (None bo'lsa nomzodlarni darhol o'chirmaymiz - pastdagi fallback ularni ishlatishi mumkin)
             stat["rad" if pick is not None else "tekshiruv_xato"] += 1
+            if pick is None:
+                check_failed = True
+                continue
             for c, p in group:
                 _rm(p)
                 with lock:
                     used.discard(c["key"])
             if pick is None:
-                return  # tekshiruv ishlamayapti - noto'g'ri rasm qo'ymaymiz
+                # Tekshiruv ishlamayapti (Claude xato berdi) - keyingi raundni sinaymiz,
+                # oxirida hech narsa tekshirilmagan bo'lsa yuklangan nomzoddan birinchisini olamiz.
+                check_failed = True
+                continue
+
+        # Barcha raundlar tugadi, lekin tekshiruv hech birida ishlamadi:
+        # yuklangan nomzodlardan birinchisini olamiz (rasmsizdan ko'ra yaxshi).
+        if check_failed and last_group and os.path.exists(last_group[0][1]):
+            chosen_c, chosen_p = last_group[0]
+            _rm(final)
+            os.replace(chosen_p, final)
+            for c, p in last_group:
+                if p != chosen_p:
+                    _rm(p)
+                    with lock:
+                        used.discard(c["key"])
+            results[idx] = final
 
     with ThreadPoolExecutor(max_workers=4) as pool_exec:
         list(pool_exec.map(work, pool))
