@@ -3807,6 +3807,27 @@ def main():
         except Exception:  # noqa: BLE001
             log.exception("Tugamagan buyurtmalarni qaytarishda xato")
 
+        # Muhim qismlar bormi: yetishmasa adminga xabar (aks holda formulalar/PDF belgilari jimgina buzilib qoladi)
+        try:
+            missing = []
+            try:
+                import formula_img
+                if not formula_img.available():
+                    missing.append("matplotlib (slaydlarda formulalar rasm bo'lmaydi)")
+            except Exception:  # noqa: BLE001
+                missing.append("formula_img.py")
+            try:
+                import pdffonts  # noqa: F401
+            except Exception:  # noqa: BLE001
+                missing.append("pdffonts.py (PDF shrifti)")
+            if missing and _admin_id():
+                await application.bot.send_message(
+                    chat_id=_admin_id(),
+                    text="⚠️ Serverda yetishmayapti: " + "; ".join(missing)
+                         + ".\nrequirements.txt va fayllarni tekshirib, qayta deploy qiling.")
+        except Exception:  # noqa: BLE001
+            log.warning("Tekshiruv xabari yuborilmadi")
+
     app = (
         ApplicationBuilder().token(config.BOT_TOKEN).concurrent_updates(16)
         .persistence(persistence.DBPersistence(signature=_STATE_SIG))

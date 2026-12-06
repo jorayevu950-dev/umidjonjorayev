@@ -48,8 +48,6 @@ def normalize(tex):
     s = re.sub(r"@([A-Za-z]+)", r"\\\1", s)
     s = re.sub(r"@(?=[,;:!{}| ])", r"\\", s)
     s = s.replace("\\dfrac", "\\frac").replace("\\tfrac", "\\frac")
-    # AI ba'zan «lim_{n->inf}» ni «limn\to\infty» deb yozadi: tiklaymiz
-    s = re.sub(r"\\lim([A-Za-z])\\to\s*(\\infty|[0-9A-Za-z+\-]+)", r"\\lim_{\1\\to \2}", s)
     s = re.sub(r"\\(displaystyle|textstyle|scriptstyle|limits|nolimits|big|Big|bigg|Bigg)\b\s*", "", s)
     s = re.sub(r"\\(left|right)\.", "", s) if "\\left\\{" not in s else s
     s = _CASES.sub(_cases, s)
@@ -57,6 +55,118 @@ def normalize(tex):
     s = s.replace("\\le ", "\\leq ").replace("\\ge ", "\\geq ").replace("\\ne ", "\\neq ")
     s = re.sub(r"\s+", " ", s).strip()
     return s
+
+
+# ---------------------------------------------------------------------------
+# Matnli zaxira: matplotlib bo'lmasa yoki formula chizilmasa, formula o'qiladigan oddiy matn bo'ladi
+# ---------------------------------------------------------------------------
+_SYM = {
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε", "zeta": "ζ",
+    "eta": "η", "theta": "θ", "vartheta": "ϑ", "iota": "ι", "kappa": "κ", "lambda": "λ", "mu": "μ", "nu": "ν",
+    "xi": "ξ", "pi": "π", "rho": "ρ", "sigma": "σ", "tau": "τ", "upsilon": "υ", "phi": "φ", "varphi": "φ",
+    "chi": "χ", "psi": "ψ", "omega": "ω", "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Xi": "Ξ",
+    "Pi": "Π", "Sigma": "Σ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω",
+    "infty": "∞", "sum": "Σ", "prod": "∏", "int": "∫", "iint": "∬", "oint": "∮", "partial": "∂", "nabla": "∇",
+    "pm": "±", "mp": "∓", "cdot": "·", "times": "×", "div": "÷", "ast": "*",
+    "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "neq": "≠", "ne": "≠", "approx": "≈", "equiv": "≡",
+    "sim": "∼", "propto": "∝", "ll": "≪", "gg": "≫",
+    "to": "→", "rightarrow": "→", "leftarrow": "←", "leftrightarrow": "↔", "Rightarrow": "⇒", "Leftarrow": "⇐",
+    "Leftrightarrow": "⇔", "implies": "⇒", "iff": "⇔", "mapsto": "↦",
+    "ldots": "…", "cdots": "⋯", "dots": "…", "in": "∈", "notin": "∉", "subset": "⊂", "subseteq": "⊆",
+    "cup": "∪", "cap": "∩", "forall": "∀", "exists": "∃", "emptyset": "∅", "angle": "∠", "degree": "°",
+    "circ": "°", "perp": "⊥", "parallel": "∥", "prime": "′", "quad": " ", "qquad": "  ",
+}
+_SUB_FROM, _SUB_TO = "0123456789+-=()aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ"
+_SUP_FROM, _SUP_TO = "0123456789+-=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ"
+_SUBMAP = str.maketrans(_SUB_FROM, _SUB_TO)
+_SUPMAP = str.maketrans(_SUP_FROM, _SUP_TO)
+_SCRIPT_TOKEN = re.compile(
+    r"(?<=[A-Za-z0-9\u0370-\u03ff)\]])(?:_(\{[^{}]*\}|\([^()]*\)|[A-Za-z0-9\u0370-\u03ff]+)"
+    r"|\^(\{[^{}]*\}|\([^()]*\)|[+\-\u2212]?[A-Za-z0-9\u0370-\u03ff]+))")
+
+
+def _script(group, kind):
+    """a_n -> aₙ, x^2 -> x² (imkon bo'lsa); bo'lmasa a_(...) / x^(...)."""
+    inner = group[1:-1] if group[:1] in "{(" else group
+    inner = inner.replace("\u2212", "-")
+    table, frm = (_SUBMAP, _SUB_FROM) if kind == "sub" else (_SUPMAP, _SUP_FROM)
+    if inner and all(ch in frm for ch in inner):
+        return inner.translate(table)
+    return ("_" if kind == "sub" else "^") + ("(" + inner + ")" if len(inner) > 1 else inner)
+
+
+def unicode_scripts(text):
+    """Oddiy matndagi a_n, x^2, 10^-4 ni Unicode indeksga aylantiradi: aₙ, x², 10⁻⁴; <=, >=, -> ni ≤, ≥, → ga."""
+    def fn(m):
+        if m.group(1) is not None:
+            return _script(m.group(1), "sub")
+        return _script(m.group(2), "sup")
+    t = _SCRIPT_TOKEN.sub(fn, str(text or ""))
+    for a, b in (("<=", "≤"), (">=", "≥"), ("!=", "≠"), ("->", "→")):
+        t = t.replace(a, b)
+    return t
+
+
+def _single(tok):
+    """Qavssiz yozsa bo'ladigan bitta ko'paytuvchimi (aₙ, n^p, 12, π)."""
+    return bool(re.fullmatch(r"[^\s+\-\u2212*/=<>()|,;]+", tok.strip() or "("))
+
+
+def to_text(tex):
+    r"""LaTeX formulani o'qiladigan oddiy matnga aylantiradi: \sum_{n=1}^{\infty} a_n -> Σ(n=1..∞) aₙ."""
+    s = normalize(tex)
+    s = s.replace("\\{", "\x01").replace("\\}", "\x02").replace("\\|", "|")
+    s = re.sub(r"\\(?:left|right)\s*", "", s)
+    for _ in range(4):  # \text{..}, \mathrm{..} ... -> ichidagi matn
+        s = re.sub(r"\\(?:text|mathrm|mathbf|mathit|operatorname|textbf|boldsymbol)\s*\{([^{}]*)\}", r"\1", s)
+    s = re.sub(r"\\vec\s*\{([^{}]*)\}", "\\1\u20d7", s)
+    s = re.sub(r"\\(?:bar|overline)\s*\{([^{}]*)\}", "\\1\u0304", s)
+    s = re.sub(r"\\(?:hat|tilde|dot)\s*\{([^{}]*)\}", r"\1", s)
+    # bir belgili indekslar -> {..}
+    s = re.sub(r"_([A-Za-z0-9])", r"_{\1}", s)
+    s = re.sub(r"\^([A-Za-z0-9])", r"^{\1}", s)
+    s = re.sub(r"([_^])(\\[A-Za-z]+)", r"\1{\2}", s)
+
+    # 1) yig'indi / integral / limit chegaralari: Σ(n=1..∞) , ∫(0..1) , lim(n→∞)
+    def limits(m):
+        return "%s(%s..%s) " % (_SYM.get(m.group(1), m.group(1)), m.group(2), m.group(3))
+    s = re.sub(r"\\(sum|prod|int|oint)\s*_\{([^{}]*)\}\s*\^\{([^{}]*)\}", limits, s)
+    s = re.sub(r"\\lim\s*_\{([^{}]*)\}", r"lim(\1) ", s)
+    s = re.sub(r"\\(sum|prod|int|oint)\s*_\{([^{}]*)\}",
+               lambda m: "%s(%s) " % (_SYM.get(m.group(1), m.group(1)), m.group(2)), s)
+
+    # 2) indekslar (ichkaridan tashqariga), shunda kasr/ildiz ichida {} qolmaydi
+    for _ in range(4):
+        n = re.sub(r"_\{([^{}]*)\}", lambda m: _script("{" + m.group(1) + "}", "sub"), s)
+        n = re.sub(r"\^\{([^{}]*)\}", lambda m: _script("{" + m.group(1) + "}", "sup"), n)
+        if n == s:
+            break
+        s = n
+
+    # 3) kasr va ildiz
+    def frac(m):
+        a, b = m.group(1).strip(), m.group(2).strip()
+        return "%s/%s" % (a if _single(a) else "(" + a + ")", b if _single(b) else "(" + b + ")")
+    for _ in range(6):  # ildiz va kasr bir-birining ichida bo'lishi mumkin
+        n = re.sub(r"\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}",
+                   lambda m: "%s√(%s)" % (unicode_scripts("a^" + m.group(1))[1:], m.group(2)), s)
+        n = re.sub(r"\\sqrt\s*\{([^{}]*)\}",
+                   lambda m: "√" + (m.group(1) if _single(m.group(1)) else "(" + m.group(1) + ")"), n)
+        n = re.sub(r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", frac, n)
+        if n == s:
+            break
+        s = n
+
+    # 4) buyruqlar -> belgilar (funksiya nomlari o'zgarmaydi), tozalash
+    s = re.sub(r"\\([A-Za-z]+)", lambda m: _SYM.get(m.group(1), m.group(1)), s)
+    s = re.sub(r"\\[,;:!]", " ", s).replace("\\ ", " ").replace("\\\\", "; ")
+    s = s.replace("{", "").replace("}", "").replace("\x01", "{").replace("\x02", "}")
+    s = re.sub(r"\s*(=|≤|≥|≠|≈|<|>)\s*", r" \1 ", s)
+    s = re.sub(r"(?<=[\w)\u2070-\u209f])\s*-\s*(?=[\w(])", " − ", s)
+    s = re.sub(r"\(\s*([^()]*?)\s*\)", lambda m: "(" + re.sub(r"\s*([=])\s*", r"\1", m.group(1)) + ")", s)
+    if s.count("|") == 2:  # |  x  |  ->  |x|
+        s = re.sub(r"\|\s*(.*?)\s*\|", r"|\1|", s)
+    return re.sub(r"\s+", " ", s).strip()
 
 
 def _save(text, path, color, size):
@@ -98,57 +208,3 @@ def render(tex, color="1B2A41", out_dir=None, size=BASE_PT):
         except OSError:
             pass
         return None
-
-
-# ---------------------------------------------------------------------------
-# Zaxira: matplotlib yo'q bo'lsa formulani o'qiladigan matn ko'rinishiga keltiradi
-# ---------------------------------------------------------------------------
-_SYMBOLS = {
-    "infty": "\u221e", "sum": "\u2211", "prod": "\u220f", "int": "\u222b", "to": "\u2192", "rightarrow": "\u2192",
-    "leq": "\u2264", "le": "\u2264", "geq": "\u2265", "ge": "\u2265", "neq": "\u2260", "ne": "\u2260",
-    "pm": "\u00b1", "cdot": "\u00b7", "times": "\u00d7", "ldots": "\u2026", "cdots": "\u2026", "dots": "\u2026",
-    "partial": "\u2202", "approx": "\u2248", "in": "\u2208", "forall": "\u2200", "exists": "\u2203",
-    "alpha": "\u03b1", "beta": "\u03b2", "gamma": "\u03b3", "delta": "\u03b4", "epsilon": "\u03b5", "varepsilon": "\u03b5",
-    "theta": "\u03b8", "lambda": "\u03bb", "mu": "\u03bc", "pi": "\u03c0", "sigma": "\u03c3", "phi": "\u03c6",
-    "omega": "\u03c9", "rho": "\u03c1", "tau": "\u03c4", "eta": "\u03b7", "Delta": "\u0394", "Sigma": "\u03a3",
-    "Omega": "\u03a9", "Pi": "\u03a0", "Phi": "\u03a6", "nabla": "\u2207",
-}
-_FUNC_NAMES = ("sin", "cos", "tan", "cot", "ln", "log", "exp", "lim", "max", "min", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh")
-
-
-_SUPERS = {"0": "\u2070", "1": "\u00b9", "2": "\u00b2", "3": "\u00b3", "4": "\u2074", "5": "\u2075", "6": "\u2076",
-           "7": "\u2077", "8": "\u2078", "9": "\u2079", "n": "\u207f", "i": "\u2071"}
-
-
-def _root_index(idx):
-    """sqrt[n]{x}: ildiz darajasi yuqori indeks shaklida (ⁿ√, ³√)."""
-    idx = str(idx).strip()
-    if idx and all(c in _SUPERS for c in idx):
-        return "".join(_SUPERS[c] for c in idx)
-    return "^(" + idx + ")"
-
-
-def to_text(tex):
-    """LaTeX -> oddiy matn (yuqori/pastki indekslar _ va ^ bilan, keyin slaydda haqiqiy indeksga aylanadi)."""
-    s = normalize(tex)
-    for _ in range(5):  # ichma-ich qavslar: avval indekslar, so'ng kasr va ildiz
-        s = re.sub(r"([_^])\{([^{}]*)\}", r"\1(\2)", s)
-        s = re.sub(r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", lambda m: "(%s)/(%s)" % (m.group(1), m.group(2)), s)
-        s = re.sub(r"\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}", lambda m: _root_index(m.group(1)) + "\u221a(%s)" % m.group(2), s)
-        s = re.sub(r"\\sqrt\s*\{([^{}]*)\}", lambda m: "\u221a(%s)" % m.group(1), s)
-    s = re.sub(r"\\(?:left|right|big|Big)\s*", "", s)
-    s = re.sub(r"\\[,;:! ]|\\quad|\\qquad", " ", s)
-    s = re.sub(r"\\(?:mathrm|text|mathbf|operatorname)\s*\{([^{}]*)\}", r"\1", s)
-    s = re.sub(r"\\overline\s*\{([^{}]*)\}", lambda m: m.group(1) + "\u0305", s)
-    s = re.sub(r"\\vec\s*\{([^{}]*)\}", lambda m: m.group(1) + "\u20d7", s)
-
-    def cmd(m):
-        name = m.group(1)
-        if name in _SYMBOLS:
-            return _SYMBOLS[name]
-        return name
-
-    s = re.sub(r"\\([A-Za-z]+)", cmd, s)
-    s = re.sub(r"([_^])\{([^{}]*)\}", r"\1(\2)", s)
-    s = s.replace("{", "").replace("}", "").replace("\\", "")
-    return re.sub(r"\s+", " ", s).strip()
