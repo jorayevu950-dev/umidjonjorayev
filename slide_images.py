@@ -221,6 +221,7 @@ def fill_images(data, img_dir, stamp, target):
     deadline = time.time() + TOTAL_BUDGET
     results = {}
     ai = _vision()
+    stat = {"slayd": len(pool), "nomzod": 0, "yuklandi": 0, "rad": 0, "tekshiruv_xato": 0, "yuklanmadi": 0}
 
     def fetch_group(idx, group_cands, round_no):
         """Nomzodlarni yuklaydi: [(nomzod, vaqtinchalik_yo'l)]."""
@@ -243,9 +244,12 @@ def fill_images(data, img_dir, stamp, target):
                     break
                 except Exception as exc:  # noqa: BLE001
                     log.info("Rasm yuklanmadi: %s", exc)
+            stat["nomzod"] += 1
             if ok:
+                stat["yuklandi"] += 1
                 got.append((c, tmp))
             else:
+                stat["yuklanmadi"] += 1
                 with lock:
                     used.discard(c["key"])
         return got
@@ -260,7 +264,7 @@ def fill_images(data, img_dir, stamp, target):
         cands = _pick_for(query, used, seed + idx)
         final = os.path.join(img_dir, f"{stamp}_s{idx}.jpg")
 
-        for round_no, start in enumerate((0, 3)):
+        for round_no, start in enumerate((0, 3, 6)):
             group_cands = cands[start:start + 3]
             if not group_cands or time.time() > deadline:
                 return
@@ -287,6 +291,7 @@ def fill_images(data, img_dir, stamp, target):
                 results[idx] = final
                 return
             # mos rasm yo'q (-1) yoki tekshirib bo'lmadi (None): nomzodlarni bo'shatamiz
+            stat["rad" if pick is not None else "tekshiruv_xato"] += 1
             for c, p in group:
                 _rm(p)
                 with lock:
@@ -297,6 +302,7 @@ def fill_images(data, img_dir, stamp, target):
     with ThreadPoolExecutor(max_workers=4) as pool_exec:
         list(pool_exec.map(work, pool))
 
+    log.warning("Slayd rasmlari: %s, qo'shildi=%d, Claude tekshiruvi=%s", stat, len(results), "yoqilgan" if ai else "o'chiq")
     added = 0
     for idx, path in results.items():
         slides[idx]["image"] = path
