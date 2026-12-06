@@ -106,6 +106,41 @@ _TOPIC_EN = {
     "elektr": "electricity", "magnit": "magnet", "atom": "atom", "molekula": "molecule",
     "o'zbekiston": "uzbekistan", "toshkent": "tashkent", "samarqand": "samarkand",
     "buyuk": "great", "ipak": "silk", "yo'li": "road",
+    # Dastur / Word mavzulari (so'zma-so'z tarjima xato rasm beradi!)
+    "dastur": "software", "dasturi": "software", "kompyuter dasturi": "computer software",
+    "hujjat": "document", "matn": "text document", "shrift": "font typography",
+    "abzats": "paragraph text", "ro'yxat": "document list", "formatlash": "text formatting",
+    "uslub": "document styles", "uslublar": "document styles", "interfeys": "software interface",
+    "lenta": "software toolbar", "sahifa": "document page", "jadval": "spreadsheet table",
+    "jadvallar": "spreadsheet table", "grafik": "chart graph", "grafiklar": "chart graph",
+    "rasm": "photo picture", "rasmlar": "photos", "diagramma": "diagram chart",
+    "kirish": "introduction computer", "tuzilma": "structure", "tuzilmasi": "structure",
+    "oynasi": "window screen", "panel": "panel", "tugma": "button",
+    "saqlash": "save document", "ochish": "open document", "yaratish": "create document",
+    "bosma": "print", "chop": "print", "fayl": "file document",
+}
+# Ibora lug'ati: ikki so'zli birikmalar birinchi tekshiriladi
+_PHRASE_EN = {
+    "word dasturi": "microsoft word document editing",
+    "word dasturiga": "microsoft word document editing",
+    "word interfeysi": "microsoft word interface",
+    "word imkoniyatlari": "microsoft word document",
+    "jadval yaratish": "spreadsheet table create",
+    "jadval bilan": "spreadsheet table",
+    "jadvallar bilan": "spreadsheet table",
+    "rasm va": "photo picture",
+    "rasm qo'shish": "insert photo picture",
+    "grafik yaratish": "chart graph create",
+    "matnni formatlash": "text formatting document",
+    "sahifa tuzilmasi": "document page layout",
+    "sahifa tuzilmas": "document page layout",
+    "uslublar va": "document styles",
+    "dasturiga kirish": "getting started software",
+    "dasturga kirish": "getting started software",
+    "interfeys elementlari": "software interface",
+    "hujjat boshqaruvi": "document management",
+    "matnni o'rash": "text wrapping document",
+    "hisob-kitob": "spreadsheet calculation",
 }
 
 
@@ -117,6 +152,13 @@ def _to_english_query(query):
     # Kirillchani lotinchaga o'giramiz
     trans = "".join(_CYR.get(ch, ch) for ch in low)
     trans = trans.replace("'", "").replace("`", "").replace("ʼ", "")
+    # Avval iboralar: "word dasturi" -> "microsoft word document editing"
+    # (so'zma-so'z "word" desak, harfli doska rasmlari chiqadi - xuddi EMOTIONS kabi)
+    for ph, en in _PHRASE_EN.items():
+        ph_t = ph.replace("'", "").replace("`", "")
+        if ph_t in trans:
+            rest = trans.replace(ph_t, "")
+            return (en + " " + _to_english_query(rest)).strip()
     words = re.findall(r"[a-z][a-z\-]+", trans)
     out = []
     for w in words:
@@ -230,6 +272,27 @@ def _acceptable(c):
         if ratio < 0.7 or ratio > 2.3:
             return False
     return True
+
+
+
+def _title_score(c, en_query):
+    """Nomzod sarlavhasi qidiruv so'ziga qanchalik mos: mos so'zlar soni.
+    0 = umuman aloqasi yo'q (shahar maydoni, stetoskop, EMOTIONS doskasi kabi)."""
+    if not en_query:
+        return 0
+    qwords = set(re.findall(r"[a-z][a-z\-]+", en_query.lower()))
+    stop = {"and", "the", "with", "for", "photo", "picture", "image", "background", "isolated"}
+    qwords -= stop
+    if not qwords:
+        return 1
+    title = (c.get("title") or "").lower()
+    twords = set(re.findall(r"[a-z][a-z\-]+", title))
+    hit = len(qwords & twords)
+    # Qisman moslik ham hisoblanadi (masalan, "tables" ~ "table")
+    for q in qwords:
+        if any(t.startswith(q[:5]) or q.startswith(t[:5]) for t in twords if len(t) >= 5 and len(q) >= 5):
+            hit += 0.5
+    return hit
 
 
 def _candidates(query):
@@ -427,7 +490,11 @@ def fill_images(data, img_dir, stamp, target):
                 continue
             last_group = group
             if ai is None:
-                pick = 0  # tekshiruv o'chiq (kalit yo'q yoki IMAGE_CHECK=0): eski usul
+                # Tekshiruv o'chiq bo'lsa ham birinchi chiqqan rasmni ko'r-ko'rona olma:
+                # sarlavhasi so'rovga eng mos nomzodni tanlaymiz, mos kelmasa slayd rasmsiz qoladi.
+                scores = [_title_score(c, _to_english_query(query)) for c, p in group]
+                best = max(range(len(group)), key=lambda i: scores[i])
+                pick = best if scores[best] > 0 else -1
             else:
                 try:
                     pick = ai.ai_pick_image(context, [(c["title"], _thumb_bytes(p)) for c, p in group], query)
@@ -464,15 +531,25 @@ def fill_images(data, img_dir, stamp, target):
         # Barcha raundlar tugadi, lekin tekshiruv hech birida ishlamadi:
         # yuklangan nomzodlardan birinchisini olamiz (rasmsizdan ko'ra yaxshi).
         if check_failed and last_group and os.path.exists(last_group[0][1]):
-            chosen_c, chosen_p = last_group[0]
-            _rm(final)
-            os.replace(chosen_p, final)
-            for c, p in last_group:
-                if p != chosen_p:
+            # Fallback ham ko'r-ko'rona emas: eng mos nomzodni olamiz.
+            fb_scores = [_title_score(c, _to_english_query(query)) for c, p in last_group]
+            fb_best = max(range(len(last_group)), key=lambda i: fb_scores[i])
+            if fb_scores[fb_best] <= 0:
+                # Hech biri mos emas - rasmsiz qolgan yaxshi, fayllarni tozalaymiz.
+                for c, p in last_group:
                     _rm(p)
                     with lock:
                         used.discard(c["key"])
-            results[idx] = final
+            else:
+                chosen_c, chosen_p = last_group[fb_best]
+                _rm(final)
+                os.replace(chosen_p, final)
+                for c, p in last_group:
+                    if p != chosen_p:
+                        _rm(p)
+                        with lock:
+                            used.discard(c["key"])
+                results[idx] = final
 
     with ThreadPoolExecutor(max_workers=4) as pool_exec:
         list(pool_exec.map(work, pool))
