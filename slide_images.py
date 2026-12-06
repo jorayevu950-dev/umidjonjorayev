@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-Slaydlar uchun rasm topuvchi (kalitsiz, bepul manbalar: Wikimedia Commons va Openverse).
+Slaydlar uchun rasm topuvchi. Manbalar (tartib bilan):
+  1) Pexels   - bepul kalit kerak: Railway Variables ga PEXELS_API_KEY (https://www.pexels.com/api/)
+  2) Pixabay  - bepul kalit kerak: PIXABAY_API_KEY (https://pixabay.com/api/docs/)
+  3) Wikimedia Commons va Openverse - kalitsiz
+Kalit berilmagan manba o'tkazib yuboriladi.
 
 fill_images(data, img_dir, stamp, target) - data["slides"] ichidagi har bir slaydning
 image_query'i bo'yicha rasm qidiradi, yuklaydi, kichraytiradi va slaydga "image" sifatida qo'shadi.
@@ -34,8 +38,10 @@ _BAD_WORDS = re.compile(
 )
 
 
-def _http_get(url, timeout=HTTP_TIMEOUT, limit=MAX_DOWNLOAD):
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+def _http_get(url, timeout=HTTP_TIMEOUT, limit=MAX_DOWNLOAD, headers=None):
+    hdr = {"User-Agent": USER_AGENT, "Accept": "*/*"}
+    hdr.update(headers or {})
+    req = urllib.request.Request(url, headers=hdr)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = resp.read(limit + 1)
     if len(data) > limit:
@@ -43,13 +49,67 @@ def _http_get(url, timeout=HTTP_TIMEOUT, limit=MAX_DOWNLOAD):
     return data
 
 
-def _json_get(url):
-    return json.loads(_http_get(url, limit=2 * 1024 * 1024).decode("utf-8", "replace"))
+def _json_get(url, headers=None):
+    return json.loads(_http_get(url, limit=2 * 1024 * 1024, headers=headers).decode("utf-8", "replace"))
+
+
+def _api_key(name):
+    """Kalit Railway o'zgaruvchisidan yoki keys.txt dan olinadi."""
+    val = os.environ.get(name, "").strip()
+    if val:
+        return val
+    try:
+        import config
+
+        return str(config._get(name) or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 # ---------------------------------------------------------------------------
 # Qidiruv manbalari
 # ---------------------------------------------------------------------------
+def _search_pexels(query, limit=12):
+    key = _api_key("PEXELS_API_KEY")
+    if not key:
+        return []
+    params = {"query": query, "per_page": str(limit), "orientation": "landscape"}
+    data = _json_get("https://api.pexels.com/v1/search?" + urllib.parse.urlencode(params),
+                     headers={"Authorization": key})
+    out = []
+    for p in data.get("photos") or []:
+        src = p.get("src") or {}
+        url = src.get("large") or src.get("medium") or src.get("original")
+        if not url:
+            continue
+        out.append({
+            "key": "px:" + str(p.get("id")), "title": p.get("alt") or query,
+            "w": int(p.get("width") or 0), "h": int(p.get("height") or 0),
+            "url": url, "alt_url": src.get("medium"),
+        })
+    return out
+
+
+def _search_pixabay(query, limit=12):
+    key = _api_key("PIXABAY_API_KEY")
+    if not key:
+        return []
+    params = {"key": key, "q": query[:100], "image_type": "photo", "per_page": str(max(3, limit)),
+              "safesearch": "true", "orientation": "horizontal"}
+    data = _json_get("https://pixabay.com/api/?" + urllib.parse.urlencode(params))
+    out = []
+    for h in data.get("hits") or []:
+        url = h.get("largeImageURL") or h.get("webformatURL")
+        if not url:
+            continue
+        out.append({
+            "key": "pb:" + str(h.get("id")), "title": h.get("tags") or query,
+            "w": int(h.get("imageWidth") or 0), "h": int(h.get("imageHeight") or 0),
+            "url": url, "alt_url": h.get("webformatURL"),
+        })
+    return out
+
+
 def _search_wikimedia(query, limit=10):
     params = {
         "action": "query", "format": "json", "generator": "search",
@@ -109,11 +169,13 @@ def _acceptable(c):
 
 def _candidates(query):
     found = []
-    for fn in (_search_wikimedia, _search_openverse):
+    for fn in (_search_pexels, _search_pixabay, _search_wikimedia, _search_openverse):
         try:
             found.extend(c for c in fn(query) if _acceptable(c))
         except Exception as exc:  # noqa: BLE001
-            log.info("Rasm qidiruvi xato (%s): %s", fn.__name__, exc)
+            log.warning("Rasm qidiruvi xato (%s): %s", fn.__name__, exc)
+        if len(found) >= 9:      # yetarli nomzod bor - sekin manbalarni so'ramaymiz
+            break
     return found
 
 
