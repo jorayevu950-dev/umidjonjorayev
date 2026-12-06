@@ -96,3 +96,45 @@ def render(tex, color="1B2A41", out_dir=None, size=BASE_PT):
         except OSError:
             pass
         return None
+
+
+# ---------------------------------------------------------------------------
+# Zaxira: matplotlib yo'q bo'lsa formulani o'qiladigan matn ko'rinishiga keltiradi
+# ---------------------------------------------------------------------------
+_SYMBOLS = {
+    "infty": "\u221e", "sum": "\u2211", "prod": "\u220f", "int": "\u222b", "to": "\u2192", "rightarrow": "\u2192",
+    "leq": "\u2264", "le": "\u2264", "geq": "\u2265", "ge": "\u2265", "neq": "\u2260", "ne": "\u2260",
+    "pm": "\u00b1", "cdot": "\u00b7", "times": "\u00d7", "ldots": "\u2026", "cdots": "\u2026", "dots": "\u2026",
+    "partial": "\u2202", "approx": "\u2248", "in": "\u2208", "forall": "\u2200", "exists": "\u2203",
+    "alpha": "\u03b1", "beta": "\u03b2", "gamma": "\u03b3", "delta": "\u03b4", "epsilon": "\u03b5", "varepsilon": "\u03b5",
+    "theta": "\u03b8", "lambda": "\u03bb", "mu": "\u03bc", "pi": "\u03c0", "sigma": "\u03c3", "phi": "\u03c6",
+    "omega": "\u03c9", "rho": "\u03c1", "tau": "\u03c4", "eta": "\u03b7", "Delta": "\u0394", "Sigma": "\u03a3",
+    "Omega": "\u03a9", "Pi": "\u03a0", "Phi": "\u03a6", "nabla": "\u2207",
+}
+_FUNC_NAMES = ("sin", "cos", "tan", "cot", "ln", "log", "exp", "lim", "max", "min", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh")
+
+
+def to_text(tex):
+    """LaTeX -> oddiy matn (yuqori/pastki indekslar _ va ^ bilan, keyin slaydda haqiqiy indeksga aylanadi)."""
+    s = normalize(tex)
+    for _ in range(5):  # ichma-ich qavslar: avval indekslar, so'ng kasr va ildiz
+        s = re.sub(r"([_^])\{([^{}]*)\}", r"\1(\2)", s)
+        s = re.sub(r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", lambda m: "(%s)/(%s)" % (m.group(1), m.group(2)), s)
+        s = re.sub(r"\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}", lambda m: "%s-darajali ildiz(%s)" % (m.group(1), m.group(2)), s)
+        s = re.sub(r"\\sqrt\s*\{([^{}]*)\}", lambda m: "\u221a(%s)" % m.group(1), s)
+    s = re.sub(r"\\(?:left|right|big|Big)\s*", "", s)
+    s = re.sub(r"\\[,;:! ]|\\quad|\\qquad", " ", s)
+    s = re.sub(r"\\(?:mathrm|text|mathbf|operatorname)\s*\{([^{}]*)\}", r"\1", s)
+    s = re.sub(r"\\overline\s*\{([^{}]*)\}", lambda m: m.group(1) + "\u0305", s)
+    s = re.sub(r"\\vec\s*\{([^{}]*)\}", lambda m: m.group(1) + "\u20d7", s)
+
+    def cmd(m):
+        name = m.group(1)
+        if name in _SYMBOLS:
+            return _SYMBOLS[name]
+        return name
+
+    s = re.sub(r"\\([A-Za-z]+)", cmd, s)
+    s = re.sub(r"([_^])\{([^{}]*)\}", r"\1(\2)", s)
+    s = s.replace("{", "").replace("}", "").replace("\\", "")
+    return re.sub(r"\s+", " ", s).strip()

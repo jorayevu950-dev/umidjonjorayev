@@ -780,6 +780,8 @@ def _pull_formulas(bullets):
     for b in bullets:
         def grab(m):
             f = (m.group(1) or m.group(2) or "").strip()
+            if f and "@" not in f and "\\" not in f and len(f) <= 24:
+                return f            # oddiy ifoda (S_n, a_1+a_2): gap ichida qoladi, slaydda indeks bo'lib chiziladi
             if f:
                 found.append(f)
             return "(formula)"
@@ -788,13 +790,26 @@ def _pull_formulas(bullets):
     return clean, found
 
 
+def _plot(value):
+    """Matematik grafik tavsifi: faqat hisoblanadigan va to'g'ri bo'lsagina qaytariladi (plot_img tekshiradi)."""
+    if not isinstance(value, dict):
+        return None
+    try:
+        import plot_img
+
+        return plot_img.validate(value)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _slide_extras(raw):
-    """Slayd maydonlari: takeaway, notes, chart, formulas."""
+    """Slayd maydonlari: takeaway, notes, chart, formulas, plot."""
     return {
-        "takeaway": _s(raw.get("takeaway"), 110),
+        "takeaway": _s(raw.get("takeaway"), 150),
         "notes": _s(raw.get("notes"), 600),
         "chart": _chart(raw.get("chart")),
         "formulas": _formulas(raw.get("formulas")),
+        "plot": _plot(raw.get("plot")),
     }
 
 
@@ -1438,7 +1453,11 @@ _SLIDE_RULES = """Har bir slayd uchun:
 - bullets: 3-4 punkt. HAR PUNKT shaklida: qisqa kalit ibora (1-3 so'z), nuqta, so'ng 1-2 gapli aniq izoh (jami 14-26 so'z). Masalan: «Mahalliylashtirish. Ehtiyot qismlarning katta qismi mamlakat ichida ishlab chiqariladi.» Punktlar aniq bo'lsin: atama, nom, haqiqiy fakt, mexanizm yoki xulosa; bir fikrni takrorlama.
 - punktlar ichida formula, LaTeX yoki «$» belgisini YOZMA: formulani so'z bilan ayt (masalan «geometrik qator yig'indisi formulasi»), uning to'liq ko'rinishini esa formulas maydoniga yoz.
 - formulas: 0-2 ta. FAQAT matematika, fizika, kimyo va texnika fanlarida shu slaydning asosiy, TO'G'RI va to'liq formulasi LaTeX ko'rinishida, lekin teskari chiziq o'rniga «@» belgisini ishlat, dollar belgisi qo'yma. Masalan: «@sum_{n=1}^{@infty} a_n», «S=@frac{a}{1-q}», «@lim_{n@to@infty}@left|@frac{a_{n+1}}{a_n}@right|<1». Formula kerak bo'lmagan fanlarda BO'SH ro'yxat.
-- takeaway: slaydning bitta asosiy xabari, 6-14 so'zli to'liq gap.
+- punkt matnida indeks va darajani shunday yoz: a_n, S_n, x^2, a_(n+1), q^(n-1), (-1)^(n-1); tengsizlikni <=, >= bilan yoz. Qavs ichidagi indeks yoki daraja uchun qavs ishlat.
+- plot: odatda null. FAQAT matematika yoki fizika slaydida tushunchani grafik aniq ko'rsatsa (qator yaqinlashishi, funksiya, integral ostidagi yuza). Grafikni sen EMAS, dastur hisoblab chizadi, sen faqat formulani ber: {"kind": "sequence", "title": "...", "term": "1/n", "n": [1, 20], "limit": null} (qator hadlari va qismiy yig'indilari; limit faqat aniq bilsang, masalan geometrik qator uchun 1) yoki {"kind": "function", "title": "...", "x": [1, 6], "curves": [{"expr": "1/x", "label": "y=1/x"}], "shade": [1, 6]} (shade - birinchi egri chiziq ostidagi yuza, ixtiyoriy). Ifodada faqat x yoki n, + - * / ** ( ) va sin cos tan exp log sqrt abs factorial pi e. Grafik slayd mazmuniga ANIQ mos bo'lsin. Butun taqdimotda ko'pi bilan 3-4 ta, qolganida null.
+- Agar slayd sarlavhasida «misol» yoki «masala» bo'lsa, kamida bitta ANIQ sonli misol ber (aniq qator/funksiya va uning natijasi).
+- Slaydlar bir-birini takrorlamasin: har slayd boshqa slaydlarda aytilmagan yangi ma'lumot bersin.
+- takeaway: slaydning bitta asosiy xabari, 6-14 so'zli to'liq gap (kesilmagan, 110 belgigacha).
 - notes: ma'ruzachi uchun 2-4 gapli nutq matni (45-80 so'z): slaydni qanday tushuntirish, qo'shimcha misol yoki fakt.
 - stats: 0-3 ta ko'rsatkich {value, label}. FAQAT haqiqatan ishonchli, keng ma'lum yoki manba matnida bor raqamlar. Ishonching komil bo'lmasa BO'SH ro'yxat: raqam o'ylab topma. value 1-12 belgi («70 %», «66 t»), label 2-6 so'z.
 - chart: odatda null. FAQAT shu slaydda ishonchli, taqqoslanadigan real raqamlar bo'lsa va butun taqdimotda ko'pi bilan 1-2 ta slaydda: {"type": "bar|line|pie", "title": "...", "labels": ["..."], "values": [son], "unit": "%"} (2-7 ta nuqta). Ishonching komil bo'lmasa null.
@@ -1446,7 +1465,7 @@ _SLIDE_RULES = """Har bir slayd uchun:
 TAQIQ: «katta ahamiyatga ega», «dolzarb hisoblanadi» kabi bo'sh gaplar; o'ylab topilgan statistika."""
 
 _SLIDE_JSON = ('JSON: {"slides": [{"title": "{title}", "bullets": ["..."], "takeaway": "...", "notes": "...", '
-               '"stats": [{"value": "...", "label": "..."}], "chart": null, "formulas": [], '
+               '"stats": [{"value": "...", "label": "..."}], "chart": null, "formulas": [], "plot": null, '
                '"image_query": "...", "image_caption": "..."}]}')
 
 
@@ -1514,13 +1533,18 @@ SLAYDLAR:
         extra = _pmap(lambda t: _slide_one(topic, t, must, lang), missing[:8], min(4, len(missing[:8]) or 1))
         slides.extend(x for x in extra if x)
 
-    # Diagramma: butun taqdimotda ko'pi bilan 2 ta
+    # Diagramma: butun taqdimotda ko'pi bilan 2 ta, hisoblangan grafik: ko'pi bilan 4 ta
     seen = 0
+    seen_plot = 0
     for s_ in slides:
         if s_.get("chart"):
             seen += 1
             if seen > 2:
                 s_["chart"] = None
+        if s_.get("plot"):
+            seen_plot += 1
+            if seen_plot > 4 or s_.get("chart"):
+                s_["plot"] = None
     return slides
 
 
