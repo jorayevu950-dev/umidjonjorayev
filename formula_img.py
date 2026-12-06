@@ -48,6 +48,8 @@ def normalize(tex):
     s = re.sub(r"@([A-Za-z]+)", r"\\\1", s)
     s = re.sub(r"@(?=[,;:!{}| ])", r"\\", s)
     s = s.replace("\\dfrac", "\\frac").replace("\\tfrac", "\\frac")
+    # AI ba'zan «lim_{n->inf}» ni «limn\to\infty» deb yozadi: tiklaymiz
+    s = re.sub(r"\\lim([A-Za-z])\\to\s*(\\infty|[0-9A-Za-z+\-]+)", r"\\lim_{\1\\to \2}", s)
     s = re.sub(r"\\(displaystyle|textstyle|scriptstyle|limits|nolimits|big|Big|bigg|Bigg)\b\s*", "", s)
     s = re.sub(r"\\(left|right)\.", "", s) if "\\left\\{" not in s else s
     s = _CASES.sub(_cases, s)
@@ -114,13 +116,25 @@ _SYMBOLS = {
 _FUNC_NAMES = ("sin", "cos", "tan", "cot", "ln", "log", "exp", "lim", "max", "min", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh")
 
 
+_SUPERS = {"0": "\u2070", "1": "\u00b9", "2": "\u00b2", "3": "\u00b3", "4": "\u2074", "5": "\u2075", "6": "\u2076",
+           "7": "\u2077", "8": "\u2078", "9": "\u2079", "n": "\u207f", "i": "\u2071"}
+
+
+def _root_index(idx):
+    """sqrt[n]{x}: ildiz darajasi yuqori indeks shaklida (ⁿ√, ³√)."""
+    idx = str(idx).strip()
+    if idx and all(c in _SUPERS for c in idx):
+        return "".join(_SUPERS[c] for c in idx)
+    return "^(" + idx + ")"
+
+
 def to_text(tex):
     """LaTeX -> oddiy matn (yuqori/pastki indekslar _ va ^ bilan, keyin slaydda haqiqiy indeksga aylanadi)."""
     s = normalize(tex)
     for _ in range(5):  # ichma-ich qavslar: avval indekslar, so'ng kasr va ildiz
         s = re.sub(r"([_^])\{([^{}]*)\}", r"\1(\2)", s)
         s = re.sub(r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", lambda m: "(%s)/(%s)" % (m.group(1), m.group(2)), s)
-        s = re.sub(r"\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}", lambda m: "%s-darajali ildiz(%s)" % (m.group(1), m.group(2)), s)
+        s = re.sub(r"\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}", lambda m: _root_index(m.group(1)) + "\u221a(%s)" % m.group(2), s)
         s = re.sub(r"\\sqrt\s*\{([^{}]*)\}", lambda m: "\u221a(%s)" % m.group(1), s)
     s = re.sub(r"\\(?:left|right|big|Big)\s*", "", s)
     s = re.sub(r"\\[,;:! ]|\\quad|\\qquad", " ", s)

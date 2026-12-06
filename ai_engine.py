@@ -774,10 +774,38 @@ def _formulas(value, max_items=2):
 _FORMULA_IN_TEXT = re.compile(r"\$\$(.+?)\$\$|\$([^$\n]{2,160}?)\$", re.S)
 
 
+def _pull_loose(text):
+    """Dollarsiz yozilib qolgan «@lim @sqrt...» kabi LaTeX bo'lagini topib, formulaga ajratadi."""
+    if "@" not in text or "$" in text:
+        return text, None
+    toks = text.split(" ")
+
+    def mathy(t):
+        return "@" in t or bool(re.search(r"[_^{}\\|=<>]", t))
+
+    idx = [i for i, t in enumerate(toks) if "@" in t]
+    first, last = idx[0], idx[-1]
+    while last + 1 < len(toks) and (mathy(toks[last + 1]) or re.fullmatch(r"[A-Za-z0-9]{1,2}", toks[last + 1])):
+        last += 1
+    while first - 1 >= 0 and mathy(toks[first - 1]):
+        first -= 1
+    formula = " ".join(toks[first:last + 1])
+    tail = re.search(r"[,.;:]+$", formula)
+    punct = tail.group(0) if tail else ""
+    formula = formula.rstrip(",.;:").strip()
+    if len(formula) < 3:
+        return text, None
+    rebuilt = toks[:first] + ["(formula)" + punct] + toks[last + 1:]
+    return " ".join(rebuilt), formula
+
+
 def _pull_formulas(bullets):
     """Punkt ichiga yozilib qolgan $...$ formulalarni ajratib oladi (slaydda alohida chiziladi)."""
     found, clean = [], []
     for b in bullets:
+        b, loose = _pull_loose(str(b))
+        if loose:
+            found.append(loose)
         def grab(m):
             f = (m.group(1) or m.group(2) or "").strip()
             if f and "@" not in f and "\\" not in f and len(f) <= 24:
@@ -1452,9 +1480,9 @@ JSON: {{"titles": ["...", "..."]}}"""
 _SLIDE_RULES = """Har bir slayd uchun:
 - bullets: 3-4 punkt. HAR PUNKT shaklida: qisqa kalit ibora (1-3 so'z), nuqta, so'ng 1-2 gapli aniq izoh (jami 14-26 so'z). Masalan: «Mahalliylashtirish. Ehtiyot qismlarning katta qismi mamlakat ichida ishlab chiqariladi.» Punktlar aniq bo'lsin: atama, nom, haqiqiy fakt, mexanizm yoki xulosa; bir fikrni takrorlama.
 - punktlar ichida formula, LaTeX yoki «$» belgisini YOZMA: formulani so'z bilan ayt (masalan «geometrik qator yig'indisi formulasi»), uning to'liq ko'rinishini esa formulas maydoniga yoz.
-- formulas: 0-2 ta. FAQAT matematika, fizika, kimyo va texnika fanlarida shu slaydning asosiy, TO'G'RI va to'liq formulasi LaTeX ko'rinishida, lekin teskari chiziq o'rniga «@» belgisini ishlat, dollar belgisi qo'yma. Masalan: «@sum_{n=1}^{@infty} a_n», «S=@frac{a}{1-q}», «@lim_{n@to@infty}@left|@frac{a_{n+1}}{a_n}@right|<1». Formula kerak bo'lmagan fanlarda BO'SH ro'yxat.
+- formulas: 0-2 ta. FAQAT matematika, fizika, kimyo va texnika fanlarida shu slaydning asosiy, TO'G'RI va to'liq formulasi LaTeX ko'rinishida, lekin teskari chiziq o'rniga «@» belgisini ishlat, dollar belgisi qo'yma. Masalan: «@sum_{n=1}^{@infty} a_n», «S=@frac{a}{1-q}», «@lim_{n@to@infty}@left|@frac{a_{n+1}}{a_n}@right|<1». Formula kerak bo'lmagan fanlarda BO'SH ro'yxat. Formulani FAQAT shu maydonga yoz, punkt matniga «@» belgili LaTeX yozma. Indeks va ildizni to'liq yoz: «@lim_{n@to@infty} @sqrt[n]{|a_n|} = q».
 - punkt matnida indeks va darajani shunday yoz: a_n, S_n, x^2, a_(n+1), q^(n-1), (-1)^(n-1); tengsizlikni <=, >= bilan yoz. Qavs ichidagi indeks yoki daraja uchun qavs ishlat.
-- plot: odatda null. FAQAT matematika yoki fizika slaydida tushunchani grafik aniq ko'rsatsa (qator yaqinlashishi, funksiya, integral ostidagi yuza). Grafikni sen EMAS, dastur hisoblab chizadi, sen faqat formulani ber: {"kind": "sequence", "title": "...", "term": "1/n", "n": [1, 20], "limit": null} (qator hadlari va qismiy yig'indilari; limit faqat aniq bilsang, masalan geometrik qator uchun 1) yoki {"kind": "function", "title": "...", "x": [1, 6], "curves": [{"expr": "1/x", "label": "y=1/x"}], "shade": [1, 6]} (shade - birinchi egri chiziq ostidagi yuza, ixtiyoriy). Ifodada faqat x yoki n, + - * / ** ( ) va sin cos tan exp log sqrt abs factorial pi e. Grafik slayd mazmuniga ANIQ mos bo'lsin. Butun taqdimotda ko'pi bilan 3-4 ta, qolganida null.
+- plot: odatda null. FAQAT matematika yoki fizika slaydida tushunchani grafik aniq ko'rsatsa (qator yaqinlashishi, funksiya, integral ostidagi yuza). Grafikni sen EMAS, dastur hisoblab chizadi, sen faqat formulani ber: {"kind": "sequence", "title": "...", "term": "1/n", "n": [1, 20], "limit": null} (qator hadlari va qismiy yig'indilari; limit faqat aniq bilsang, masalan geometrik qator uchun 1) yoki {"kind": "function", "title": "...", "x": [1, 6], "curves": [{"expr": "1/x", "label": "y=1/x"}], "shade": [1, 6]} (shade - birinchi egri chiziq ostidagi yuza, ixtiyoriy). Ifodada faqat x yoki n, + - * / ** ( ) va sin cos tan exp log sqrt abs factorial pi e. Grafik slayd mazmuniga ANIQ mos bo'lsin. Matematika yoki fizika mavzusida slaydlarning kamida yarmiga grafik ber (tushunchani ko'rsata oladigan har bir slaydga), ko'pi bilan 7 ta; tushunchani grafik bilan ko'rsatib bo'lmaydigan slaydda null.
 - Agar slayd sarlavhasida «misol» yoki «masala» bo'lsa, kamida bitta ANIQ sonli misol ber (aniq qator/funksiya va uning natijasi).
 - Slaydlar bir-birini takrorlamasin: har slayd boshqa slaydlarda aytilmagan yangi ma'lumot bersin.
 - takeaway: slaydning bitta asosiy xabari, 6-14 so'zli to'liq gap (kesilmagan, 110 belgigacha).
@@ -1543,7 +1571,7 @@ SLAYDLAR:
                 s_["chart"] = None
         if s_.get("plot"):
             seen_plot += 1
-            if seen_plot > 4 or s_.get("chart"):
+            if seen_plot > 7 or s_.get("chart"):
                 s_["plot"] = None
     return slides
 

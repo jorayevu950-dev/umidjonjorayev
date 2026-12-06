@@ -16,8 +16,9 @@ import threading
 from lxml import etree
 import i18n
 from pptx import Presentation
-from pptx.chart.data import CategoryChartData
-from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION, XL_MARKER_STYLE
+from pptx.chart.data import CategoryChartData, XyChartData
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION, XL_MARKER_STYLE, XL_TICK_LABEL_POSITION
+from pptx.enum.dml import MSO_LINE
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
@@ -1053,16 +1054,102 @@ def _prepare_side(item, w, h, text_hex, muted, grid, palette):
                 forms.append(("txt", t))
     plot = None
     spec = item.get("plot")
-    if spec and fx_dir and _plot_mod is not None:
-        band = 1.2 if forms else 0.0
-        pw, ph = w - 0.4, h - 0.4 - (band + 0.1 if forms else 0.0)
-        r = _plot_mod.render(spec, pw, ph, palette, text_hex, muted, grid, fx_dir)
-        if r:
-            plot = r
+    if spec and _plot_mod is not None:
+        plot = _plot_mod.validate(spec)
+        if plot:
             forms = forms[:1]
     if not forms and not plot:
         return None
-    return {"forms": forms, "plot": plot, "w": w, "h": h}
+    return {"forms": forms, "plot": plot, "w": w, "h": h, "palette": palette, "muted": muted, "grid": grid}
+
+
+def _native_plot(slide, spec, left, top, w, h, colors, text, muted, grid, font):
+    """Hisoblangan grafik: PowerPoint'ning o'z (tahrirlanadigan) XY diagrammasi. Tashqi kutubxona kerak emas."""
+    d = _plot_mod.data(spec)
+    title = spec.get("title") or ""
+    head = 0.0
+    if title:
+        head = 0.55
+        _textbox(slide, left + 0.1, top, w - 0.2, head, title, size=14, bold=True, color=text,
+                 anchor=MSO_ANCHOR.MIDDLE, font=font)
+    cd = XyChartData()
+    roles = []
+    for name, role, pts in d["series"]:
+        s = cd.add_series(name)
+        for x, y in pts:
+            s.add_data_point(x, y)
+        roles.append(role)
+    gf = slide.shapes.add_chart(XL_CHART_TYPE.XY_SCATTER_LINES, Inches(left), Inches(top + head),
+                                Inches(w), Inches(max(1.2, h - head)), cd)
+    chart = gf.chart
+    chart.font.size = Pt(11)
+    chart.font.name = font
+    chart.font.color.rgb = _c(text)
+    chart.has_title = False
+    cols = [_c(x) for x in colors]
+    ncurve = 0
+    for ser, role in zip(chart.plots[0].series, roles):
+        ser.smooth = False
+        if role == "terms":
+            ser.format.line.fill.background()
+            col = cols[1 % len(cols)]
+            ser.marker.style = XL_MARKER_STYLE.CIRCLE
+            ser.marker.size = 7
+            ser.marker.format.fill.solid()
+            ser.marker.format.fill.fore_color.rgb = col
+            ser.marker.format.line.color.rgb = col
+        elif role == "sums":
+            col = cols[0]
+            ser.format.line.color.rgb = col
+            ser.format.line.width = Pt(2.5)
+            ser.marker.style = XL_MARKER_STYLE.CIRCLE
+            ser.marker.size = 6
+            ser.marker.format.fill.solid()
+            ser.marker.format.fill.fore_color.rgb = col
+            ser.marker.format.line.color.rgb = col
+        elif role == "limit":
+            col = cols[2 % len(cols)]
+            ser.format.line.color.rgb = col
+            ser.format.line.width = Pt(2)
+            ser.format.line.dash_style = MSO_LINE.DASH
+            ser.marker.style = XL_MARKER_STYLE.NONE
+        elif role == "curve":
+            col = cols[ncurve % min(3, len(cols))]
+            ncurve += 1
+            ser.format.line.color.rgb = col
+            ser.format.line.width = Pt(3)
+            ser.marker.style = XL_MARKER_STYLE.NONE
+        else:  # point
+            col = cols[2 % len(cols)]
+            ser.format.line.fill.background()
+            ser.marker.style = XL_MARKER_STYLE.CIRCLE
+            ser.marker.size = 9
+            ser.marker.format.fill.solid()
+            ser.marker.format.fill.fore_color.rgb = col
+            ser.marker.format.line.color.rgb = col
+    xa, ya = chart.category_axis, chart.value_axis
+    xa.minimum_scale, xa.maximum_scale = d["xrange"]
+    xa.major_unit = d["xstep"]
+    ya.minimum_scale, ya.maximum_scale = d["yrange"]
+    ya.major_unit = d["ystep"]
+    xa.has_major_gridlines = False
+    ya.has_major_gridlines = True
+    ya.major_gridlines.format.line.color.rgb = _c(grid)
+    for ax in (xa, ya):
+        ax.tick_labels.font.size = Pt(11)
+        ax.tick_labels.font.color.rgb = _c(muted)
+        ax.format.line.color.rgb = _c(muted)
+        ax.tick_label_position = XL_TICK_LABEL_POSITION.LOW
+        ax.tick_labels.number_format = "General"
+        ax.tick_labels.number_format_is_linked = False
+    if len(roles) > 1:
+        chart.has_legend = True
+        chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+        chart.legend.include_in_layout = False
+        chart.legend.font.size = Pt(11)
+        chart.legend.font.color.rgb = _c(text)
+    else:
+        chart.has_legend = False
 
 
 def _draw_formula_entry(slide, entry, x, y, w, h, text_hex, font):
@@ -1091,15 +1178,12 @@ def _draw_side(slide, side, left, top, card_fill, shadow, radius, text_hex, font
         _rect(slide, left, top, w, h, card_fill, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=radius)
     forms, plot = side["forms"], side["plot"]
     if plot:
-        path, pw, ph = plot
-        y0 = top + 0.2
+        y0 = top + 0.15
         if forms:
             _draw_formula_entry(slide, forms[0], left + 0.3, y0, w - 0.6, 1.2, text_hex, font)
             y0 += 1.3
-        try:
-            slide.shapes.add_picture(path, Inches(left + (w - pw) / 2), Inches(y0), Inches(pw), Inches(ph))
-        except Exception:  # noqa: BLE001
-            pass
+        _native_plot(slide, plot, left + 0.15, y0, w - 0.3, top + h - 0.15 - y0, side["palette"], text_hex,
+                     side["muted"], side["grid"], font)
         return
     n = len(forms)
     pad_x, pad_y, gap = 0.35, 0.3, 0.3
