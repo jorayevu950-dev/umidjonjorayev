@@ -759,104 +759,118 @@ def _chart(value):
             "values": nums, "unit": _s(value.get("unit"), 10)}
 
 
+_FORMULA_KEYS = ("latex", "formula", "tex", "expression", "expr", "text")
+_EXPLAIN_KEYS = ("explanation", "izoh", "description", "desc", "note", "meaning")
+
+
+def _is_prose_formula(t):
+    try:
+        import formula_img
+        return formula_img.is_prose(t)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _formula_parts(value, max_items=2):
+    """Slayd formulalari: (formulalar, izohlar). AI ro'yxat ichida satr ham, {"latex", "explanation"} ham,
+    formula bilan birga izoh gapini ham berishi mumkin: formula faqat formula bo'lib qoladi, izoh ajratiladi."""
+    if isinstance(value, (str, dict)):
+        value = [value]
+    forms, notes = [], []
+    for f in (value or []):
+        expl = ""
+        if isinstance(f, dict):
+            expl = next((str(f[k]) for k in _EXPLAIN_KEYS if f.get(k)), "")
+            f = next((f[k] for k in _FORMULA_KEYS if f.get(k)), "")
+        t = re.sub(r"\s+", " ", str(f or "")).strip().strip("$").strip()
+        if not (2 <= len(t) <= 220):
+            continue
+        if _is_prose_formula(t):          # bu formula emas, izoh gap
+            notes.append(t)
+            continue
+        if t not in forms:
+            forms.append(t)
+            if expl:
+                notes.append(re.sub(r"\s+", " ", expl).strip())
+    return forms[:max_items], notes
+
+
 def _formulas(value, max_items=2):
     """Slayd formulalari (LaTeX, '@' belgili): faqat o'qiladigan, o'rtacha uzunlikdagilar."""
-    if isinstance(value, str):
-        value = [value]
-    out = []
-    for f in (value or []):
-        t = re.sub(r"\s+", " ", str(f or "")).strip().strip("$").strip()
-        if 2 <= len(t) <= 220 and t not in out:
-            out.append(t)
-    return out[:max_items]
+    return _formula_parts(value, max_items)[0]
+
+
+def _takeaway(value, limit=150):
+    """Slaydning asosiy xabari: to'liq gap bo'lsin. Uzun bo'lsa gap oxirida kesiladi, aks holda olib tashlanadi
+    (so'z o'rtasida «…» bilan kesilgan gap chiqmasin)."""
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "), cut.rfind("; "))
+    return cut[:end + 1].rstrip(";") if end > limit * 0.45 else ""
+
+
+def _merge_label_pairs(items):
+    """AI ba'zan «kalit ibora.» va uning izohini ALOHIDA elementlar qilib beradi
+    (["Statik yuk.", "Vagon kuzovi ...", "Dinamik yuk.", ...]). Bunday juftliklarni bitta punktga birlashtiradi."""
+    n = len(items)
+    if n < 4:
+        return items
+
+    def is_label(t):
+        t = t.strip()
+        return len(t.split()) <= 5 and len(t) <= 50 and t[-1:] in ".:"
+
+    pairs = [(items[i], items[i + 1]) for i in range(0, n - 1, 2)]
+    good = sum(1 for a, b in pairs if is_label(a) and not is_label(b) and len(b.split()) >= 5)
+    if good < 2 or good < len(pairs) * 0.7:
+        return items
+    merged = [(a.rstrip() + " " + b.lstrip()).strip() for a, b in pairs if is_label(a) and not is_label(b)]
+    return merged or items
 
 
 _FORMULA_IN_TEXT = re.compile(r"\$\$(.+?)\$\$|\$([^$\n]{2,160}?)\$", re.S)
 
 
-def _pull_loose(text):
-    """Dollarsiz yozilib qolgan «@lim @sqrt...» kabi LaTeX bo'lagini topib, formulaga ajratadi."""
-    if "@" not in text or "$" in text:
-        return text, None
-    toks = text.split(" ")
-
-    def mathy(t):
-        return "@" in t or bool(re.search(r"[_^{}\\|=<>]", t))
-
-    idx = [i for i, t in enumerate(toks) if "@" in t]
-    first, last = idx[0], idx[-1]
-    while last + 1 < len(toks) and (mathy(toks[last + 1]) or re.fullmatch(r"[A-Za-z0-9]{1,2}", toks[last + 1])):
-        last += 1
-    while first - 1 >= 0 and mathy(toks[first - 1]):
-        first -= 1
-    formula = " ".join(toks[first:last + 1])
-    tail = re.search(r"[,.;:]+$", formula)
-    punct = tail.group(0) if tail else ""
-    formula = formula.rstrip(",.;:").strip()
-    if len(formula) < 3:
-        return text, None
-    rebuilt = toks[:first] + ["(formula)" + punct] + toks[last + 1:]
-    return " ".join(rebuilt), formula
+def _formula_as_text(f):
+    """Formulaning o'qiladigan oddiy matni (Σ(n=1..∞) aₙ); bo'lmasa bo'sh qator."""
+    try:
+        import formula_img
+        return formula_img.to_text(f)
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _pull_formulas(bullets):
-    """Punkt ichiga yozilib qolgan $...$ formulalarni ajratib oladi (slaydda alohida chiziladi)."""
+    """Punkt ichiga yozilib qolgan $...$ formulalarni ajratib oladi (slaydda alohida chiziladi).
+    Punktning o'zida formula o'qiladigan matn bo'lib qoladi («(formula)» degan bo'sh belgi emas)."""
     found, clean = [], []
     for b in bullets:
-        b, loose = _pull_loose(str(b))
-        if loose:
-            found.append(loose)
         def grab(m):
             f = (m.group(1) or m.group(2) or "").strip()
-            if f and "@" not in f and "\\" not in f and len(f) <= 24:
-                return f            # oddiy ifoda (S_n, a_1+a_2): gap ichida qoladi, slaydda indeks bo'lib chiziladi
             if f:
                 found.append(f)
+                txt = _formula_as_text(f)
+                if txt and len(txt) <= 70:
+                    return txt
             return "(formula)"
         text = _FORMULA_IN_TEXT.sub(grab, str(b))
         clean.append(re.sub(r"\s{2,}", " ", text).strip())
     return clean, found
 
 
-def _plot(value):
-    """Matematik grafik tavsifi: faqat hisoblanadigan va to'g'ri bo'lsagina qaytariladi (plot_img tekshiradi)."""
-    if not isinstance(value, dict):
-        return None
-    try:
-        import plot_img
-
-        return plot_img.validate(value)
-    except Exception:  # noqa: BLE001
-        return None
-
-
-def _diagram(value):
-    """Sxema: {"kind": "stack"|"flow", "title": "...", "items": [{"label": "...", "note": "..."}]}, 3-5 band."""
-    if not isinstance(value, dict):
-        return None
-    kind = str(value.get("kind") or "").lower().strip()
-    items = []
-    for it in (value.get("items") or [])[:5]:
-        if isinstance(it, dict):
-            label, note = _s(it.get("label"), 28), _s(it.get("note"), 48)
-        else:
-            label, note = _s(it, 28), ""
-        if label:
-            items.append({"label": label, "note": note})
-    if kind not in ("stack", "flow") or len(items) < 3:
-        return None
-    return {"kind": kind, "title": _s(value.get("title"), 60), "items": items}
-
-
 def _slide_extras(raw):
-    """Slayd maydonlari: takeaway, notes, chart, formulas, plot, diagram."""
+    """Slayd maydonlari: takeaway, notes, chart, formulas."""
+    forms, explain = _formula_parts(raw.get("formulas"))
+    notes = _s(raw.get("notes"), 600)
+    if explain:
+        notes = (notes + " " + " ".join(explain)).strip()
     return {
-        "takeaway": _s(raw.get("takeaway"), 150),
-        "notes": _s(raw.get("notes"), 600),
+        "takeaway": _takeaway(raw.get("takeaway")),
+        "notes": _s(notes, 900),
         "chart": _chart(raw.get("chart")),
-        "formulas": _formulas(raw.get("formulas")),
-        "plot": _plot(raw.get("plot")),
-        "diagram": _diagram(raw.get("diagram")),
+        "formulas": forms,
     }
 
 
@@ -1497,16 +1511,10 @@ JSON: {{"titles": ["...", "..."]}}"""
 
 
 _SLIDE_RULES = """Har bir slayd uchun:
-- bullets: 3-4 punkt. HAR PUNKT shaklida: qisqa kalit ibora (1-3 so'z), nuqta, so'ng 1-2 gapli aniq izoh (jami 14-26 so'z). Masalan: «Mahalliylashtirish. Ehtiyot qismlarning katta qismi mamlakat ichida ishlab chiqariladi.» Punktlar aniq bo'lsin: atama, nom, haqiqiy fakt, mexanizm yoki xulosa; bir fikrni takrorlama.
-- punktlar ichida formula, LaTeX yoki «$» belgisini YOZMA: formulani so'z bilan ayt (masalan «geometrik qator yig'indisi formulasi»), uning to'liq ko'rinishini esa formulas maydoniga yoz.
-- formulas: 0-2 ta. FAQAT matematika, fizika, kimyo va texnika fanlarida shu slaydning asosiy, TO'G'RI va to'liq formulasi LaTeX ko'rinishida, lekin teskari chiziq o'rniga «@» belgisini ishlat, dollar belgisi qo'yma. Masalan: «@sum_{n=1}^{@infty} a_n», «S=@frac{a}{1-q}», «@lim_{n@to@infty}@left|@frac{a_{n+1}}{a_n}@right|<1». Formula kerak bo'lmagan fanlarda BO'SH ro'yxat. Formulani FAQAT shu maydonga yoz, punkt matniga «@» belgili LaTeX yozma. Indeks va ildizni to'liq yoz: «@lim_{n@to@infty} @sqrt[n]{|a_n|} = q».
-- punkt matnida indeks va darajani shunday yoz: a_n, S_n, x^2, a_(n+1), q^(n-1), (-1)^(n-1); tengsizlikni <=, >= bilan yoz. Qavs ichidagi indeks yoki daraja uchun qavs ishlat.
-- plot: odatda null. FAQAT matematika yoki fizika slaydida tushunchani grafik aniq ko'rsatsa (qator yaqinlashishi, funksiya, integral ostidagi yuza). Grafikni sen EMAS, dastur hisoblab chizadi, sen faqat formulani ber: {"kind": "sequence", "title": "...", "term": "1/n", "n": [1, 20], "limit": null} (qator hadlari va qismiy yig'indilari; limit faqat aniq bilsang, masalan geometrik qator uchun 1) yoki {"kind": "function", "title": "...", "x": [1, 6], "curves": [{"expr": "1/x", "label": "y=1/x"}], "shade": [1, 6]} (shade - birinchi egri chiziq ostidagi yuza, ixtiyoriy). Ifodada faqat x yoki n, + - * / ** ( ) va sin cos tan exp log sqrt abs factorial pi e. Grafik slayd mazmuniga ANIQ mos bo'lsin. Matematika yoki fizika mavzusida slaydlarning kamida yarmiga grafik ber (tushunchani ko'rsata oladigan har bir slaydga), ko'pi bilan 7 ta; tushunchani grafik bilan ko'rsatib bo'lmaydigan slaydda null.
-- diagram: odatda null. Slayd qismlar/qatlamlar tuzilishini yoki ketma-ket bosqichlarni tushuntirsa (masalan vagon: kuzov, rama, aylanuvchi taglik, g'ildirak juftligi), sxema ber: {"kind": "stack", "title": "...", "items": [{"label": "Kuzov", "note": "yuk joylashadi"}, ...]} (stack - yuqoridan pastga tuzilma qatlamlari) yoki {"kind": "flow", ...} (ketma-ket bosqichlar). 3-5 band, label 28 belgigacha, note 48 belgigacha. Sxema rasm topilmasa avtomatik ishlatiladi, shuning uchun tuzilma yoki jarayon haqidagi slaydlarning ko'pchiligiga ber (butun taqdimotda ko'pi bilan 6 ta).
-- Faqat o'zbek lotin yozuvida yoz: kirill (rus) harflarini ARALASHTIRMA («tележка» emas, «telejka» yoki «aylanuvchi taglik»).
-- Agar slayd sarlavhasida «misol» yoki «masala» bo'lsa, kamida bitta ANIQ sonli misol ber (aniq qator/funksiya va uning natijasi).
-- Slaydlar bir-birini takrorlamasin: har slayd boshqa slaydlarda aytilmagan yangi ma'lumot bersin.
-- takeaway: slaydning bitta asosiy xabari, 6-14 so'zli to'liq gap (kesilmagan, 110 belgigacha).
+- bullets: 3-4 punkt (ro'yxatning har bir elementi BITTA TO'LIQ punkt; kalit iborani alohida element qilma). HAR PUNKT shaklida: qisqa kalit ibora (1-3 so'z), nuqta, so'ng 1-2 gapli aniq izoh (jami 14-26 so'z). Masalan: «Mahalliylashtirish. Ehtiyot qismlarning katta qismi mamlakat ichida ishlab chiqariladi.» Punktlar aniq bo'lsin: atama, nom, haqiqiy fakt, mexanizm yoki xulosa; bir fikrni takrorlama.
+- punktlar ichida formula, LaTeX, «$», indeks yoki daraja belgilarini (a_n, S_n, x^2, q^(n-1), 1/n^p, <=) YOZMA: ularni so'z bilan ayt («umumiy had», «n-chi qismiy yig'indi», «geometrik qator yig'indisi formulasi»), formulaning ko'rinishini esa formulas maydoniga yoz.
+- formulas: FAQAT LaTeX satrlar ro'yxati (har bir element bitta qisqa formula; izoh gap, so'z yoki {latex, explanation} obyekti YOZMA: belgilarning izohini notes ga yoz). Matematika, fizika, kimyo va texnika fanlarida (oliy matematika, materiallar qarshiligi, nazariy mexanika, fizika va h.k.) HAR BIR mazmunli slaydga 1-2 ta formula MAJBURIY: slaydda ta'rif, teorema, alomat, qonun yoki hisoblash usuli bo'lsa, uning TO'G'RI va to'liq formulasini yoz (slayd sarlavhasi va punktlariga mos bo'lsin, bir xil formulani takrorlama). Formula LaTeX ko'rinishida, lekin teskari chiziq o'rniga «@» belgisini ishlat, dollar belgisi qo'yma. Masalan: «@sum_{n=1}^{@infty} a_n», «S=@frac{a}{1-q}», «@lim_{n@to@infty}@left|@frac{a_{n+1}}{a_n}@right|<1», «0<a_n@le b_n». Formula tushunchasi umuman yo'q fanlarda (tarix, adabiyot, huquq va h.k.) BO'SH ro'yxat.
+- takeaway: slaydning bitta asosiy xabari, 6-14 so'zli to'liq gap.
 - notes: ma'ruzachi uchun 2-4 gapli nutq matni (45-80 so'z): slaydni qanday tushuntirish, qo'shimcha misol yoki fakt.
 - stats: 0-3 ta ko'rsatkich {value, label}. FAQAT haqiqatan ishonchli, keng ma'lum yoki manba matnida bor raqamlar. Ishonching komil bo'lmasa BO'SH ro'yxat: raqam o'ylab topma. value 1-12 belgi («70 %», «66 t»), label 2-6 so'z.
 - chart: odatda null. FAQAT shu slaydda ishonchli, taqqoslanadigan real raqamlar bo'lsa va butun taqdimotda ko'pi bilan 1-2 ta slaydda: {"type": "bar|line|pie", "title": "...", "labels": ["..."], "values": [son], "unit": "%"} (2-7 ta nuqta). Ishonching komil bo'lmasa null.
@@ -1514,12 +1522,12 @@ _SLIDE_RULES = """Har bir slayd uchun:
 TAQIQ: «katta ahamiyatga ega», «dolzarb hisoblanadi» kabi bo'sh gaplar; o'ylab topilgan statistika."""
 
 _SLIDE_JSON = ('JSON: {"slides": [{"title": "{title}", "bullets": ["..."], "takeaway": "...", "notes": "...", '
-               '"stats": [{"value": "...", "label": "..."}], "chart": null, "formulas": [], "plot": null, "diagram": null, '
+               '"stats": [{"value": "...", "label": "..."}], "chart": null, "formulas": [], '
                '"image_query": "...", "image_caption": "..."}]}')
 
 
 def _parse_slide(s_, title_default):
-    bullets = _list(s_.get("bullets"), 5)
+    bullets = _merge_label_pairs(_list(s_.get("bullets")))[:5]
     title = _s(s_.get("title"), 70) or title_default
     if not title or len(bullets) < 2:
         return None
@@ -1582,24 +1590,13 @@ SLAYDLAR:
         extra = _pmap(lambda t: _slide_one(topic, t, must, lang), missing[:8], min(4, len(missing[:8]) or 1))
         slides.extend(x for x in extra if x)
 
-    # Diagramma: butun taqdimotda ko'pi bilan 2 ta, hisoblangan grafik: ko'pi bilan 4 ta
+    # Diagramma: butun taqdimotda ko'pi bilan 2 ta
     seen = 0
-    seen_plot = 0
-    seen_dia = 0
     for s_ in slides:
         if s_.get("chart"):
             seen += 1
             if seen > 2:
                 s_["chart"] = None
-        if s_.get("plot"):
-            seen_plot += 1
-            if seen_plot > 7 or s_.get("chart"):
-                s_["plot"] = None
-        if s_.get("diagram"):
-            if seen_dia >= 6 or s_.get("chart") or s_.get("plot"):
-                s_["diagram"] = None
-            else:
-                seen_dia += 1
     return slides
 
 
@@ -1756,6 +1753,9 @@ def _anthropic_raw(model, content, max_tokens, system, timeout):
     return text
 
 
+VISION_LAST_ERROR = ""  # rasm tekshiruvidagi oxirgi xato (admin diagnostikasi uchun)
+
+
 def vision_enabled():
     return bool(
         getattr(config, "ANTHROPIC_API_KEY", "")
@@ -1801,14 +1801,17 @@ def ai_pick_image(caption, candidates, query=""):
                 best = int(data.get("best", -1))
                 if best < -1 or best >= len(candidates):
                     return None
+                globals()["VISION_LAST_ERROR"] = ""
                 return best
             except AIError as exc:
+                globals()["VISION_LAST_ERROR"] = "%s: %s" % (model, str(exc)[:150])
                 if exc.status in (429, 500, 502, 503, 504, 529) and attempt == 0:
                     time.sleep(min(8.0, _retry_wait(exc, 0)))
                     continue
                 if exc.status in (401, 402, 403) or _is_billing(exc):
                     _mark_dead("claude", str(exc)[:120])
                 break
-            except (ValueError, TypeError, AttributeError):
+            except (ValueError, TypeError, AttributeError) as exc:
+                globals()["VISION_LAST_ERROR"] = "%s: javob o'qilmadi (%s)" % (model, str(exc)[:80])
                 break
     return None

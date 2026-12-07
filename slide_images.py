@@ -1,10 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Slaydlar uchun rasm topuvchi. Manbalar (tartib bilan):
-  1) Pexels   - bepul kalit kerak: Railway Variables ga PEXELS_API_KEY (https://www.pexels.com/api/)
-  2) Pixabay  - bepul kalit kerak: PIXABAY_API_KEY (https://pixabay.com/api/docs/)
-  3) Wikimedia Commons va Openverse - kalitsiz
-Kalit berilmagan manba o'tkazib yuboriladi.
+Slaydlar uchun rasm topuvchi (kalitsiz, bepul manbalar: Wikimedia Commons va Openverse).
 
 fill_images(data, img_dir, stamp, target) - data["slides"] ichidagi har bir slaydning
 image_query'i bo'yicha rasm qidiradi, yuklaydi, kichraytiradi va slaydga "image" sifatida qo'shadi.
@@ -22,15 +18,14 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-import urllib.error
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor
 
 log = logging.getLogger("slide_images")
 
 USER_AGENT = "TalabaYordamchisiBot/1.0 (education; Telegram bot) python-urllib"
 HTTP_TIMEOUT = 12
 MAX_DOWNLOAD = 8 * 1024 * 1024
-TOTAL_BUDGET = 62  # soniya: qattiq muddat (bot 80 soniyada kutadi, shundan oldin tugashi shart)
+TOTAL_BUDGET = 70  # soniya (bot 80 soniyada kutadi)
 
 _BAD_WORDS = re.compile(
     r"\b(logo|flag|coat[ _]of[ _]arms|signature|icon|symbol|seal|emblem|stamp|banner|"
@@ -39,10 +34,8 @@ _BAD_WORDS = re.compile(
 )
 
 
-def _http_get(url, timeout=HTTP_TIMEOUT, limit=MAX_DOWNLOAD, headers=None):
-    hdr = {"User-Agent": USER_AGENT, "Accept": "*/*"}
-    hdr.update(headers or {})
-    req = urllib.request.Request(url, headers=hdr)
+def _http_get(url, timeout=HTTP_TIMEOUT, limit=MAX_DOWNLOAD):
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = resp.read(limit + 1)
     if len(data) > limit:
@@ -50,67 +43,13 @@ def _http_get(url, timeout=HTTP_TIMEOUT, limit=MAX_DOWNLOAD, headers=None):
     return data
 
 
-def _json_get(url, headers=None):
-    return json.loads(_http_get(url, limit=2 * 1024 * 1024, headers=headers).decode("utf-8", "replace"))
-
-
-def _api_key(name):
-    """Kalit Railway o'zgaruvchisidan yoki keys.txt dan olinadi."""
-    val = os.environ.get(name, "").strip()
-    if val:
-        return val
-    try:
-        import config
-
-        return str(config._get(name) or "").strip()
-    except Exception:  # noqa: BLE001
-        return ""
+def _json_get(url):
+    return json.loads(_http_get(url, limit=2 * 1024 * 1024).decode("utf-8", "replace"))
 
 
 # ---------------------------------------------------------------------------
 # Qidiruv manbalari
 # ---------------------------------------------------------------------------
-def _search_pexels(query, limit=12):
-    key = _api_key("PEXELS_API_KEY")
-    if not key:
-        return []
-    params = {"query": query, "per_page": str(limit), "orientation": "landscape"}
-    data = _json_get("https://api.pexels.com/v1/search?" + urllib.parse.urlencode(params),
-                     headers={"Authorization": key})
-    out = []
-    for p in data.get("photos") or []:
-        src = p.get("src") or {}
-        url = src.get("large") or src.get("medium") or src.get("original")
-        if not url:
-            continue
-        out.append({
-            "key": "px:" + str(p.get("id")), "title": p.get("alt") or query,
-            "w": int(p.get("width") or 0), "h": int(p.get("height") or 0),
-            "url": url, "alt_url": src.get("medium"),
-        })
-    return out
-
-
-def _search_pixabay(query, limit=12):
-    key = _api_key("PIXABAY_API_KEY")
-    if not key:
-        return []
-    params = {"key": key, "q": query[:100], "image_type": "photo", "per_page": str(max(3, limit)),
-              "safesearch": "true", "orientation": "horizontal"}
-    data = _json_get("https://pixabay.com/api/?" + urllib.parse.urlencode(params))
-    out = []
-    for h in data.get("hits") or []:
-        url = h.get("largeImageURL") or h.get("webformatURL")
-        if not url:
-            continue
-        out.append({
-            "key": "pb:" + str(h.get("id")), "title": h.get("tags") or query,
-            "w": int(h.get("imageWidth") or 0), "h": int(h.get("imageHeight") or 0),
-            "url": url, "alt_url": h.get("webformatURL"),
-        })
-    return out
-
-
 def _search_wikimedia(query, limit=10):
     params = {
         "action": "query", "format": "json", "generator": "search",
@@ -168,26 +107,15 @@ def _acceptable(c):
     return True
 
 
-def _candidates(query):
-    """Barcha manbalarni bir vaqtda so'raydi; natija ustuvorlik tartibida: Pexels, Pixabay, Wikimedia, Openverse."""
-    fns = (_search_pexels, _search_pixabay, _search_wikimedia, _search_openverse)
-    got = {}
-
-    def run(fn):
+def _candidates(query, errs=None):
+    found = []
+    for fn in (_search_wikimedia, _search_openverse):
         try:
-            got[fn.__name__] = [c for c in fn(query) if _acceptable(c)]
+            found.extend(c for c in fn(query) if _acceptable(c))
         except Exception as exc:  # noqa: BLE001
             log.warning("Rasm qidiruvi xato (%s): %s", fn.__name__, exc)
-            got[fn.__name__] = []
-
-    threads = [threading.Thread(target=run, args=(fn,), daemon=True) for fn in fns]
-    for th in threads:
-        th.start()
-    for th in threads:
-        th.join(HTTP_TIMEOUT + 3)
-    found = []
-    for fn in fns:
-        found.extend(got.get(fn.__name__, []))
+            if errs is not None:
+                errs.append("%s: %s" % (fn.__name__.replace("_search_", ""), str(exc)[:110]))
     return found
 
 
@@ -215,14 +143,14 @@ def _download(url, path):
     return path
 
 
-def _pick_for(query, used, rng_seed):
+def _pick_for(query, used, rng_seed, errs=None):
     """Takrorlanmagan, mos keladigan rasmni topadi: [(candidate), ...] tartibda."""
     tried = []
     for q in (query, _simplify(query)):
         if not q or q in tried:
             continue
         tried.append(q)
-        cands = [c for c in _candidates(q) if c["key"] not in used]
+        cands = [c for c in _candidates(q, errs) if c["key"] not in used]
         if cands:
             # Tepa natijalar orasidan mavzuga qarab turlicha tanlaymiz (barcha ishlarda bir xil chiqmasin)
             top = cands[:4]
@@ -270,6 +198,9 @@ def fill_images(data, img_dir, stamp, target):
     Qo'shilgan rasmlar soni qaytariladi.
     """
     slides = data.get("slides") or []
+    stats = {"want": target, "slides": len(slides), "with_query": 0, "panel_busy": 0, "pool": 0, "cands": 0,
+             "downloaded": 0, "dl_fail": 0, "rejected": 0, "check_fail": 0, "added": 0, "errors": []}
+    data["image_report"] = stats
     if target <= 0 or not slides:
         return 0
     os.makedirs(img_dir, exist_ok=True)
@@ -279,12 +210,24 @@ def fill_images(data, img_dir, stamp, target):
     if need <= 0:
         return 0
 
-    # Faqat rasm so'rovi bor slaydlar (mavhum mavzuda AI so'rovni bo'sh qoldiradi); teng oraliqda tanlanadi
-    pool = [i for i, s in enumerate(slides)
-            if not (s.get("image") and os.path.exists(s.get("image", ""))) and (s.get("image_query") or "").strip()]
+    # Faqat rasm so'rovi bor slaydlar (mavhum mavzuda AI so'rovni bo'sh qoldiradi).
+    # Formula yoki diagramma bor slaydda o'ng panelni ular egallaydi - rasm ko'rinmaydi, shuning uchun o'tkazib yuboriladi.
+    pool = []
+    for i, s in enumerate(slides):
+        if s.get("image") and os.path.exists(s.get("image", "")):
+            continue
+        if not (s.get("image_query") or "").strip():
+            continue
+        stats["with_query"] += 1
+        if s.get("formulas") or s.get("chart"):
+            stats["panel_busy"] += 1
+            continue
+        pool.append(i)
+    stats["pool"] = len(pool)
+    data["images_planned"] = min(need, len(pool))
     if not pool:
         return 0
-    if need < len(pool):
+    if need < len(pool):  # teng oraliqda tanlanadi
         step = len(pool) / need
         pool = [pool[int(k * step)] for k in range(need)]
 
@@ -294,9 +237,7 @@ def fill_images(data, img_dir, stamp, target):
     lock = threading.Lock()
     deadline = time.time() + TOTAL_BUDGET
     results = {}
-    closed = threading.Event()
     ai = _vision()
-    stat = {"slayd": len(pool), "nomzod": 0, "yuklandi": 0, "rad": 0, "tekshiruv_xato": 0, "yuklanmadi": 0}
 
     def fetch_group(idx, group_cands, round_no):
         """Nomzodlarni yuklaydi: [(nomzod, vaqtinchalik_yo'l)]."""
@@ -319,14 +260,12 @@ def fill_images(data, img_dir, stamp, target):
                     break
                 except Exception as exc:  # noqa: BLE001
                     log.info("Rasm yuklanmadi: %s", exc)
-            stat["nomzod"] += 1
             if ok:
-                stat["yuklandi"] += 1
                 got.append((c, tmp))
             else:
-                stat["yuklanmadi"] += 1
                 with lock:
                     used.discard(c["key"])
+                    stats["dl_fail"] += 1
         return got
 
     def work(idx):
@@ -336,14 +275,22 @@ def fill_images(data, img_dir, stamp, target):
         query = (item.get("image_query") or "").strip()
         caption = item.get("image_caption") or item.get("title") or query
         context = f"{caption} («{topic}» mavzusidagi «{item.get('title', '')}» slaydi uchun)"
-        cands = _pick_for(query, used, seed + idx)
+        errs = []
+        cands = _pick_for(query, used, seed + idx, errs)
+        with lock:
+            stats["cands"] += len(cands)
+            for e in errs:
+                if e not in stats["errors"] and len(stats["errors"]) < 4:
+                    stats["errors"].append(e)
         final = os.path.join(img_dir, f"{stamp}_s{idx}.jpg")
 
-        for round_no, start in enumerate((0, 3, 6)):
+        for round_no, start in enumerate((0, 3)):
             group_cands = cands[start:start + 3]
             if not group_cands or time.time() > deadline:
                 return
             group = fetch_group(idx, group_cands, round_no)
+            with lock:
+                stats["downloaded"] += len(group)
             if not group:
                 continue
             if ai is None:
@@ -363,34 +310,108 @@ def fill_images(data, img_dir, stamp, target):
                         _rm(p)
                         with lock:
                             used.discard(c["key"])
-                with lock:
-                    if closed.is_set():          # muddat tugagan: fayl allaqachon saqlanayotgan bo'lishi mumkin
-                        _rm(final)
-                        return
-                    results[idx] = final
-                    slides[idx]["image"] = final
-                    if not slides[idx].get("image_caption"):
-                        slides[idx]["image_caption"] = slides[idx].get("title", "")
+                results[idx] = final
                 return
             # mos rasm yo'q (-1) yoki tekshirib bo'lmadi (None): nomzodlarni bo'shatamiz
-            stat["rad" if pick is not None else "tekshiruv_xato"] += 1
             for c, p in group:
                 _rm(p)
                 with lock:
                     used.discard(c["key"])
+            with lock:
+                if pick is None:
+                    stats["check_fail"] += 1
+                    err = getattr(ai, "VISION_LAST_ERROR", "") if ai is not None else ""
+                    if err and ("tekshiruv: " + err) not in stats["errors"] and len(stats["errors"]) < 4:
+                        stats["errors"].append("tekshiruv: " + err)
+                else:
+                    stats["rejected"] += 1
             if pick is None:
                 return  # tekshiruv ishlamayapti - noto'g'ri rasm qo'ymaymiz
 
-    ex = ThreadPoolExecutor(max_workers=6)
-    futs = [ex.submit(work, i) for i in pool]
-    _, pending = wait(futs, timeout=max(1.0, deadline - time.time() + 3))
-    with lock:
-        closed.set()                      # kechikkanlari endi hech narsa qo'shmaydi
-        added = len(results)
-    ex.shutdown(wait=False, cancel_futures=True)
-    log.warning("Slayd rasmlari: %s, qo'shildi=%d, muddatda tugamagan=%d, Claude tekshiruvi=%s",
-                stat, added, len(pending), "yoqilgan" if ai else "o'chiq")
+    with ThreadPoolExecutor(max_workers=4) as pool_exec:
+        list(pool_exec.map(work, pool))
+
+    added = 0
+    for idx, path in results.items():
+        slides[idx]["image"] = path
+        if not slides[idx].get("image_caption"):
+            slides[idx]["image_caption"] = slides[idx].get("title", "")
+        added += 1
+    stats["added"] = added
     return added
+
+
+def report_text(stats):
+    """Admin uchun: nega rasm qo'yilmaganini ko'rsatuvchi qisqa hisobot."""
+    st = stats or {}
+    lines = [
+        "slaydlar: %s, rasm so'ralgan: %s" % (st.get("slides", 0), st.get("want", 0)),
+        "rasm so'rovi (image_query) bor slaydlar: %s" % st.get("with_query", 0),
+        "shundan formula/diagramma bilan band: %s, rasmga yaroqli: %s" % (st.get("panel_busy", 0), st.get("pool", 0)),
+        "topilgan nomzodlar: %s, yuklangan: %s, yuklanmagan: %s" % (st.get("cands", 0), st.get("downloaded", 0), st.get("dl_fail", 0)),
+        "Claude rad etdi: %s, tekshirib bo'lmadi: %s" % (st.get("rejected", 0), st.get("check_fail", 0)),
+        "qo'yilgan rasmlar: %s" % st.get("added", 0),
+    ]
+    for e in st.get("errors") or []:
+        lines.append("xato: " + e)
+    return "\n".join(lines)
+
+
+def diagnose(query="railway freight wagon"):
+    """Rasm quvurini bosqichma-bosqich sinaydi (admin /rasmtest): qidiruv, yuklash, Claude tekshiruvi."""
+    out = []
+    try:
+        import config
+        out.append("IMAGES_ENABLED=%s, IMAGE_CHECK=%s, model=%s" % (
+            getattr(config, "IMAGES_ENABLED", "?"), getattr(config, "IMAGE_CHECK", "?"),
+            getattr(config, "ANTHROPIC_VISION_MODEL", "?")))
+    except Exception as exc:  # noqa: BLE001
+        out.append("config xato: %s" % exc)
+    good = []
+    for name, fn in (("Wikimedia", _search_wikimedia), ("Openverse", _search_openverse)):
+        try:
+            raw = fn(query)
+            ok = [c for c in raw if _acceptable(c)]
+            out.append("%s: %d natija, %d tasi yaroqli" % (name, len(raw), len(ok)))
+            good.extend(ok)
+        except Exception as exc:  # noqa: BLE001
+            out.append("%s: XATO - %s" % (name, str(exc)[:140]))
+    if not good:
+        out.append("Natija: nomzod topilmadi (internet yoki manba ishlamayapti).")
+        return out
+    path = os.path.join(os.environ.get("TMPDIR") or "/tmp", "_rasmtest.jpg")
+    chosen = None
+    for c in good[:3]:
+        for url in (c["url"], c.get("alt_url")):
+            if not url:
+                continue
+            try:
+                _download(url, path)
+                chosen = c
+                out.append("Yuklash: OK (%s)" % str(c.get("title", ""))[:50])
+                break
+            except Exception as exc:  # noqa: BLE001
+                out.append("Yuklash: XATO - %s" % str(exc)[:110])
+        if chosen:
+            break
+    if not chosen:
+        out.append("Natija: rasm yuklab bo'lmadi.")
+        return out
+    ai = _vision()
+    if ai is None:
+        out.append("Claude tekshiruvi: O'CHIQ (kalit yo'q, IMAGE_CHECK=0 yoki kalit ishdan chiqqan deb belgilangan)")
+        return out
+    try:
+        pick = ai.ai_pick_image(query, [(chosen["title"], _thumb_bytes(path))], query)
+    except Exception as exc:  # noqa: BLE001
+        pick = None
+        out.append("Claude tekshiruvi: XATO - %s" % str(exc)[:110])
+    if pick is None:
+        out.append("Claude tekshiruvi: ishlamadi - %s" % (getattr(ai, "VISION_LAST_ERROR", "") or "sabab noma'lum"))
+    else:
+        out.append("Claude tekshiruvi: OK (javob: %s)" % ("mos" if pick >= 0 else "mos emas"))
+    _rm(path)
+    return out
 
 
 def fill_doc_images(data, img_dir, stamp, target):
@@ -402,69 +423,3 @@ def fill_doc_images(data, img_dir, stamp, target):
         if sub.get("image") and not sub.get("image_credit"):
             sub["image_credit"] = "Wikimedia Commons / Openverse"
     return added
-
-
-def diagnose(query="freight railway wagon"):
-    """Rasm manbalarini tekshiradi va o'qiladigan hisobot qaytaradi (satrlar ro'yxati)."""
-    lines = []
-    names = sorted(n for n in os.environ if any(w in n.upper() for w in ("PIXABAY", "PEXELS")))
-    lines.append("Railway o'zgaruvchilari (Pixabay/Pexels): " + (", ".join(names) if names else "HECH QAYSI TOPILMADI"))
-    lines.append("Qidiruv so'rovi: " + query)
-    good = []
-    for label, var, fn in (("Pexels", "PEXELS_API_KEY", _search_pexels), ("Pixabay", "PIXABAY_API_KEY", _search_pixabay),
-                           ("Wikimedia", None, _search_wikimedia), ("Openverse", None, _search_openverse)):
-        if var and not _api_key(var):
-            lines.append("%s: kalit YO'Q (o'zgaruvchi nomi aynan %s bo'lishi kerak)" % (label, var))
-            continue
-        t0 = time.time()
-        try:
-            raw = fn(query)
-            ok = [c for c in raw if _acceptable(c)]
-            lines.append("%s: OK, %d ta topildi, %d tasi yaroqli (%.1f s)%s" % (
-                label, len(raw), len(ok), time.time() - t0, ("; masalan: " + ok[0]["title"][:50]) if ok else ""))
-            good.extend(ok)
-        except urllib.error.HTTPError as exc:
-            body = ""
-            try:
-                body = exc.read(120).decode("utf-8", "replace").replace("\n", " ")
-            except Exception:  # noqa: BLE001
-                pass
-            hint = ""
-            if exc.code in (401, 403):
-                hint = " -> kalit noto'g'ri yoki ruxsat yo'q"
-            elif exc.code == 429:
-                hint = " -> so'rovlar limiti tugagan, birozdan keyin urinib ko'ring"
-            lines.append("%s: XATO HTTP %s %s%s %s" % (label, exc.code, exc.reason, hint, body))
-        except Exception as exc:  # noqa: BLE001
-            lines.append("%s: XATO %s: %s" % (label, type(exc).__name__, str(exc)[:120]))
-    if not good:
-        lines.append("Yaroqli nomzod yo'q - tekshirishni davom ettirib bo'lmaydi.")
-        return lines
-    tmp_dir = os.path.join(os.environ.get("TMPDIR", "/tmp"), "rasmtest")
-    os.makedirs(tmp_dir, exist_ok=True)
-    paths = []
-    for k, c in enumerate(good[:3]):
-        path = os.path.join(tmp_dir, "t%d.jpg" % k)
-        try:
-            _download(c["url"], path)
-            paths.append((c, path))
-        except Exception as exc:  # noqa: BLE001
-            lines.append("Yuklab olish XATO (%s): %s" % (c["key"], str(exc)[:100]))
-    lines.append("Yuklab olish: %d/%d ta rasm yuklandi" % (len(paths), min(3, len(good))))
-    ai = _vision()
-    if ai is None:
-        lines.append("Claude rasm tekshiruvi: O'CHIQ (ANTHROPIC_API_KEY yo'q yoki IMAGE_CHECK=0) - rasm tekshirilmay qo'yiladi")
-    elif paths:
-        try:
-            pick = ai.ai_pick_image(query, [(c["title"], _thumb_bytes(p)) for c, p in paths], query)
-            if pick is None:
-                lines.append("Claude rasm tekshiruvi: XATO (javob kelmadi) - slaydlarga rasm qo'yilmaydi")
-            elif pick < 0:
-                lines.append("Claude rasm tekshiruvi: ishlaydi, lekin bu 3 rasmni mos emas deb topdi")
-            else:
-                lines.append("Claude rasm tekshiruvi: ishlaydi, %d-rasm mos deb tanlandi" % (pick + 1))
-        except Exception as exc:  # noqa: BLE001
-            lines.append("Claude rasm tekshiruvi XATO: %s" % str(exc)[:120])
-    for _, path in paths:
-        _rm(path)
-    return lines
