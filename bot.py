@@ -69,6 +69,7 @@ import make_pptx
 import pagefit
 import payments
 import slide_images
+import sync
 import persistence
 
 logging.basicConfig(
@@ -321,6 +322,22 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     is_new = storage.add_user(user.id, user.username, user.full_name)
     storage.touch(user.id)
     claimed = _claim_admin(user)
+
+    # Saytga kirish: t.me/bot?start=login_123456 — bot orqali tasdiqlash.
+    _args = context.args or []
+    if _args and _args[0].startswith("login_"):
+        _code = _args[0][len("login_"):]
+        _ok = sync.sync_login(_code, user.id, user.username, user.full_name)
+        if _ok:
+            await update.message.reply_text(
+                "✅ <b>Saytga kirish tasdiqlandi!</b>\n\nEndi saytga qayting — hisobingiz ochildi.",
+                parse_mode=ParseMode.HTML,
+            )
+        else:
+            await update.message.reply_text(
+                "❌ Kod topilmadi yoki eskirgan.\n\nSaytda yangi kod olib, qayta urinib ko'ring.",
+            )
+        return MENU
 
     context.user_data.clear()
     await update.message.reply_text(
