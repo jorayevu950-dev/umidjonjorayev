@@ -184,34 +184,61 @@ KIND_TITLES = {
 }
 
 # Pastdagi doimiy tugmalar (matn -> amal)
+# Pullik xizmatlar 🔵 bilan belgilangan (Telegram tugma rangini o'zgartirib bo'lmaydi,
+# shuning uchun pullik ekanligi 🔵 belgisi bilan ko'rsatiladi).
 BOTTOM_LABELS = {
-    "📄 Referat": "referat",
-    "📝 Mustaqil ish": "mustaqil",
-    "📚 Amaliy hisobot": "amaliy",
-    "📰 Tezis": "tezis",
-    "📄 Ilmiy maqola": "maqola",
-    "📊 Prezentatsiya": "prezentatsiya",
-    "🧮 Misol yechish": "solve",
+    "💳 Balans va to'lov": "paymenu",
+    "🔵 📊 Prezentatsiya": "prezentatsiya",
+    "🔵 📝 Mustaqil ish": "mustaqil",
+    "📝 Savol va test": "quiz",
+    "🔵 🧮 Misol yechish": "solve",
+    "🧰 Qo'shimcha xizmatlar": "extra",
+    "🌐 Til / Язык / Language": "lang",
+    "✍️ Talab va takliflar": "feedback",
+    # Qo'shimcha xizmatlar ichidagi tugmalar. Asosiy pastki menyuda ko'rinmaydi
+    # (bottom_menu ularni o'tkazib yuboradi), lekin _BTN_FILTER ularni taniydi,
+    # shuning uchun "Qo'shimcha xizmatlar" menyusidan bosilganda ishlaydi:
     "🖼 Rasmdan matn": "ocr",
     "🖼 Rasmdan PDF": "topdf",
     "🗜 Arxiv (ZIP)": "zip",
-    "🌐 Til / Язык / Language": "lang",
-    "✍️ Talab va takliflar": "feedback",
     "📁 Mening ishlarim": "my",
     "ℹ️ Yordam": "help",
     "📋 Obyektivka": "obyektivka",
-    "🌐 Sayt": "site",
+    "⬅️ Orqaga": "back",
 }
 
 
+# Qo'shimcha xizmatlar menyusidagi tugmalar - asosiy pastki menyuda ko'rinmaydi.
+EXTRA_LABELS = (
+    "🖼 Rasmdan matn",
+    "🖼 Rasmdan PDF",
+    "🗜 Arxiv (ZIP)",
+    "📁 Mening ishlarim",
+    "ℹ️ Yordam",
+    "📋 Obyektivka",
+    "⬅️ Orqaga",
+)
+
+
 def bottom_menu():
-    """Pastda doimiy turadigan tugmalar (BOTTOM_LABELS tartibida)."""
-    labels = list(BOTTOM_LABELS.keys())
+    """Pastda doimiy turadigan tugmalar (BOTTOM_LABELS tartibida, qo'shimcha xizmatlarsiz)."""
+    labels = [lbl for lbl in BOTTOM_LABELS.keys() if lbl not in EXTRA_LABELS]
     rows = []
     for i in range(0, len(labels), 2):
         rows.append([KeyboardButton(lbl) for lbl in labels[i:i + 2]])
     return ReplyKeyboardMarkup(
         rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="Mavzuni yozing..."
+    )
+
+
+def extra_menu():
+    """🧰 Qo'shimcha xizmatlar pastki menyusi."""
+    labels = [lbl for lbl in EXTRA_LABELS if lbl in BOTTOM_LABELS]
+    rows = []
+    for i in range(0, len(labels), 2):
+        rows.append([KeyboardButton(lbl) for lbl in labels[i:i + 2]])
+    return ReplyKeyboardMarkup(
+        rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="Xizmatni tanlang..."
     )
 
 
@@ -257,13 +284,12 @@ KIND_HINTS = {
 HELLO = (
     "<b>Assalomu alaykum!</b> 👋\n\n"
     "Men talabalar uchun o'quv ishlarini tayyorlayman:\n\n"
-    "📊 <b>Prezentatsiya</b> — tayyor .pptx slaydlar (har slaydda rasm)\n"
-    "📄 <b>Referat</b> — reja, kirish, bo'limlar, xulosa bilan .docx\n"
-    "📝 <b>Mustaqil ish</b> — titul varaq va mundarija bilan .docx\n"
-    "📚 <b>Amaliy hisobot</b>, 📰 <b>Tezis</b>, 📄 <b>Ilmiy maqola</b> — .docx\n"
-    "🧮 <b>Misol yechish</b> — matematika, fizika, kimyo va boshqa fanlar\n"
-    "🖼 <b>Rasmdan matn</b>, 🖼 <b>Rasmdan PDF</b>, 🗜 <b>Arxiv (ZIP)</b>\n"
-    "📋 <b>Obyektivka</b> — ma'lumotnoma (Word + PDF, 3x4 rasm bilan)\n\n"
+    "🔵 <b>Prezentatsiya</b> — tayyor .pptx slaydlar (har slaydda rasm) — pullik\n"
+    "🔵 <b>Mustaqil ish</b> — titul varaq va mundarija bilan .docx — pullik\n"
+    "📝 <b>Savol va test</b> — test yoki ochiq savollar (javoblar fayl oxirida)\n"
+    "🔵 <b>Misol yechish</b> — matematika, fizika, kimyo va boshqa fanlar — pullik\n"
+    "💳 <b>Balans va to'lov</b> — balansni ko'rish va hisobni to'ldirish\n"
+    "🧰 <b>Qo'shimcha xizmatlar</b> — rasmdan matn/PDF, arxiv, mening ishlarim, yordam, obyektivka\n\n"
     "Pastdagi tugmalardan birini bosib boshlang.\n"
     "\U0001f310 Hujjat tilini o'zgartirish: \"Til / Язык / Language\" tugmasi.\n\n"
     "Mavzuni yozasiz — men rejani tuzaman, matnni yozaman va "
@@ -275,21 +301,13 @@ HELLO = (
 def main_menu(user_id=None):
     """Asosiy menyu (inline). Statistika tugmasi faqat admin uchun ko'rinadi."""
     rows = [
-        [InlineKeyboardButton("📊 Prezentatsiya", callback_data="kind:prezentatsiya")],
-        [InlineKeyboardButton("📄 Referat", callback_data="kind:referat")],
-        [InlineKeyboardButton("📝 Mustaqil ish", callback_data="kind:mustaqil")],
-        [InlineKeyboardButton("📝 Savol va test", callback_data="quiz:start")],
-        [InlineKeyboardButton("📚 Amaliy hisobot", callback_data="kind:amaliy")],
-        [InlineKeyboardButton("📰 Tezis", callback_data="kind:tezis")],
-        [InlineKeyboardButton("📄 Ilmiy maqola", callback_data="kind:maqola")],
-        [
-            InlineKeyboardButton("✍️ Talab va takliflar", callback_data="feedback"),
-            InlineKeyboardButton("ℹ️ Yordam", callback_data="help"),
-        ],
-        [InlineKeyboardButton("🌐 Til / Язык / Language", callback_data="lang_menu")],
-        [InlineKeyboardButton("📁 Mening ishlarim", callback_data="my")],
         [InlineKeyboardButton("💳 Balans va to'lov", callback_data="pay:balance")],
-        [InlineKeyboardButton("🌐 Saytni ochish", url=SITE_URL)],
+        [InlineKeyboardButton("🔵 📊 Prezentatsiya", callback_data="kind:prezentatsiya")],
+        [InlineKeyboardButton("🔵 📝 Mustaqil ish", callback_data="kind:mustaqil")],
+        [InlineKeyboardButton("📝 Savol va test", callback_data="quiz:start")],
+        [InlineKeyboardButton("🧰 Qo'shimcha xizmatlar", callback_data="extra_menu")],
+        [InlineKeyboardButton("🌐 Til / Язык / Language", callback_data="lang_menu")],
+        [InlineKeyboardButton("✍️ Talab va takliflar", callback_data="feedback")],
     ]
     if user_id and int(user_id) == _admin_id():
         rows.append([InlineKeyboardButton("📊 Statistika (admin)", callback_data="stats")])
@@ -395,6 +413,14 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 lines.append(f"• {kind} — {r['topic']} <i>({r['created_at'][:10]})</i>")
             text = "\n".join(lines)
         await query.message.reply_text(text, reply_markup=main_menu(), parse_mode=ParseMode.HTML)
+        return MENU
+
+    if query.data == "extra_menu":
+        await query.message.reply_text(
+            "🧰 <b>Qo'shimcha xizmatlar</b>\n\nKerakli xizmatni tanlang:",
+            reply_markup=extra_menu(),
+            parse_mode=ParseMode.HTML,
+        )
         return MENU
 
     return MENU
@@ -607,6 +633,49 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = (update.message.text or "").strip()
     action = BOTTOM_LABELS.get(text)
     if not action:
+        return MENU
+
+    if action == "paymenu":
+        # Balans + Hisobni to'ldirish bitta menyuda: balans ko'rinadi, to'ldirish
+        # inline tugmalar bilan shu yerda ochiladi (botga xabar yuborish shart emas).
+        uid = update.effective_user.id
+        await update.message.reply_text(
+            _balance_text(uid),
+            reply_markup=_pay_kb(),
+            parse_mode=ParseMode.HTML,
+        )
+        return MENU
+
+    if action == "extra":
+        await update.message.reply_text(
+            "🧰 <b>Qo'shimcha xizmatlar</b>\n\nKerakli xizmatni tanlang:",
+            reply_markup=extra_menu(),
+            parse_mode=ParseMode.HTML,
+        )
+        return MENU
+
+    if action == "back":
+        await update.message.reply_text(
+            "Asosiy menyu 👇",
+            reply_markup=bottom_menu(),
+            parse_mode=ParseMode.HTML,
+        )
+        return MENU
+
+    if action == "quiz":
+        # Pastki knopka asosiy suhbat (conv) ichida ishlaydi, quiz esa alohida
+        # suhbat (quiz_ptb.py). Inline "Boshlash" tugmasi quiz suhbatining
+        # kirish nuqtasini (quiz:start) chaqiradi.
+        await update.message.reply_text(
+            "📝 <b>Savol va test tuzish</b>\n\n"
+            "Tartib: fan (ixtiyoriy) → mavzu → Test yoki Savol ni tanlaysan.\n"
+            "Javoblar faylning oxirida bo'ladi.\n\n"
+            "Boshlash uchun pastdagi tugmani bos:",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("▶️ Boshlash", callback_data="quiz:start")],
+            ]),
+            parse_mode=ParseMode.HTML,
+        )
         return MENU
 
     if action == "solve":
@@ -3064,13 +3133,13 @@ SUBJECT_NAMES = {
 }
 
 # Misol yechish narxlari (so'm). Qiyinchilikni AI aniqlaydi.
-# Fizika va "Boshqa fan" — "qolgan fanlar" qoidasi bilan: har doim 15 000.
+# Fizika va "Boshqa fan" — "qolgan fanlar" qoidasi bilan: har doim 8 000.
 SOLVE_PRICES = {
-    "oliymat": {"oson": 15000, "o'rtacha": 18000, "qiyin": 20000},
-    "matqar": {"oson": 20000, "o'rtacha": 22000, "qiyin": 25000},
-    "nazmex": {"oson": 20000, "o'rtacha": 22000, "qiyin": 25000},
+    "oliymat": {"oson": 8000, "o'rtacha": 11000, "qiyin": 13000},
+    "matqar": {"oson": 13000, "o'rtacha": 15000, "qiyin": 18000},
+    "nazmex": {"oson": 13000, "o'rtacha": 15000, "qiyin": 18000},
 }
-SOLVE_FIXED_PRICE = 15000
+SOLVE_FIXED_PRICE = 8000
 SOLVE_DIFFICULTY_LABEL = {"oson": "🟢 Oson", "o'rtacha": "🟡 O'rtacha", "qiyin": "🔴 Qiyin"}
 
 
@@ -3797,14 +3866,14 @@ def main():
         entry_points=[
             CommandHandler("start", start),
             MessageHandler(_BTN_FILTER, menu_text),
-            CallbackQueryHandler(menu_callback, pattern="^(help|my|feedback|stats|lang_menu)$"),
+            CallbackQueryHandler(menu_callback, pattern="^(help|my|feedback|stats|lang_menu|extra_menu)$"),
             CallbackQueryHandler(choose_kind, pattern="^kind:"),
             CallbackQueryHandler(work_lang, pattern="^wl:"),
         ],
         states={
             MENU: [
                 MessageHandler(_BTN_FILTER, menu_text),
-                CallbackQueryHandler(menu_callback, pattern="^(help|my|feedback|stats|lang_menu)$"),
+                CallbackQueryHandler(menu_callback, pattern="^(help|my|feedback|stats|lang_menu|extra_menu)$"),
                 CallbackQueryHandler(choose_kind, pattern="^kind:"),
             ],
             WLANG: [
