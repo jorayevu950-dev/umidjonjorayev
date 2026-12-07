@@ -157,8 +157,14 @@ DAILY_LIMIT = int(_get("DAILY_LIMIT", "5"))
 ADMIN_ID = int(_get("ADMIN_ID", "0"))
 
 # Sayt manzili (botdagi "Sayt" tugmasi shu manzilni ochadi).
-# Sayt internetga chiqarilgach keys.txt ga SITE_URL=https://... qatorini qo'shing.
-SITE_URL = _get("SITE_URL", "http://127.0.0.1:5000")
+SITE_URL = _get("SITE_URL", "https://optimusbot.netlify.app")
+
+# Sayt bilan sinxronlash (saytdagi "Mening ishlarim" + admin panel).
+# Sayt API manzili (Netlify Functions).
+SITE_API_URL = _get("SITE_API_URL", "https://optimusbot.netlify.app/api")
+# Bot -> sayt sinxronlash uchun maxfiy kalit.
+# keys.txt ga SYNC_SECRET=... qatorini yozing; Netlify env da ham shu qiymat bo'lsin.
+SYNC_SECRET = _get("SYNC_SECRET", "")
 
 # 3x4 rasm uchun alohida kalit (ixtiyoriy). Bo'sh bo'lsa OPENAI_* ishlatiladi.
 PHOTO_API_KEY = _get("PHOTO_API_KEY", "")

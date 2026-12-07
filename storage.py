@@ -9,6 +9,15 @@ import datetime
 import db
 
 
+def _sync_to_site(fn_name, *args, **kwargs):
+    """Saytga sinxronlash — botni hech qachon to'xtatmaydi."""
+    try:
+        import sync as _sync_mod
+        getattr(_sync_mod, fn_name)(*args, **kwargs)
+    except Exception:
+        pass
+
+
 class Storage:
     def __init__(self, db_path):
         db.set_sqlite_path(db_path)
@@ -66,6 +75,7 @@ class Storage:
                     "UPDATE users SET username = ?, full_name = ?, last_seen = ? WHERE user_id = ?",
                     (username or "", full_name or "", now, user_id),
                 )
+        _sync_to_site("sync_user", user_id, username, full_name)
         return is_new
 
     def touch(self, user_id):
@@ -103,6 +113,8 @@ class Storage:
                 (user_id, kind, topic, file_name, now),
             )
             c.execute("UPDATE users SET works = works + 1 WHERE user_id = ?", (user_id,))
+        # Ish topshirildi — saytdagi "Mening ishlarim" da ham paydo bo'ladi.
+        _sync_to_site("sync_work", user_id, kind, topic, None, "done", file_name)
 
     def user_works(self, user_id, limit=10):
         with db.tx() as c:

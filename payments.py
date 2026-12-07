@@ -6,6 +6,15 @@ import uuid
 import config
 import db
 
+
+def _sync_to_site(fn_name, *args, **kwargs):
+    """Saytga sinxronlash — botni hech qachon to'xtatmaydi."""
+    try:
+        import sync as _sync_mod
+        getattr(_sync_mod, fn_name)(*args, **kwargs)
+    except Exception:
+        pass
+
 PAID_KINDS = {'prezentatsiya', 'mustaqil'}
 PRICE_TIERS = [(10, 11, 3000), (12, 17, 4000), (18, 24, 5000), (25, 30, 6000)]
 TOPUP_MIN, TOPUP_MAX = 3000, 1_000_000
@@ -81,7 +90,10 @@ def create_topup(user_id, amount, file_id, file_kind, receipt_key=None):
         if pending >= 3:
             raise ValueError('3 ta chekingiz tasdiq kutmoqda. Admin javobini kuting.')
         cur = c.execute('INSERT INTO topups(user_id,amount,file_id,file_kind,created_at,receipt_key) VALUES(?,?,?,?,?,?) RETURNING id', (uid, amount, file_id, file_kind, _now(), receipt_key))
-        return int(cur.fetchone()[0])
+        topup_id = int(cur.fetchone()[0])
+    # Chek yuborildi — admin saytda "Kutilmoqda" holatida ko'radi.
+    _sync_to_site("sync_payment", uid, amount, "topup", "pending", None, f"topup-{topup_id}")
+    return topup_id
 
 def get_topup(topup_id):
     with _lock, _conn() as c:
@@ -102,10 +114,14 @@ def decide_topup(topup_id, admin_id, approve):
         row = c.execute('SELECT * FROM topups WHERE id=?' + db.FOR_UPDATE, (int(topup_id),)).fetchone()
         if not row or row['status'] != 'pending':
             return None
-        c.execute('UPDATE topups SET status=?,admin_id=?,decided_at=? WHERE id=?', ('approved' if approve else 'rejected', int(admin_id), _now(), int(topup_id)))
+        new_status = 'approved' if approve else 'rejected'
+        c.execute('UPDATE topups SET status=?,admin_id=?,decided_at=? WHERE id=?', (new_status, int(admin_id), _now(), int(topup_id)))
         if approve:
             _add(c, row['user_id'], row['amount'], f'topup:{row["id"]}:admin:{int(admin_id)}')
-        return dict(row)
+        saved = dict(row)
+    # Admin qarori — saytdagi to'lov holati ham yangilanadi.
+    _sync_to_site("sync_payment", saved['user_id'], saved['amount'], "topup", new_status, None, f"topup-{topup_id}")
+    return saved
 
 def reserve(user_id, unit_price, quantity=1):
     """Yetarli balans bo'lsa mablag'ni band qiladi. Parallel sarflash yo'q."""
@@ -147,6 +163,8 @@ def add_balance(user_id, amount, reason='admin'):
         return get_balance(user_id)
     with _lock, _conn() as c:
         _add(c, int(user_id), amt, reason)
+    # Admin qo'lda pul qo'shdi — saytdagi admin panelda ham ko'rinadi.
+    _sync_to_site("sync_payment", int(user_id), amt, "admin", "approved", reason)
     return get_balance(user_id)
 
 
