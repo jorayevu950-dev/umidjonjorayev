@@ -1,14 +1,9 @@
 # -*- coding: utf-8 -*-
 """
 Slaydlar uchun rasm topuvchi. Manbalar (tartib bilan):
-  1) Pixabay  - bepul kalit kerak: PIXABAY_API_KEY (https://pixabay.com/api/docs/)
-  2) Pexels   - bepul kalit kerak: Railway Variables ga PEXELS_API_KEY (hozir yangi kalit berilmaydi)
-  3) Openverse va Wikimedia Commons - kalitsiz
-Kalit berilmagan manba o'tkazib yuboriladi.
-MUHIM TUZATISHLAR:
-  - So'rov inglizchaga o'giriladi (Pixabay/Pexels/Openverse o'zbek/rus so'rovni tushunmaydi).
-  - image_query bo'sh bo'lsa ham slayd sarlavhasidan qidiriladi.
-  - Claude tekshiruvi xato bersa, slayd rasmsiz qolmaydi (tekshirilgan nomzoddan birinchisi olinadi).
+  1) Pexels   - bepul kalit kerak: Railway Variables ga PEXELS_API_KEY (https://www.pexels.com/api/)
+  2) Pixabay  - bepul kalit kerak: PIXABAY_API_KEY (https://pixabay.com/api/docs/)
+  3) Wikimedia Commons va Openverse - kalitsiz
 Kalit berilmagan manba o'tkazib yuboriladi.
 
 fill_images(data, img_dir, stamp, target) - data["slides"] ichidagi har bir slaydning
@@ -27,14 +22,15 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+import urllib.error
+from concurrent.futures import ThreadPoolExecutor, wait
 
 log = logging.getLogger("slide_images")
 
 USER_AGENT = "TalabaYordamchisiBot/1.0 (education; Telegram bot) python-urllib"
 HTTP_TIMEOUT = 12
 MAX_DOWNLOAD = 8 * 1024 * 1024
-TOTAL_BUDGET = 70  # soniya (bot 80 soniyada kutadi)
+TOTAL_BUDGET = 62  # soniya: qattiq muddat (bot 80 soniyada kutadi, shundan oldin tugashi shart)
 
 _BAD_WORDS = re.compile(
     r"\b(logo|flag|coat[ _]of[ _]arms|signature|icon|symbol|seal|emblem|stamp|banner|"
@@ -71,108 +67,6 @@ def _api_key(name):
         return ""
 
 
-
-# ---------------------------------------------------------------------------
-# So'rovni inglizchalash (Pixabay/Pexels/Openverse inglizcha so'rovni yaxshi tushunadi)
-# ---------------------------------------------------------------------------
-_CYR = {
-    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo", "ж": "zh",
-    "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o",
-    "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "kh", "ц": "ts",
-    "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu",
-    "я": "ya", "ғ": "gh", "қ": "q", "ў": "o", "ҳ": "h",
-}
-# Maktab mavzularida tez-tez uchraydigan so'zlar (o'zbek/rus -> ingliz)
-_TOPIC_EN = {
-    "fotosintez": "photosynthesis", "fotosintez": "photosynthesis", "fotosintez": "photosynthesis",
-    "tabiat": "nature", "tarix": "history", "geografiya": "geography", "geography": "geography",
-    "matematika": "mathematics", "fizika": "physics", "kimyo": "chemistry",
-    "biologiya": "biology", "adabiyot": "literature", "ona tili": "language",
-    "hayvon": "animal", "hayvonlar": "animals", "o'simlik": "plant", "o'simliklar": "plants",
-    "daraxt": "tree", "gul": "flower", "quyosh": "sun", "oy": "moon", "yulduz": "star",
-    "suv": "water", "dengiz": "sea", "okean": "ocean", "tog'": "mountain", "tog": "mountain",
-    "o'rmon": "forest", "cho'l": "desert", "shahar": "city", "qishloq": "village",
-    "maktab": "school", "kitob": "book", "kompyuter": "computer", "internet": "internet",
-    "sport": "sport", "futbol": "football", "musiqa": "music", "san'at": "art",
-    "inson": "human", "odam": "people", "bola": "child", "bolalar": "children",
-    "tana": "body", "salomatlik": "health", "kasallik": "disease", "dori": "medicine",
-    "avtomobil": "car", "mashina": "car", "samolyot": "airplane", "poyezd": "train",
-    "uy": "house", "bino": "building", "ko'prik": "bridge", "yo'l": "road",
-    "oziq-ovqat": "food", "meva": "fruit", "sabzavot": "vegetable", "non": "bread",
-    "hayot": "life", "oila": "family", "do'st": "friend", "bayram": "holiday",
-    "urush": "war", "tinchlik": "peace", "davlat": "country", "xalq": "people",
-    "qon": "blood", "yurak": "heart", "miya": "brain", "ko'z": "eye",
-    "yer": "earth", "osmon": "sky", "bulut": "cloud", "yomg'ir": "rain", "qor": "snow",
-    "elektr": "electricity", "magnit": "magnet", "atom": "atom", "molekula": "molecule",
-    "o'zbekiston": "uzbekistan", "toshkent": "tashkent", "samarqand": "samarkand",
-    "buyuk": "great", "ipak": "silk", "yo'li": "road",
-    # Dastur / Word mavzulari (so'zma-so'z tarjima xato rasm beradi!)
-    "dastur": "software", "dasturi": "software", "kompyuter dasturi": "computer software",
-    "hujjat": "document", "matn": "text document", "shrift": "font typography",
-    "abzats": "paragraph text", "ro'yxat": "document list", "formatlash": "text formatting",
-    "uslub": "document styles", "uslublar": "document styles", "interfeys": "software interface",
-    "lenta": "software toolbar", "sahifa": "document page", "jadval": "spreadsheet table",
-    "jadvallar": "spreadsheet table", "grafik": "chart graph", "grafiklar": "chart graph",
-    "rasm": "photo picture", "rasmlar": "photos", "diagramma": "diagram chart",
-    "kirish": "introduction computer", "tuzilma": "structure", "tuzilmasi": "structure",
-    "oynasi": "window screen", "panel": "panel", "tugma": "button",
-    "saqlash": "save document", "ochish": "open document", "yaratish": "create document",
-    "bosma": "print", "chop": "print", "fayl": "file document",
-}
-# Ibora lug'ati: ikki so'zli birikmalar birinchi tekshiriladi
-_PHRASE_EN = {
-    "word dasturi": "microsoft word document editing",
-    "word dasturiga": "microsoft word document editing",
-    "word interfeysi": "microsoft word interface",
-    "word imkoniyatlari": "microsoft word document",
-    "jadval yaratish": "spreadsheet table create",
-    "jadval bilan": "spreadsheet table",
-    "jadvallar bilan": "spreadsheet table",
-    "rasm va": "photo picture",
-    "rasm qo'shish": "insert photo picture",
-    "grafik yaratish": "chart graph create",
-    "matnni formatlash": "text formatting document",
-    "sahifa tuzilmasi": "document page layout",
-    "sahifa tuzilmas": "document page layout",
-    "uslublar va": "document styles",
-    "dasturiga kirish": "getting started software",
-    "dasturga kirish": "getting started software",
-    "interfeys elementlari": "software interface",
-    "hujjat boshqaruvi": "document management",
-    "matnni o'rash": "text wrapping document",
-    "hisob-kitob": "spreadsheet calculation",
-}
-
-
-def _to_english_query(query):
-    """O'zbek/rus so'rovni inglizcha qidiruv so'ziga aylantiradi."""
-    if not query:
-        return ""
-    low = query.lower()
-    # Kirillchani lotinchaga o'giramiz
-    trans = "".join(_CYR.get(ch, ch) for ch in low)
-    trans = trans.replace("'", "").replace("`", "").replace("ʼ", "")
-    # Avval iboralar: "word dasturi" -> "microsoft word document editing"
-    # (so'zma-so'z "word" desak, harfli doska rasmlari chiqadi - xuddi EMOTIONS kabi)
-    for ph, en in _PHRASE_EN.items():
-        ph_t = ph.replace("'", "").replace("`", "")
-        if ph_t in trans:
-            rest = trans.replace(ph_t, "")
-            return (en + " " + _to_english_query(rest)).strip()
-    words = re.findall(r"[a-z][a-z\-]+", trans)
-    out = []
-    for w in words:
-        if w in _TOPIC_EN:
-            out.append(_TOPIC_EN[w])
-        else:
-            # O'zbekcha qo'shimchalarni sodda tozalash (lar, ni, ga, da, dan...)
-            stem = re.sub(r"(lar|lor|ni|ga|ka|qa|da|de|ta|te|dan|den|ning|ning|ni|si|i|u)$", "", w)
-            out.append(stem or w)
-        if len(out) >= 4:
-            break
-    return " ".join(out) or " ".join(words[:3])
-
-
 # ---------------------------------------------------------------------------
 # Qidiruv manbalari
 # ---------------------------------------------------------------------------
@@ -202,7 +96,7 @@ def _search_pixabay(query, limit=12):
     if not key:
         return []
     params = {"key": key, "q": query[:100], "image_type": "photo", "per_page": str(max(3, limit)),
-              "safesearch": "true", "orientation": "horizontal", "lang": "en"}
+              "safesearch": "true", "orientation": "horizontal"}
     data = _json_get("https://pixabay.com/api/?" + urllib.parse.urlencode(params))
     out = []
     for h in data.get("hits") or []:
@@ -274,64 +168,31 @@ def _acceptable(c):
     return True
 
 
-
-def _title_score(c, en_query):
-    """Nomzod sarlavhasi qidiruv so'ziga qanchalik mos: mos so'zlar soni.
-    0 = umuman aloqasi yo'q (shahar maydoni, stetoskop, EMOTIONS doskasi kabi)."""
-    if not en_query:
-        return 0
-    qwords = set(re.findall(r"[a-z][a-z\-]+", en_query.lower()))
-    stop = {"and", "the", "with", "for", "photo", "picture", "image", "background", "isolated"}
-    qwords -= stop
-    if not qwords:
-        return 1
-    title = (c.get("title") or "").lower()
-    twords = set(re.findall(r"[a-z][a-z\-]+", title))
-    hit = len(qwords & twords)
-    # Qisman moslik ham hisoblanadi (masalan, "tables" ~ "table")
-    for q in qwords:
-        if any(t.startswith(q[:5]) or q.startswith(t[:5]) for t in twords if len(t) >= 5 and len(q) >= 5):
-            hit += 0.5
-    return hit
-
-
 def _candidates(query):
-    """Nomzodlarni yig'adi: inglizcha manbalar inglizcha so'rov bilan, Wikimedia asl so'rov bilan.
-    Manbalar parallel so'raladi (vaqt tejash uchun)."""
-    en = _to_english_query(query)
-    jobs = [
-        (_search_pixabay, en or query),
-        (_search_pexels, en or query),
-        (_search_openverse, en or query),
-        (_search_wikimedia, query),
-    ]
-    found = []
-    seen = set()
+    """Barcha manbalarni bir vaqtda so'raydi; natija ustuvorlik tartibida: Pexels, Pixabay, Wikimedia, Openverse."""
+    fns = (_search_pexels, _search_pixabay, _search_wikimedia, _search_openverse)
+    got = {}
 
-    def run(job):
-        fn, q = job
-        if not q:
-            return []
+    def run(fn):
         try:
-            return [c for c in fn(q) if _acceptable(c)]
+            got[fn.__name__] = [c for c in fn(query) if _acceptable(c)]
         except Exception as exc:  # noqa: BLE001
             log.warning("Rasm qidiruvi xato (%s): %s", fn.__name__, exc)
-            return []
+            got[fn.__name__] = []
 
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        for part in ex.map(run, jobs):
-            for c in part:
-                if c["key"] not in seen:
-                    seen.add(c["key"])
-                    found.append(c)
-            if len(found) >= 9:
-                break
+    threads = [threading.Thread(target=run, args=(fn,), daemon=True) for fn in fns]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join(HTTP_TIMEOUT + 3)
+    found = []
+    for fn in fns:
+        found.extend(got.get(fn.__name__, []))
     return found
 
 
 def _simplify(query):
-    en = _to_english_query(query)
-    words = re.findall(r"[A-Za-z][A-Za-z\-]+", en or query or "")
+    words = re.findall(r"[A-Za-z][A-Za-z\-]+", query or "")
     return " ".join(words[:3])
 
 
@@ -418,11 +279,9 @@ def fill_images(data, img_dir, stamp, target):
     if need <= 0:
         return 0
 
-    # Rasm so'rovi bor slaydlar; so'rovi bo'sh slayd ham sarlavhasi bo'yicha qidiriladi
-    # (AI ko'pincha image_query'ni bo'sh qoldiradi - shu sababli slaydlar rasmsiz qolardi)
+    # Faqat rasm so'rovi bor slaydlar (mavhum mavzuda AI so'rovni bo'sh qoldiradi); teng oraliqda tanlanadi
     pool = [i for i, s in enumerate(slides)
-            if not (s.get("image") and os.path.exists(s.get("image", "")))
-            and ((s.get("image_query") or "").strip() or (s.get("title") or "").strip())]
+            if not (s.get("image") and os.path.exists(s.get("image", ""))) and (s.get("image_query") or "").strip()]
     if not pool:
         return 0
     if need < len(pool):
@@ -435,6 +294,7 @@ def fill_images(data, img_dir, stamp, target):
     lock = threading.Lock()
     deadline = time.time() + TOTAL_BUDGET
     results = {}
+    closed = threading.Event()
     ai = _vision()
     stat = {"slayd": len(pool), "nomzod": 0, "yuklandi": 0, "rad": 0, "tekshiruv_xato": 0, "yuklanmadi": 0}
 
@@ -470,12 +330,10 @@ def fill_images(data, img_dir, stamp, target):
         return got
 
     def work(idx):
-        check_failed = False
-        last_group = []
         if time.time() > deadline:
             return
         item = slides[idx]
-        query = (item.get("image_query") or "").strip() or (item.get("title") or "").strip()
+        query = (item.get("image_query") or "").strip()
         caption = item.get("image_caption") or item.get("title") or query
         context = f"{caption} («{topic}» mavzusidagi «{item.get('title', '')}» slaydi uchun)"
         cands = _pick_for(query, used, seed + idx)
@@ -484,17 +342,12 @@ def fill_images(data, img_dir, stamp, target):
         for round_no, start in enumerate((0, 3, 6)):
             group_cands = cands[start:start + 3]
             if not group_cands or time.time() > deadline:
-                break  # fallback pastdagi tekshiruv-xato holatini qamrab olsin
+                return
             group = fetch_group(idx, group_cands, round_no)
             if not group:
                 continue
-            last_group = group
             if ai is None:
-                # Tekshiruv o'chiq bo'lsa ham birinchi chiqqan rasmni ko'r-ko'rona olma:
-                # sarlavhasi so'rovga eng mos nomzodni tanlaymiz, mos kelmasa slayd rasmsiz qoladi.
-                scores = [_title_score(c, _to_english_query(query)) for c, p in group]
-                best = max(range(len(group)), key=lambda i: scores[i])
-                pick = best if scores[best] > 0 else -1
+                pick = 0  # tekshiruv o'chiq (kalit yo'q yoki IMAGE_CHECK=0): eski usul
             else:
                 try:
                     pick = ai.ai_pick_image(context, [(c["title"], _thumb_bytes(p)) for c, p in group], query)
@@ -510,57 +363,33 @@ def fill_images(data, img_dir, stamp, target):
                         _rm(p)
                         with lock:
                             used.discard(c["key"])
-                results[idx] = final
+                with lock:
+                    if closed.is_set():          # muddat tugagan: fayl allaqachon saqlanayotgan bo'lishi mumkin
+                        _rm(final)
+                        return
+                    results[idx] = final
+                    slides[idx]["image"] = final
+                    if not slides[idx].get("image_caption"):
+                        slides[idx]["image_caption"] = slides[idx].get("title", "")
                 return
             # mos rasm yo'q (-1) yoki tekshirib bo'lmadi (None): nomzodlarni bo'shatamiz
-            # (None bo'lsa nomzodlarni darhol o'chirmaymiz - pastdagi fallback ularni ishlatishi mumkin)
             stat["rad" if pick is not None else "tekshiruv_xato"] += 1
-            if pick is None:
-                check_failed = True
-                continue
             for c, p in group:
                 _rm(p)
                 with lock:
                     used.discard(c["key"])
             if pick is None:
-                # Tekshiruv ishlamayapti (Claude xato berdi) - keyingi raundni sinaymiz,
-                # oxirida hech narsa tekshirilmagan bo'lsa yuklangan nomzoddan birinchisini olamiz.
-                check_failed = True
-                continue
+                return  # tekshiruv ishlamayapti - noto'g'ri rasm qo'ymaymiz
 
-        # Barcha raundlar tugadi, lekin tekshiruv hech birida ishlamadi:
-        # yuklangan nomzodlardan birinchisini olamiz (rasmsizdan ko'ra yaxshi).
-        if check_failed and last_group and os.path.exists(last_group[0][1]):
-            # Fallback ham ko'r-ko'rona emas: eng mos nomzodni olamiz.
-            fb_scores = [_title_score(c, _to_english_query(query)) for c, p in last_group]
-            fb_best = max(range(len(last_group)), key=lambda i: fb_scores[i])
-            if fb_scores[fb_best] <= 0:
-                # Hech biri mos emas - rasmsiz qolgan yaxshi, fayllarni tozalaymiz.
-                for c, p in last_group:
-                    _rm(p)
-                    with lock:
-                        used.discard(c["key"])
-            else:
-                chosen_c, chosen_p = last_group[fb_best]
-                _rm(final)
-                os.replace(chosen_p, final)
-                for c, p in last_group:
-                    if p != chosen_p:
-                        _rm(p)
-                        with lock:
-                            used.discard(c["key"])
-                results[idx] = final
-
-    with ThreadPoolExecutor(max_workers=4) as pool_exec:
-        list(pool_exec.map(work, pool))
-
-    log.warning("Slayd rasmlari: %s, qo'shildi=%d, Claude tekshiruvi=%s", stat, len(results), "yoqilgan" if ai else "o'chiq")
-    added = 0
-    for idx, path in results.items():
-        slides[idx]["image"] = path
-        if not slides[idx].get("image_caption"):
-            slides[idx]["image_caption"] = slides[idx].get("title", "")
-        added += 1
+    ex = ThreadPoolExecutor(max_workers=6)
+    futs = [ex.submit(work, i) for i in pool]
+    _, pending = wait(futs, timeout=max(1.0, deadline - time.time() + 3))
+    with lock:
+        closed.set()                      # kechikkanlari endi hech narsa qo'shmaydi
+        added = len(results)
+    ex.shutdown(wait=False, cancel_futures=True)
+    log.warning("Slayd rasmlari: %s, qo'shildi=%d, muddatda tugamagan=%d, Claude tekshiruvi=%s",
+                stat, added, len(pending), "yoqilgan" if ai else "o'chiq")
     return added
 
 
@@ -573,3 +402,69 @@ def fill_doc_images(data, img_dir, stamp, target):
         if sub.get("image") and not sub.get("image_credit"):
             sub["image_credit"] = "Wikimedia Commons / Openverse"
     return added
+
+
+def diagnose(query="freight railway wagon"):
+    """Rasm manbalarini tekshiradi va o'qiladigan hisobot qaytaradi (satrlar ro'yxati)."""
+    lines = []
+    names = sorted(n for n in os.environ if any(w in n.upper() for w in ("PIXABAY", "PEXELS")))
+    lines.append("Railway o'zgaruvchilari (Pixabay/Pexels): " + (", ".join(names) if names else "HECH QAYSI TOPILMADI"))
+    lines.append("Qidiruv so'rovi: " + query)
+    good = []
+    for label, var, fn in (("Pexels", "PEXELS_API_KEY", _search_pexels), ("Pixabay", "PIXABAY_API_KEY", _search_pixabay),
+                           ("Wikimedia", None, _search_wikimedia), ("Openverse", None, _search_openverse)):
+        if var and not _api_key(var):
+            lines.append("%s: kalit YO'Q (o'zgaruvchi nomi aynan %s bo'lishi kerak)" % (label, var))
+            continue
+        t0 = time.time()
+        try:
+            raw = fn(query)
+            ok = [c for c in raw if _acceptable(c)]
+            lines.append("%s: OK, %d ta topildi, %d tasi yaroqli (%.1f s)%s" % (
+                label, len(raw), len(ok), time.time() - t0, ("; masalan: " + ok[0]["title"][:50]) if ok else ""))
+            good.extend(ok)
+        except urllib.error.HTTPError as exc:
+            body = ""
+            try:
+                body = exc.read(120).decode("utf-8", "replace").replace("\n", " ")
+            except Exception:  # noqa: BLE001
+                pass
+            hint = ""
+            if exc.code in (401, 403):
+                hint = " -> kalit noto'g'ri yoki ruxsat yo'q"
+            elif exc.code == 429:
+                hint = " -> so'rovlar limiti tugagan, birozdan keyin urinib ko'ring"
+            lines.append("%s: XATO HTTP %s %s%s %s" % (label, exc.code, exc.reason, hint, body))
+        except Exception as exc:  # noqa: BLE001
+            lines.append("%s: XATO %s: %s" % (label, type(exc).__name__, str(exc)[:120]))
+    if not good:
+        lines.append("Yaroqli nomzod yo'q - tekshirishni davom ettirib bo'lmaydi.")
+        return lines
+    tmp_dir = os.path.join(os.environ.get("TMPDIR", "/tmp"), "rasmtest")
+    os.makedirs(tmp_dir, exist_ok=True)
+    paths = []
+    for k, c in enumerate(good[:3]):
+        path = os.path.join(tmp_dir, "t%d.jpg" % k)
+        try:
+            _download(c["url"], path)
+            paths.append((c, path))
+        except Exception as exc:  # noqa: BLE001
+            lines.append("Yuklab olish XATO (%s): %s" % (c["key"], str(exc)[:100]))
+    lines.append("Yuklab olish: %d/%d ta rasm yuklandi" % (len(paths), min(3, len(good))))
+    ai = _vision()
+    if ai is None:
+        lines.append("Claude rasm tekshiruvi: O'CHIQ (ANTHROPIC_API_KEY yo'q yoki IMAGE_CHECK=0) - rasm tekshirilmay qo'yiladi")
+    elif paths:
+        try:
+            pick = ai.ai_pick_image(query, [(c["title"], _thumb_bytes(p)) for c, p in paths], query)
+            if pick is None:
+                lines.append("Claude rasm tekshiruvi: XATO (javob kelmadi) - slaydlarga rasm qo'yilmaydi")
+            elif pick < 0:
+                lines.append("Claude rasm tekshiruvi: ishlaydi, lekin bu 3 rasmni mos emas deb topdi")
+            else:
+                lines.append("Claude rasm tekshiruvi: ishlaydi, %d-rasm mos deb tanlandi" % (pick + 1))
+        except Exception as exc:  # noqa: BLE001
+            lines.append("Claude rasm tekshiruvi XATO: %s" % str(exc)[:120])
+    for _, path in paths:
+        _rm(path)
+    return lines
