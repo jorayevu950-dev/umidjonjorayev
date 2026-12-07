@@ -352,7 +352,10 @@ async def _quiz_generate(update: Update, context: ContextTypes.DEFAULT_TYPE, kin
         return Q_CHOOSE
     fname = re.sub(r"[^\w\- ]", "", topic)[:40].strip().replace(" ", "_") or "savollar"
     fname = f"{'test' if kind == 'test' else 'savollar'}_{fname}.docx"
-    await update.message.reply_document(
+    # MUHIM: tugma bosilganda (callback) update.message None bo'ladi, shuning uchun
+    # faylni to'g'ridan-to'g'ri bot orqali yuboramiz - har ikki holatda ham ishlaydi.
+    await context.bot.send_document(
+        chat_id=update.effective_chat.id,
         document=InputFile(buf, filename=fname),
         caption=(
             f"✅ {kind_name} tayyor!\n\n"
