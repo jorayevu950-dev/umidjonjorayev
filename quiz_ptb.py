@@ -5,11 +5,14 @@ quiz_ptb.py - Savol va test tuzish (python-telegram-bot v20).
 Oqim:
   Asosiy menyu -> [Savol va test] -> Fan (ixtiyoriy, o'tkazib yuborish mumkin)
   -> Mavzu (majburiy) -> yonma-yon 2 knopka: [Test tuzish] [Savol tuzish]
+  -> Nechta? (tugmalar yoki o'z sonini yozish)
   -> Word (.docx) fayl yuboriladi. JAVOBLAR har bir faylning OXIRIDA.
 
 Sozlash (fayl boshidagi o'zgaruvchilar):
-  TEST_COUNT - bitta testda nechta savol (standart 10)
-  OPEN_COUNT - bitta savol to'plamida nechta ochiq savol (standart 5)
+  TEST_COUNT - test uchun taklif qilinadigan standart son (10)
+  OPEN_COUNT - ochiq savollar uchun taklif qilinadigan standart son (5)
+  TEST_MAX - testda eng ko'p nechta bo'lishi mumkin (30)
+  OPEN_MAX - ochiq savollarda eng ko'p nechta bo'lishi mumkin (20)
 
 BEPUL: balans tekshirilmaydi (pullik qilish kerak bo'lsa - ayt, qo'shib beraman).
 
@@ -41,9 +44,11 @@ import ai_engine
 
 log = logging.getLogger("quiz")
 
-Q_FAN, Q_TOPIC, Q_CHOOSE = range(300, 303)
+Q_FAN, Q_TOPIC, Q_CHOOSE, Q_COUNT = range(300, 304)
 TEST_COUNT = 10
 OPEN_COUNT = 5
+TEST_MAX = 30
+OPEN_MAX = 20
 
 
 def _cancel_kb():
@@ -57,6 +62,23 @@ def _again_kb():
          InlineKeyboardButton("❓ Yana savol tuzish", callback_data="quiz:make:open")],
         [InlineKeyboardButton("🔄 Boshqa mavzu", callback_data="quiz:start")],
     ])
+
+
+def _count_kb(kind):
+    """Nechta? - tayyor tugmalar + o'z sonini yozish."""
+    if kind == "test":
+        nums = [5, 10, 15, 20]
+        label = "test"
+    else:
+        nums = [3, 5, 10, 15]
+        label = "savol"
+    rows = [
+        [InlineKeyboardButton(str(n), callback_data=f"quiz:count:{n}") for n in nums[:2]],
+        [InlineKeyboardButton(str(n), callback_data=f"quiz:count:{n}") for n in nums[2:]],
+        [InlineKeyboardButton("✍️ Boshqa son", callback_data="quiz:count:other")],
+        [InlineKeyboardButton("❌ Bekor qilish", callback_data="quiz:cancel")],
+    ]
+    return InlineKeyboardMarkup(rows)
 
 
 async def quiz_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -128,11 +150,11 @@ async def quiz_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return Q_CHOOSE
 
 
-def _prompt(kind, fan, topic):
+def _prompt(kind, fan, topic, count):
     fan_part = f"Fan: {fan}.\n" if fan else ""
     if kind == "test":
         task = (
-            f"Quyidagi mavzudan {TEST_COUNT} ta test savoli tuz.\n"
+            f"Quyidagi mavzudan {count} ta test savoli tuz.\n"
             f"Har bir savolning aniq 4 ta javob varianti bo'lsin (A, B, C, D), "
             "faqat bittasi to'g'ri. Variantlar qisqa va aniq bo'lsin.\n"
             "Savollar mavzuni har tomonlama qamrasin: oson, o'rta va qiyin savollar aralash bo'lsin."
@@ -145,7 +167,7 @@ def _prompt(kind, fan, topic):
         )
     else:
         task = (
-            f"Quyidagi mavzudan {OPEN_COUNT} ta ochiq (yozma) savol tuz.\n"
+            f"Quyidagi mavzudan {count} ta ochiq (yozma) savol tuz.\n"
             "Savollar yodlashdan ko'ra tushunish va fikrlashga qaratilgan bo'lsin. "
             "Har bir savolga to'liq, o'quvchiga tushunarli javob yoz."
         )
@@ -212,56 +234,125 @@ def _build_docx(kind, fan, topic, questions):
     return buf
 
 
-async def quiz_make(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Test yoki savol generatsiya qilinadi va fayl yuboriladi."""
+async def quiz_ask_count(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Test/Savol tanlandi -> avval "Nechta?" deb so'raladi."""
     q = update.callback_query
     await q.answer()
     kind = q.data.split(":")[-1]  # test | open
-    fan = context.user_data.get("quiz_fan") or ""
+    context.user_data["quiz_kind"] = kind
     topic = context.user_data.get("quiz_topic") or ""
     if not topic:
         await q.edit_message_text("❗ Avval mavzuni yozing.", reply_markup=_cancel_kb())
         return Q_TOPIC
+    name = "test" if kind == "test" else "savol"
+    max_n = TEST_MAX if kind == "test" else OPEN_MAX
     await q.edit_message_text(
+        f"3️⃣ Nechta {name} tuzaylik?\n\n"
+        f"📝 Mavzu: {topic}\n\n"
+        f"1 dan {max_n} gacha — tugmani bos yoki sonni yoz:",
+        reply_markup=_count_kb(kind),
+    )
+    return Q_COUNT
+
+
+async def quiz_count(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Son qabul qilinadi: tugma bosildi yoki son yozildi -> generatsiya."""
+    kind = context.user_data.get("quiz_kind") or "test"
+    name = "test" if kind == "test" else "savol"
+    max_n = TEST_MAX if kind == "test" else OPEN_MAX
+    topic = context.user_data.get("quiz_topic") or ""
+    if update.callback_query:
+        q = update.callback_query
+        await q.answer()
+        val = q.data.split(":")[-1]
+        if val == "other":
+            await q.edit_message_text(
+                f"✍️ Nechta {name} tuzaylik?\n\n"
+                f"📝 Mavzu: {topic}\n\n"
+                f"Sonni yozing (1 dan {max_n} gacha, masalan: 7).",
+                reply_markup=_cancel_kb(),
+            )
+            return Q_COUNT
+        count = int(val)
+    else:
+        txt = (update.message.text or "").strip()
+        if not txt.isdigit():
+            await update.message.reply_text(
+                f"❗ Faqat son yozing (1 dan {max_n} gacha).",
+                reply_markup=_count_kb(kind),
+            )
+            return Q_COUNT
+        count = int(txt)
+    if count < 1 or count > max_n:
+        msg = f"❗ 1 dan {max_n} gacha bo'lishi kerak."
+        if update.callback_query:
+            await update.callback_query.edit_message_text(
+                f"{msg}\n\nNechta {name} tuzaylik?",
+                reply_markup=_count_kb(kind),
+            )
+        else:
+            await update.message.reply_text(
+                f"{msg}\n\nNechta {name} tuzaylik?",
+                reply_markup=_count_kb(kind),
+            )
+        return Q_COUNT
+    context.user_data["quiz_count"] = count
+    return await _quiz_generate(update, context, kind, count)
+
+
+async def _quiz_generate(update: Update, context: ContextTypes.DEFAULT_TYPE, kind, count):
+    """Generatsiya + fayl yuborish (callback ham, xabar ham kelishi mumkin)."""
+    fan = context.user_data.get("quiz_fan") or ""
+    topic = context.user_data.get("quiz_topic") or ""
+    kind_name = "Test" if kind == "test" else "Savollar"
+    progress = (
         "⏳ Tayyorlanyapti...\n\n"
         f"📝 Mavzu: {topic}\n"
-        "Savollar tuzilmoqda, biroz kuting.",
-        reply_markup=_cancel_kb(),
+        f"🔢 Soni: {count} ta\n"
+        "Savollar tuzilmoqda, biroz kuting."
     )
+    if update.callback_query:
+        q = update.callback_query
+        await q.edit_message_text(progress, reply_markup=_cancel_kb())
+
+        async def show(text, kb=None):
+            await q.edit_message_text(text, reply_markup=kb)
+    else:
+        prog = await update.message.reply_text(progress, reply_markup=_cancel_kb())
+
+        async def show(text, kb=None):
+            await prog.edit_text(text, reply_markup=kb)
+    max_tokens = 6000 + max(0, count - 10) * 300
     try:
         # _json_call sinxron funksiya - bloklamaslik uchun to_thread da chaqiramiz
         data = await asyncio.to_thread(
             lambda: ai_engine._json_call(
-                _prompt(kind, fan, topic),
-                max_tokens=6000,
+                _prompt(kind, fan, topic, count),
+                max_tokens=max_tokens,
                 temperature=0.7,
             )
         )
     except Exception as exc:  # noqa: BLE001
         log.warning("Quiz AI xato: %s", exc)
-        await q.edit_message_text(
+        await show(
             "❌ Savollarni tuzib bo'lmadi, tizim band.\nBirozdan keyin qayta urinib ko'ring.",
-            reply_markup=_again_kb(),
+            _again_kb(),
         )
         return Q_CHOOSE
     questions = (data or {}).get("questions") or []
     questions = [it for it in questions if isinstance(it, dict) and str(it.get("q") or "").strip()]
     if not questions:
-        await q.edit_message_text(
-            "❌ Savollar tuzilmadi. Qaytadan urinib ko'ring.",
-            reply_markup=_again_kb(),
-        )
+        await show("❌ Savollar tuzilmadi. Qaytadan urinib ko'ring.", _again_kb())
         return Q_CHOOSE
     try:
         buf = _build_docx(kind, fan, topic, questions)
     except Exception as exc:  # noqa: BLE001
         log.warning("Quiz docx xato: %s", exc)
-        await q.edit_message_text("❌ Faylni tayyorlab bo'lmadi. Qaytadan urinib ko'ring.", reply_markup=_again_kb())
+        await show("❌ Faylni tayyorlab bo'lmadi. Qaytadan urinib ko'ring.", _again_kb())
         return Q_CHOOSE
     fname = re.sub(r"[^\w\- ]", "", topic)[:40].strip().replace(" ", "_") or "savollar"
     fname = f"{'test' if kind == 'test' else 'savollar'}_{fname}.docx"
-    kind_name = "Test" if kind == "test" else "Savollar"
-    await q.message.reply_document(
+    await update.message.reply_document(
         document=InputFile(buf, filename=fname),
         caption=(
             f"✅ {kind_name} tayyor!\n\n"
@@ -271,9 +362,9 @@ async def quiz_make(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ),
         reply_markup=_again_kb(),
     )
-    await q.edit_message_text(
+    await show(
         f"✅ {kind_name} yuborildi.\n\nYana tuzish mumkin 👇",
-        reply_markup=_again_kb(),
+        _again_kb(),
     )
     return Q_CHOOSE
 
@@ -304,9 +395,14 @@ quiz_conv = ConversationHandler(
             MessageHandler(filters.TEXT & ~filters.COMMAND, quiz_topic),
         ],
         Q_CHOOSE: [
-            CallbackQueryHandler(quiz_make, pattern=r"^quiz:make:(test|open)$"),
+            CallbackQueryHandler(quiz_ask_count, pattern=r"^quiz:make:(test|open)$"),
             CallbackQueryHandler(quiz_start, pattern=r"^quiz:start$"),
             CallbackQueryHandler(quiz_cancel, pattern=r"^quiz:cancel$"),
+        ],
+        Q_COUNT: [
+            CallbackQueryHandler(quiz_count, pattern=r"^quiz:count:(\d+|other)$"),
+            CallbackQueryHandler(quiz_cancel, pattern=r"^quiz:cancel$"),
+            MessageHandler(filters.TEXT & ~filters.COMMAND, quiz_count),
         ],
     },
     fallbacks=[CallbackQueryHandler(quiz_cancel, pattern=r"^quiz:cancel$")],
