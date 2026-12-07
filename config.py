@@ -157,11 +157,11 @@ DAILY_LIMIT = int(_get("DAILY_LIMIT", "5"))
 ADMIN_ID = int(_get("ADMIN_ID", "0"))
 
 # Sayt manzili (botdagi "Sayt" tugmasi shu manzilni ochadi).
-SITE_URL = _get("SITE_URL", "https://optimusbot.netlify.app")
+SITE_URL = _get("SITE_URL", "https://optimustalababot.netlify.app")
 
 # Sayt bilan sinxronlash (saytdagi "Mening ishlarim" + admin panel).
 # Sayt API manzili (Netlify Functions).
-SITE_API_URL = _get("SITE_API_URL", "https://optimusbot.netlify.app/api")
+SITE_API_URL = _get("SITE_API_URL", "https://optimustalababot.netlify.app/api")
 # Bot -> sayt sinxronlash uchun maxfiy kalit.
 # keys.txt ga SYNC_SECRET=... qatorini yozing; Netlify env da ham shu qiymat bo'lsin.
 SYNC_SECRET = _get("SYNC_SECRET", "")
