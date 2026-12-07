@@ -330,8 +330,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         _ok = sync.sync_login(_code, user.id, user.username, user.full_name)
         if _ok:
             await update.message.reply_text(
-                "✅ <b>Saytga kirish tasdiqlandi!</b>\n\nEndi saytga qayting — hisobingiz ochildi.",
+                "✅ <b>Saytga kirish tasdiqlandi!</b>\n\n"
+                "Kodingiz: <code>" + _code + "</code>\n\n"
+                "Saytga qaytib, shu kodni «Kodim bor» joyiga yozing — hisobingiz ochiladi.",
                 parse_mode=ParseMode.HTML,
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton("🌐 Saytga qaytish", url="https://optimustalababot.netlify.app")]]
+                ),
             )
         else:
             await update.message.reply_text(
