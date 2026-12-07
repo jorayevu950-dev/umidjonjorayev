@@ -165,6 +165,8 @@ SITE_API_URL = _get("SITE_API_URL", "https://optimustalababot.netlify.app/api")
 # Bot -> sayt sinxronlash uchun maxfiy kalit.
 # keys.txt ga SYNC_SECRET=... qatorini yozing; Netlify env da ham shu qiymat bo'lsin.
 SYNC_SECRET = _get("SYNC_SECRET", "")
+SUPABASE_URL = _get("SUPABASE_URL", "")
+SUPABASE_KEY = _get("SUPABASE_KEY", "")  # service_role — faqat Railway Variables da
 
 # 3x4 rasm uchun alohida kalit (ixtiyoriy). Bo'sh bo'lsa OPENAI_* ishlatiladi.
 PHOTO_API_KEY = _get("PHOTO_API_KEY", "")
