@@ -31,3 +31,14 @@ YANGI: PWA (telefonga ilova sifatida o'rnatish)
    GitHub'ga: webapp.py (almashtiring) va web/ papkasining HAMMASI:
      web/index.html, web/manifest.webmanifest, web/sw.js, web/icons/ (4 ta .png)
    Telefonda saytni oching: Android Chrome -> "📲 Ilovani o'rnatish" tugmasi; iPhone Safari -> Ulashish -> Ekranga qo'shish.
+
+YANGI: Android ilovasi (APK) yuklab olish - sayt + bot menyusi
+  GitHub'ga yuklang: bot.py, site_setup.py, webapp.py, web/index.html
+  APK'ni PWABuilder.com da yasaysiz (qo'lda, bepul):
+   1) pwabuilder.com -> manzil: https://umidjonjorayev-production.up.railway.app -> Start
+   2) Package For Stores -> Android -> Generate Package (Signing key: New) -> Download
+   3) Zip ichidan .apk faylni oling, nomini  optimus.apk  qiling -> GitHub'da  web/optimus.apk
+   4) Zip ichidagi assetlinks.json ni GitHub'da  web/.well-known/assetlinks.json  ga qo'ying
+      (shunda ilovada manzil paneli ko'rinmaydi)
+   5) signing.keys faylini XAVFSIZ saqlang (yo'qolsa ilovani yangilab bo'lmaydi), GitHub'ga YUKLAMANG.
+  APK bo'lmaguncha tugmalar yashirin / bot "tez orada" deydi.

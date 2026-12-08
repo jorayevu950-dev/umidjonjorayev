@@ -398,6 +398,20 @@ class Handler(BaseHTTPRequestHandler):
             if path in ("/", "/index.html"):
                 return self._send(200, render_index(hdrs.get("x-forwarded-host") or hdrs.get("host")),
                                   "text/html; charset=utf-8")
+            if path == "/optimus.apk":
+                fp = os.path.join(HERE, "web", "optimus.apk")
+                if not os.path.isfile(fp):
+                    return self._json(404, {"error": "Topilmadi"})
+                with open(fp, "rb") as f:
+                    return self._send(200, f.read(), "application/vnd.android.package-archive",
+                                      extra={"Content-Disposition": 'attachment; filename="Optimus.apk"',
+                                             "Cache-Control": "no-cache"})
+            if path == "/.well-known/assetlinks.json":
+                fp = os.path.join(HERE, "web", ".well-known", "assetlinks.json")
+                if not os.path.isfile(fp):
+                    return self._json(404, {"error": "Topilmadi"})
+                with open(fp, "rb") as f:
+                    return self._send(200, f.read(), "application/json", extra={"Cache-Control": "no-cache"})
             static = STATIC.get(path)
             if static:
                 fp = os.path.join(HERE, "web", static[0])

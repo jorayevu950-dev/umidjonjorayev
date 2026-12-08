@@ -195,6 +195,7 @@ BOTTOM_LABELS = {
     "🔵 🧮 Misol yechish": "solve",
     "🧰 Qo'shimcha xizmatlar": "extra",
     "🌐 Sayt": "site",
+    "📱 Ilova (Android)": "app",
     "🌐 Til / Язык / Language": "lang",
     "✍️ Talab va takliflar": "feedback",
     # Qo'shimcha xizmatlar ichidagi tugmalar. Asosiy pastki menyuda ko'rinmaydi

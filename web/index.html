@@ -127,6 +127,7 @@ footer .f{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;ali
   <div class="cta">
     <a class="btn" href="#buyurtma">🚀 Saytda buyurtma berish</a>
     <a class="btn ghost" href="#xizmatlar">Xizmatlarni ko'rish</a>
+    <a id="apkBtn" class="btn ghost hidden" href="/optimus.apk" download>📱 Android ilovasini yuklab olish</a>
   </div>
   <div class="stats">
     <div class="stat"><b>.docx / .pptx</b><span>tayyor fayl formatlari</span></div>
@@ -427,6 +428,13 @@ document.getElementById("getCodeBtn").addEventListener("click", async function()
     startPolling(d.code, d.poll, 600);
   }catch(e){ document.getElementById("authMsg").textContent = "Xato: " + e.message; }
 });
+// ---- Android ilovasi (APK) bo'lsa tugmani ko'rsatish
+(function apk(){
+  if(!/android/i.test(navigator.userAgent)) return;
+  fetch("/optimus.apk", {method:"HEAD"}).then(function(r){
+    if(r.ok) document.getElementById("apkBtn").classList.remove("hidden");
+  }).catch(function(){});
+})();
 // ---- PWA: service worker + "Ilovani o'rnatish"
 (function pwa(){
   try{ if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(function(){}); }catch(e){}

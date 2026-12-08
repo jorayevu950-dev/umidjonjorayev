@@ -153,6 +153,20 @@ def install(B, application):
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🌐 Saytga kirish", url=url)]]))
         raise ApplicationHandlerStop
 
+    async def app_open(update, context):
+        apk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "optimus.apk")
+        if not os.path.isfile(apk):
+            await update.message.reply_text("📱 Android ilovasi tez orada. Hozircha «🌐 Sayt» tugmasi orqali saytdan foydalaning.")
+            raise ApplicationHandlerStop
+        await update.message.reply_text(
+            "📱 <b>Optimus — Android ilovasi</b>\n\nFaylni bosib o'rnating. Telefon so'rasa, «Shu manbadan o'rnatishga "
+            "ruxsat berish»ni yoqing. «Play Protect» ogohlantirsa, «Baribir o'rnatish» ni tanlang (ilova rasmiy, "
+            "do'konda emas, shuning uchun shunday chiqadi).", parse_mode=ParseMode.HTML)
+        with open(apk, "rb") as f:
+            await update.message.reply_document(InputFile(f, filename="Optimus.apk"), read_timeout=120, write_timeout=300)
+        raise ApplicationHandlerStop
+
+    application.add_handler(MessageHandler(filters.Regex(r"^(/ilova(@\w+)?|📱 Ilova \(Android\))$"), app_open), group=-3)
     application.add_handler(MessageHandler(filters.Regex(r"^(/sayt(@\w+)?|🌐 Sayt)$"), site_open), group=-3)
     application.add_handler(MessageHandler(filters.Regex(r"^/start(?:@\w+)?\s+login_\d{6}$"), login_start), group=-3)
     application.add_handler(CallbackQueryHandler(login_callback, pattern=r"^sl:[yn]:\d{6}$"), group=-3)
