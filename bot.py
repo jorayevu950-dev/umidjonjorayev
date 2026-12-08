@@ -69,6 +69,7 @@ import make_pptx
 import pagefit
 import payments
 import informatika
+import visionread
 import slide_images
 import slide_photos
 import sync
@@ -3418,6 +3419,21 @@ async def solve_sample(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return SOLVE_PHOTO
 
 
+async def _read_problem_image(raw):
+    """Avval AI (vision) o'qiydi — aniqroq; bo'lmasa OCR."""
+    text = ""
+    try:
+        text = (await asyncio.to_thread(visionread.read_text, raw) or "").strip()
+    except Exception:  # noqa: BLE001
+        text = ""
+    if len(text) < 5:
+        try:
+            text = (await asyncio.to_thread(tools.image_to_text, raw) or "").strip()
+        except Exception:  # noqa: BLE001
+            text = ""
+    return text
+
+
 async def solve_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """4-qadam: masala rasmi (yoki matni) -> AI yechadi -> narx -> tasdiqlash."""
     subject = context.user_data.get("solve_subject", "Matematika")
@@ -3428,15 +3444,18 @@ async def solve_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     photo_raw = None
     msg = update.message
     if getattr(msg, "photo", None):
-        try:
-            _name, photo_raw = await _download(update, context)
-        except Exception:  # noqa: BLE001
+        photo_raw = None
+        for _try in range(2):
+            try:
+                _name, photo_raw = await _download(update, context)
+                break
+            except Exception as exc:  # noqa: BLE001
+                log.warning("solve rasm yuklash xatosi: %r", exc)
+                await asyncio.sleep(1.5)
+        if photo_raw is None:
             await msg.reply_text("Rasmni yuklab bo'lmadi. Qayta yuboring.")
             return SOLVE_PHOTO
-        try:
-            problem_text = (await asyncio.to_thread(tools.image_to_text, photo_raw) or "").strip()
-        except Exception:  # noqa: BLE001
-            problem_text = ""
+        problem_text = await _read_problem_image(photo_raw)
         if len(problem_text) < 5:
             await msg.reply_text(
                 "Rasmdagi matn o'qilmadi. Aniqroq, yorug'roq rasm yuboring — "
@@ -3446,7 +3465,7 @@ async def solve_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif getattr(msg, "document", None):
         try:
             _name, photo_raw = await _download(update, context)
-            problem_text = (await asyncio.to_thread(tools.image_to_text, photo_raw) or "").strip()
+            problem_text = await _read_problem_image(photo_raw)
         except Exception:  # noqa: BLE001
             problem_text = ""
         if len(problem_text) < 5:
