@@ -193,6 +193,9 @@ def gen_openai(prompt):
     raise RuntimeError("OpenAI rasm qaytarmadi")
 
 
+LAST_AI_ERROR = [""]
+
+
 def generate_ai(prompt, style_kind="photo"):
     """AI rasm baytlari yoki None."""
     prov = ai_provider()
@@ -204,7 +207,8 @@ def generate_ai(prompt, style_kind="photo"):
         try:
             return (gen_gemini if p == "gemini" else gen_openai)(full)
         except Exception as exc:  # noqa: BLE001
-            log.info("AI rasm xato (%s): %s", p, str(exc)[:200])
+            LAST_AI_ERROR[0] = "%s: %s" % (p, str(exc)[:300])
+            log.warning("AI rasm xato (%s): %s", p, str(exc)[:300])
     return None
 
 
@@ -430,7 +434,7 @@ def diagnose(img_dir):
             res = fn()
             lines.append("✅ %s: ishlayapti (%.1f s)%s" % (name, time.time() - t0, res or ""))
         except Exception as exc:  # noqa: BLE001
-            lines.append("❌ %s: %s" % (name, str(exc)[:160]))
+            lines.append("❌ %s: %s" % (name, str(exc)[:420]))
 
     check("Pexels", bool(_env("PEXELS_API_KEY")), lambda: " — %d ta natija" % len(_search_pexels("mountain lake", 3)))
     check("Pixabay", bool(_env("PIXABAY_API_KEY")), lambda: " — %d ta natija" % len(_search_pixabay("mountain lake", 3)))
@@ -440,7 +444,7 @@ def diagnose(img_dir):
         nonlocal sample
         raw = generate_ai("A calm mountain lake at sunrise", "photo")
         if not raw:
-            raise RuntimeError("rasm olinmadi (jurnalga qarang)")
+            raise RuntimeError("rasm olinmadi. Sabab -> " + (LAST_AI_ERROR[0] or "noma'lum"))
         path = os.path.join(img_dir, "rasmtest.jpg")
         _save_bytes(raw, path)
         sample = path
