@@ -354,6 +354,8 @@ def fill_all(data, img_dir, stamp):
                 except Exception as exc:  # noqa: BLE001
                     log.info("Rasm tekshiruvi xato: %s", exc)
                     pick = None
+            if pick == -1 and not ai_ok and group and os.environ.get("IMAGE_STRICT", "0") != "1":
+                pick = 0  # AI zaxira yo'q: rasmsiz qolgandan ko'ra eng yaqinini qo'yamiz
             if pick is not None and 0 <= pick < len(group):
                 chosen_c, chosen_p = group[pick]
                 SI._rm(final)
