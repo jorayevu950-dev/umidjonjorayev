@@ -90,7 +90,7 @@ storage = Storage(config.DB_PATH)
 
 _LOCK_SOCKET = None
 
-VERSION = "v9.8-exact-pages"
+VERSION = "v9.11-site-bridge"
 MENU, TOPIC, FAN, SIZE, TITUL, INFO, PLAN, R_PHOTO, R_BG, R_DRESS, R_REF, FEEDBACK, \
     BOOK_ASK, BOOK_TEXT, SOLVE_SUB, SOLVE_FAN, SOLVE_TOPIC, SOLVE_SAMPLE, SOLVE_PHOTO, SOLVE_PAY, OCR_PHOTO, PDF_PHOTO, ZIP_FILES, OBY_ASK, OBY_WORK, OBY_REL, OBY_PHOTO, WLANG, TPL = range(29)
 
@@ -249,7 +249,7 @@ SITE_IS_LOCAL = ("127.0.0.1" in SITE_URL) or ("localhost" in SITE_URL)
 
 # Yangi sayt manzili (Netlify). config.py dagi SITE_URL ham shu manzilga
 # o'zgartirilishi kerak.
-NEW_SITE_URL = "https://optimusbot.netlify.app"
+NEW_SITE_URL = "https://optimustalababot.netlify.app"
 
 
 def site_text():
@@ -332,7 +332,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(
                 "✅ <b>Saytga kirish tasdiqlandi!</b>\n\n"
                 "Kodingiz: <code>" + _code + "</code>\n\n"
-                "Saytga qaytib, shu kodni «Kodim bor» joyiga yozing — hisobingiz ochiladi.",
+                "Saytga qaytishingiz mumkin — sahifa o'zi ochiladi.",
                 parse_mode=ParseMode.HTML,
                 reply_markup=InlineKeyboardMarkup(
                     [[InlineKeyboardButton("🌐 Saytga qaytish", url="https://optimustalababot.netlify.app")]]
@@ -3884,6 +3884,13 @@ def main():
                     log.warning("Qaytarish xabari yuborilmadi: %s", uid)
         except Exception:  # noqa: BLE001
             log.exception("Tugamagan buyurtmalarni qaytarishda xato")
+
+        try:
+            import sys as _sys
+            import site_setup
+            site_setup.install(_sys.modules[__name__], application)
+        except Exception:  # noqa: BLE001
+            log.exception("Sayt ulanishini sozlab bo'lmadi")
 
     app = (
         ApplicationBuilder().token(config.BOT_TOKEN).concurrent_updates(16)
