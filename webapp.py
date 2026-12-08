@@ -1,0 +1,439 @@
+# -*- coding: utf-8 -*-
+"""
+Optimus sayti — botning ichida ishlaydi (Netlify kerak emas).
+
+ - Sayt sahifasi (web/index.html) va /api/* shu yerdan beriladi.
+ - Ma'lumotlar Supabase'da (sitebridge orqali), bot bilan bir xil jadvallar.
+ - Faqat standart kutubxona: qo'shimcha o'rnatish shart emas.
+
+Railway Variables (hammasi ixtiyoriy, bot allaqachon bilganlarini o'zi oladi):
+   SESSION_SECRET  - 32+ belgi (bo'lmasa BOT_TOKEN'dan olinadi)
+   BOT_USERNAME    - bot nomi (bo'lmasa Telegramdan olinadi)
+   SITE_PUBLIC_URL - sayt manzili, masalan https://optimus.up.railway.app (bo'lmasa so'rovdan olinadi)
+   PORT            - Railway o'zi beradi
+"""
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import secrets
+import threading
+import time
+import urllib.parse
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import sitebridge
+
+log = logging.getLogger("webapp")
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+INDEX_PATH = os.path.join(HERE, "web", "index.html")
+
+TOKEN_TTL = 7 * 24 * 3600
+ADMIN_MAX_AGE = 12 * 3600
+CODE_TTL = 10 * 60
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+
+JOB_KINDS = {"referat": (5, 25), "mustaqil": (10, 30), "amaliy": (5, 20),
+             "tezis": (3, 10), "prezentatsiya": (10, 30)}
+ACTIVE = ("pending", "working", "need_payment")
+MAX_ACTIVE_JOBS = 3
+MAX_JOBS_PER_DAY = 20
+PUBLIC_USER = "telegram_id,username,first_name,photo_url,balance"
+
+CFG = {"secret": "", "admin_id": 0, "bot_username": "samostayatelnayabot", "public_url": ""}
+
+SECURITY = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; "
+        "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"),
+}
+
+
+class ApiError(Exception):
+    def __init__(self, status, msg):
+        super().__init__(msg)
+        self.status, self.msg = status, msg
+
+
+# ---------------------------------------------------------------- yordamchilar
+def sb(table, method="GET", query="", body=None, prefer="return=representation"):
+    return sitebridge.rest(table, method, query, body, prefer)
+
+
+def q(v):
+    return urllib.parse.quote(str(v), safe="")
+
+
+def sha256(s):
+    return hashlib.sha256(str(s).encode()).hexdigest()
+
+
+def safe_eq(a, b):
+    return hmac.compare_digest(hashlib.sha256(str(a).encode()).digest(),
+                               hashlib.sha256(str(b).encode()).digest())
+
+
+def _b64(s):
+    import base64
+    return base64.urlsafe_b64encode(s.encode()).decode().rstrip("=")
+
+
+def _unb64(s):
+    import base64
+    s = str(s)
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4)).decode()
+
+
+def sign(payload):
+    return hmac.new(CFG["secret"].encode(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def make_token(tg_id):
+    exp = int(time.time()) + TOKEN_TTL
+    p = "%s.%s" % (tg_id, exp)
+    return _b64("%s.%s" % (p, sign(p)))
+
+
+def read_token(header):
+    """-> (tg_id, age_seconds) yoki None"""
+    try:
+        tok = re.sub(r"^Bearer\s+", "", str(header or ""), flags=re.I).strip()
+        if not tok or len(tok) > 400:
+            return None
+        tg, exp, sig = _unb64(tok).split(".")
+        if not re.fullmatch(r"\d{1,15}", tg) or not re.fullmatch(r"\d{9,12}", exp) or not sig:
+            return None
+        if int(exp) < time.time() or not safe_eq(sign("%s.%s" % (tg, exp)), sig):
+            return None
+        return int(tg), time.time() - (int(exp) - TOKEN_TTL)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def make_dl(job_id, tg_id):
+    exp = int(time.time()) + 90
+    p = "%s.%s.%s" % (job_id, tg_id, exp)
+    return _b64("%s.%s" % (p, sign("dl:" + p)))
+
+
+def read_dl(token, job_id):
+    try:
+        i, tg, exp, sig = _unb64(token).split(".")
+        if i != job_id or int(exp) < time.time():
+            return None
+        if not safe_eq(sign("dl:%s.%s.%s" % (i, tg, exp)), sig):
+            return None
+        return int(tg)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def public_user(u):
+    return {"telegram_id": u.get("telegram_id"), "username": u.get("username"),
+            "first_name": u.get("first_name"), "photo_url": u.get("photo_url"),
+            "balance": u.get("balance") or 0}
+
+
+def _iso(delta_seconds=0):
+    return (datetime.now(timezone.utc) + timedelta(seconds=delta_seconds)).isoformat()
+
+
+def _parse_ts(s):
+    try:
+        s = str(s).replace("Z", "+00:00")
+        d = datetime.fromisoformat(s)
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=timezone.utc)
+        return d.timestamp()
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+# ---------------------------------------------------------------- API mantiqi
+def handle_api(method, path, query, headers, body_bytes, ip):
+    """-> (status, dict) yoki (302, {"location": url})"""
+    def jbody():
+        if not body_bytes:
+            return {}
+        if len(body_bytes) > 20000:
+            raise ApiError(413, "So'rov juda katta")
+        try:
+            v = json.loads(body_bytes.decode("utf-8"))
+            return v if isinstance(v, dict) else {}
+        except Exception:  # noqa: BLE001
+            raise ApiError(400, "Noto'g'ri so'rov")
+
+    qs = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
+
+    # ---- kod olish
+    if path == "/auth/code" and method == "POST":
+        ip_hash = sha256(ip + CFG["secret"])[:24]
+        recent = sb("optimus_auth_codes", "GET", "?ip_hash=eq.%s&created_at=gte.%s&select=code"
+                    % (q(ip_hash), q(_iso(-600))))
+        if len(recent or []) >= 6:
+            raise ApiError(429, "Juda ko'p urinish. Bir necha daqiqadan keyin qayta urinib ko'ring.")
+        poll = secrets.token_hex(24)
+        for _ in range(8):
+            code = str(secrets.randbelow(900000) + 100000)
+            try:
+                sb("optimus_auth_codes", "POST", "", {
+                    "code": code, "status": "pending", "poll_hash": sha256(poll), "ip_hash": ip_hash,
+                    "expires_at": _iso(CODE_TTL)})
+                return 200, {"code": code, "poll": poll, "expires_in": CODE_TTL,
+                             "bot": "https://t.me/%s?start=login_%s" % (CFG["bot_username"], code)}
+            except RuntimeError as exc:
+                if "Supabase 409" not in str(exc):
+                    raise
+        raise ApiError(500, "Kod yaratilmadi")
+
+    # ---- kod tasdiqlandimi
+    if path == "/auth/status" and method == "GET":
+        code, poll = str(qs.get("code", "")), str(qs.get("poll", ""))
+        if not re.fullmatch(r"\d{6}", code) or not re.fullmatch(r"[0-9a-f]{48}", poll):
+            raise ApiError(400, "Noto'g'ri so'rov")
+        rows = sb("optimus_auth_codes", "GET", "?code=eq.%s&select=*" % code)
+        r = (rows or [None])[0]
+        if not r or not r.get("poll_hash") or not safe_eq(r["poll_hash"], sha256(poll)):
+            raise ApiError(404, "Kod topilmadi")
+        if _parse_ts(r.get("expires_at")) < time.time():
+            raise ApiError(410, "Kod eskirgan")
+        if r.get("status") != "confirmed" or not r.get("telegram_id"):
+            return 200, {"confirmed": False}
+        taken = sb("optimus_auth_codes", "PATCH", "?code=eq.%s&status=eq.confirmed" % code, {"status": "used"})
+        if not taken:
+            raise ApiError(409, "Kod allaqachon ishlatilgan")
+        tg = int(r["telegram_id"])
+        users = sb("optimus_users", "GET", "?telegram_id=eq.%d&select=%s" % (tg, PUBLIC_USER))
+        u = (users or [{"telegram_id": tg}])[0]
+        return 200, {"confirmed": True, "token": make_token(tg), "user": public_user(u),
+                     "is_admin": tg == CFG["admin_id"]}
+
+    # ---- yuklab olish (qisqa havola bilan)
+    m = re.fullmatch(r"/jobs/([^/]+)/download", path)
+    if m and method == "GET":
+        jid = m.group(1)
+        if not UUID_RE.match(jid):
+            raise ApiError(400, "Noto'g'ri ID")
+        tg = read_dl(str(qs.get("dl", "")), jid)
+        if not tg:
+            raise ApiError(401, "Havola eskirgan. Sahifadan qayta bosing.")
+        rows = sb("optimus_jobs", "GET", "?id=eq.%s&select=telegram_id,status,file_name" % jid)
+        job = (rows or [None])[0]
+        if not job or (job["telegram_id"] != tg and tg != CFG["admin_id"]):
+            raise ApiError(404, "Topilmadi")
+        if job.get("status") != "done":
+            raise ApiError(400, "Fayl hali tayyor emas")
+        name = job.get("file_name") or ""
+        if not name or ".." in name or "/" in name:
+            raise ApiError(404, "Fayl topilmadi")
+        key = "/".join(q(p) for p in ("jobs", jid, name))
+        res = sitebridge._call("POST", "%s/storage/v1/object/sign/job-files/%s" % (sitebridge.SUPABASE_URL, key),
+                               body={"expiresIn": 120})
+        signed = (res or {}).get("signedURL")
+        if not signed:
+            raise ApiError(500, "Yuklash havolasini yaratib bo'lmadi")
+        signed = re.sub(r"^/?(storage/v1/)?", "", str(signed))
+        return 302, {"location": "%s/storage/v1/%s" % (sitebridge.SUPABASE_URL, signed)}
+
+    # ---- quyidagilar uchun kirish shart
+    auth = read_token(headers.get("authorization"))
+    if not auth:
+        raise ApiError(401, "Kirish kerak")
+    tg, age = auth
+    is_admin = tg == CFG["admin_id"]
+
+    if path == "/me" and method == "GET":
+        rows = sb("optimus_users", "GET", "?telegram_id=eq.%d&select=%s" % (tg, PUBLIC_USER))
+        if not rows:
+            raise ApiError(404, "Foydalanuvchi topilmadi")
+        return 200, {"user": public_user(rows[0]), "is_admin": is_admin}
+
+    if path == "/my-works" and method == "GET":
+        works = sb("optimus_works", "GET", "?telegram_id=eq.%d&select=id,kind,topic,size,status,created_at"
+                   "&order=created_at.desc&limit=100" % tg)
+        return 200, {"works": works or []}
+
+    if path.startswith("/admin/"):
+        if not is_admin:
+            raise ApiError(403, "Faqat admin")
+        if age > ADMIN_MAX_AGE:
+            raise ApiError(401, "Admin uchun qayta kiring")
+        lists = {"/admin/users": ("optimus_users", "users"), "/admin/works": ("optimus_works", "works"),
+                 "/admin/payments": ("optimus_payments", "payments"), "/admin/jobs": ("optimus_jobs", "jobs")}
+        hit = lists.get(path)
+        if not hit or method != "GET":
+            raise ApiError(404, "Topilmadi")
+        rows = sb(hit[0], "GET", "?select=*&order=created_at.desc&limit=200")
+        return 200, {hit[1]: rows or []}
+
+    if path == "/jobs" and method == "POST":
+        b = jbody()
+        kind = str(b.get("kind") or "")
+        if kind not in JOB_KINDS:
+            raise ApiError(400, "Noto'g'ri xizmat turi")
+        lo, hi = JOB_KINDS[kind]
+        topic = str(b.get("topic") or "").strip()
+        if not 3 <= len(topic) <= 2000:
+            raise ApiError(400, "Mavzu 3 dan 2000 belgigacha bo'lishi kerak")
+        try:
+            size = int(float(b.get("size")))
+        except (TypeError, ValueError):
+            size = lo
+        size = max(lo, min(hi, size))
+        lang = b.get("lang") if b.get("lang") in ("uz", "ru") else "uz"
+        meta = {k: (str(b.get(k) or "")[:100] or None) for k in ("student_name", "group_name", "subject")}
+        active = sb("optimus_jobs", "GET", "?telegram_id=eq.%d&status=in.(%s)&select=id" % (tg, ",".join(ACTIVE)))
+        if len(active or []) >= MAX_ACTIVE_JOBS:
+            raise ApiError(429, "Bir vaqtda %d tadan ortiq tugallanmagan buyurtma bo'lmasin. "
+                                "Avval oldingilari tugasin." % MAX_ACTIVE_JOBS)
+        today = sb("optimus_jobs", "GET", "?telegram_id=eq.%d&created_at=gte.%s&select=id" % (tg, q(_iso(-86400))))
+        if len(today or []) >= MAX_JOBS_PER_DAY:
+            raise ApiError(429, "Kunlik buyurtma chegarasi tugadi. Ertaga urinib ko'ring.")
+        created = sb("optimus_jobs", "POST", "", {"telegram_id": tg, "kind": kind, "topic": topic, "size": size,
+                                                  "lang": lang, "meta": meta, "status": "pending"})
+        return 200, {"job": (created or [None])[0]}
+
+    if path == "/jobs" and method == "GET":
+        jobs = sb("optimus_jobs", "GET", "?telegram_id=eq.%d&select=id,kind,topic,size,status,price,error,"
+                  "result_text,file_name,created_at&order=created_at.desc&limit=100" % tg)
+        return 200, {"jobs": jobs or []}
+
+    m = re.fullmatch(r"/jobs/([^/]+)(?:/(download-link|retry))?", path)
+    if m:
+        jid, action = m.group(1), m.group(2)
+        if not UUID_RE.match(jid):
+            raise ApiError(400, "Noto'g'ri ID")
+        rows = sb("optimus_jobs", "GET", "?id=eq.%s&select=*" % jid)
+        job = (rows or [None])[0]
+        if not job or (job["telegram_id"] != tg and not is_admin):
+            raise ApiError(404, "Buyurtma topilmadi")
+        if action == "download-link" and method == "POST":
+            if job.get("status") != "done" or not job.get("file_name"):
+                raise ApiError(400, "Fayl hali tayyor emas")
+            return 200, {"url": "/api/jobs/%s/download?dl=%s" % (jid, make_dl(jid, tg))}
+        if action == "retry" and method == "POST":
+            if job["telegram_id"] != tg:
+                raise ApiError(403, "Ruxsat yo'q")
+            if job.get("status") not in ("need_payment", "failed"):
+                raise ApiError(400, "Bu buyurtmani qayta ishga tushirib bo'lmaydi")
+            upd = sb("optimus_jobs", "PATCH", "?id=eq.%s&status=in.(need_payment,failed)" % jid,
+                     {"status": "pending", "error": None})
+            return 200, {"job": (upd or [None])[0]}
+        if not action and method == "GET":
+            return 200, {"job": job}
+
+    raise ApiError(404, "Topilmadi")
+
+
+# ---------------------------------------------------------------- HTTP qatlami
+def client_ip(headers, peer):
+    ip = headers.get("x-real-ip") or ""
+    if not ip:
+        xff = [p.strip() for p in (headers.get("x-forwarded-for") or "").split(",") if p.strip()]
+        ip = xff[-1] if xff else peer
+    return ip or "unknown"
+
+
+def render_index(host_hint):
+    with open(INDEX_PATH, "rb") as f:
+        html = f.read().decode("utf-8")
+    base = CFG["public_url"] or (("https://" + host_hint) if host_hint else "")
+    return html.replace("__SITE__", base.rstrip("/")).encode("utf-8")
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "Optimus"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):   # standart access-log o'chirilgan (shovqin)
+        pass
+
+    def _send(self, status, body=b"", ctype="application/json; charset=utf-8", extra=None):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in SECURITY.items():
+            self.send_header(k, v)
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, status, obj, extra=None):
+        self._send(status, json.dumps(obj, ensure_ascii=False).encode("utf-8"), extra=extra)
+
+    def _dispatch(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        method = "GET" if self.command == "HEAD" else self.command
+        hdrs = {k.lower(): v for k, v in self.headers.items()}
+        try:
+            if path in ("/", "/index.html"):
+                return self._send(200, render_index(hdrs.get("x-forwarded-host") or hdrs.get("host")),
+                                  "text/html; charset=utf-8")
+            if path == "/healthz":
+                return self._json(200, {"ok": True})
+            if path == "/robots.txt":
+                return self._send(200, b"User-agent: *\nAllow: /\nDisallow: /api/\n", "text/plain; charset=utf-8")
+            if not path.startswith("/api/"):
+                return self._json(404, {"error": "Topilmadi"})
+            body = b""
+            if method == "POST":
+                n = int(hdrs.get("content-length") or 0)
+                if n > 20000:
+                    return self._json(413, {"error": "So'rov juda katta"})
+                body = self.rfile.read(n) if n else b""
+            ip = client_ip(hdrs, self.client_address[0])
+            status, data = handle_api(method, path[4:], parsed.query, hdrs, body, ip)
+            if status == 302:
+                return self._send(302, b"", extra={"Location": data["location"]})
+            return self._json(status, data)
+        except ApiError as exc:
+            return self._json(exc.status, {"error": exc.msg})
+        except Exception:  # noqa: BLE001
+            log.exception("API xatosi: %s %s", self.command, path)
+            return self._json(500, {"error": "Ichki xatolik. Keyinroq urinib ko'ring."})
+
+    do_GET = do_POST = do_HEAD = _dispatch
+
+    def do_OPTIONS(self):
+        self._send(204, b"", extra={"Allow": "GET, POST, HEAD, OPTIONS"})
+
+
+_server = {"srv": None}
+
+
+def start(admin_id, bot_token="", bot_username=None, port=None):
+    """Botdan chaqiriladi. Server alohida oqimda ishlaydi, botni to'xtatmaydi."""
+    if _server["srv"] is not None:
+        return
+    secret = os.environ.get("SESSION_SECRET") or ""
+    if len(secret) < 32:
+        base = bot_token or os.environ.get("BOT_TOKEN") or ""
+        secret = hashlib.sha256(("optimus-session:" + base).encode()).hexdigest() if base else ""
+    if len(secret) < 32:
+        raise RuntimeError("SESSION_SECRET (32+ belgi) yoki BOT_TOKEN kerak")
+    CFG.update(secret=secret, admin_id=int(admin_id or 0),
+               bot_username=(os.environ.get("BOT_USERNAME") or bot_username or CFG["bot_username"]).lstrip("@"),
+               public_url=(os.environ.get("SITE_PUBLIC_URL") or "").strip())
+    port = int(port or os.environ.get("PORT") or 8080)
+    srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    srv.daemon_threads = True
+    _server["srv"] = srv
+    threading.Thread(target=srv.serve_forever, name="webapp", daemon=True).start()
+    log.info("Sayt serveri ishga tushdi: port %d", port)
+    return srv

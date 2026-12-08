@@ -249,7 +249,7 @@ SITE_IS_LOCAL = ("127.0.0.1" in SITE_URL) or ("localhost" in SITE_URL)
 
 # Yangi sayt manzili (Netlify). config.py dagi SITE_URL ham shu manzilga
 # o'zgartirilishi kerak.
-NEW_SITE_URL = "https://optimustalababot.netlify.app"
+NEW_SITE_URL = (os.environ.get("SITE_PUBLIC_URL") or "https://optimustalababot.netlify.app").rstrip("/")
 
 
 def site_text():
@@ -335,7 +335,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "Saytga qaytishingiz mumkin — sahifa o'zi ochiladi.",
                 parse_mode=ParseMode.HTML,
                 reply_markup=InlineKeyboardMarkup(
-                    [[InlineKeyboardButton("🌐 Saytga qaytish", url="https://optimustalababot.netlify.app")]]
+                    [[InlineKeyboardButton("🌐 Saytga qaytish", url=NEW_SITE_URL)]]
                 ),
             )
         else:

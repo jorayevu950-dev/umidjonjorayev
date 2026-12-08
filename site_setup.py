@@ -26,6 +26,7 @@ from telegram.constants import ParseMode
 from telegram.ext import (ApplicationHandlerStop, CallbackQueryHandler, MessageHandler, filters)
 
 import sitebridge
+import webapp
 
 log = logging.getLogger("site_setup")
 
@@ -180,4 +181,9 @@ def install(B, application):
     P.create_topup, P.decide_topup = create_topup2, decide_topup2
 
     application.create_task(sitebridge.worker())
+    try:
+        webapp.start(admin_id=B._admin_id(), bot_token=getattr(B.config, "BOT_TOKEN", ""),
+                     bot_username=getattr(application.bot, "username", None))
+    except Exception:  # noqa: BLE001
+        log.exception("Sayt serverini ishga tushirib bo'lmadi")
     log.info("Sayt ulanishi yoqildi")

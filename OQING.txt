@@ -1,3 +1,20 @@
-GitHub reposiga shu 4 faylni yuklang (eskilarini almashtiring):
-  ai_engine.py, make_pptx.py, mathplot.py (YANGI), requirements.txt
-Railway o'zi qayta quradi (matplotlib o'rnatiladi).
+SAYT ENDI BOTNING ICHIDA (Netlify kerak emas)
+
+1) GitHub'dagi bot papkasiga shularni yuklang (eskisini almashtiring):
+     bot.py, site_setup.py, sitebridge.py, webapp.py
+     web/index.html      <- "web" nomli papka ichida bo'lishi shart
+   (requirements.txt ga hech narsa qo'shish shart emas)
+
+2) Supabase -> SQL Editor: supabase_migration.sql ni (hali ishga tushirmagan bo'lsangiz) bir marta Run qiling.
+
+3) Railway -> bot xizmati -> Settings -> Networking -> "Generate Domain".
+   Chiqqan manzilni nusxalang (masalan https://optimus-production.up.railway.app).
+
+4) Railway -> Variables -> yangi o'zgaruvchi:
+     SITE_PUBLIC_URL = o'sha manzil (oxirida / siz)
+   Saqlang, bot o'zi qayta ishga tushadi.
+
+5) O'sha manzilni brauzerda oching. "Kirish kodini olish" -> botda tasdiqlang -> sayt o'zi kiradi.
+
+Railway logida ko'rinishi kerak:  "Sayt serveri ishga tushdi"  va  "Sayt ulanishi yoqildi".
+Netlify saytini keyin o'chirib tashlashingiz mumkin.
