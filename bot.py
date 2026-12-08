@@ -70,6 +70,7 @@ import pagefit
 import payments
 import informatika
 import slide_images
+import slide_photos
 import sync
 import persistence
 
@@ -2509,6 +2510,13 @@ async def plan_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not plan:
         plan = context.user_data.get("plan")
     context.user_data["plan"] = plan
+    if context.user_data.get("kind") == "prezentatsiya":
+        await update.message.reply_text(
+            "✅ Reja qabul qilindi.\n\nHar bir slaydga rasm avtomatik qo'shiladi.",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Boshlash", callback_data="img:-1")]]),
+            parse_mode=ParseMode.HTML,
+        )
+        return PLAN
     await update.message.reply_text(
         "✅ Reja qabul qilindi.\n\n<b>Nechta rasm qo'shamiz?</b> (1–6 yoki rasmsiz)",
         reply_markup=_img_keyboard(),
@@ -2676,11 +2684,13 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
             data["theme"] = context.user_data.get("theme") or make_pptx.DEFAULT_THEME
             want = img_want
             if want > 0:
+                ai_engine.progress_reset("rasmlar tanlanmoqda")
                 try:
-                    await asyncio.wait_for(
-                        asyncio.to_thread(slide_images.fill_images, data, config.IMG_DIR, stamp, want),
-                        timeout=80,
+                    ph = await asyncio.wait_for(
+                        asyncio.to_thread(slide_photos.fill_all, data, config.IMG_DIR, stamp),
+                        timeout=max(int(os.environ.get("IMAGE_TOTAL_BUDGET") or 170), 60) + 40,
                     )
+                    log.info("Slayd rasmlari: %s", ph)
                 except Exception:  # noqa: BLE001
                     log.warning("Slayd rasmlarini qo'shib bo'lmadi", exc_info=True)
         path = await asyncio.wait_for(

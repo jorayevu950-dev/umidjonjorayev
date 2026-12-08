@@ -74,7 +74,8 @@ def install(B, application):
                 want_theme = str((info or {}).get("theme") or "")
                 data["theme"] = want_theme if want_theme in B.make_pptx.THEMES else B.make_pptx.DEFAULT_THEME
                 try:
-                    B.slide_images.fill_images(data, B.config.IMG_DIR, stamp, img_want)
+                    B.ai_engine.progress_reset("rasmlar tanlanmoqda")
+                    log.info("Sayt buyurtmasi slayd rasmlari: %s", B.slide_photos.fill_all(data, B.config.IMG_DIR, stamp))
                 except Exception:  # noqa: BLE001
                     log.warning("Sayt buyurtmasi: slayd rasmlari qo'shilmadi", exc_info=True)
             return B._save_file(data, kind), note
@@ -183,6 +184,18 @@ def install(B, application):
             await update.message.reply_document(InputFile(f, filename="Optimus.apk"), read_timeout=120, write_timeout=300)
         raise ApplicationHandlerStop
 
+    async def rasmtest(update, context):
+        if update.effective_user.id != B._admin_id():
+            return
+        await update.message.reply_text("🔎 Rasm manbalari tekshirilmoqda (30-60 soniya)...")
+        text, sample = await asyncio.to_thread(B.slide_photos.diagnose, B.config.IMG_DIR)
+        await update.message.reply_text("🖼 <b>Rasm manbalari</b>\n\n" + text, parse_mode=ParseMode.HTML)
+        if sample:
+            with open(sample, "rb") as f:
+                await update.message.reply_photo(f, caption="AI yaratgan namunaviy rasm")
+        raise ApplicationHandlerStop
+
+    application.add_handler(MessageHandler(filters.Regex(r"^/rasmtest(@\w+)?$"), rasmtest), group=-3)
     application.add_handler(MessageHandler(filters.Regex(r"^(/ilova(@\w+)?|📱 Ilova \(Android\))$"), app_open), group=-3)
     application.add_handler(MessageHandler(filters.Regex(r"^(/sayt(@\w+)?|🌐 Sayt)$"), site_open), group=-3)
     application.add_handler(MessageHandler(filters.Regex(r"^/start(?:@\w+)?\s+login_\d{6}$"), login_start), group=-3)
