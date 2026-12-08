@@ -194,6 +194,7 @@ BOTTOM_LABELS = {
     "📝 Savol va test": "quiz",
     "🔵 🧮 Misol yechish": "solve",
     "🧰 Qo'shimcha xizmatlar": "extra",
+    "🌐 Sayt": "site",
     "🌐 Til / Язык / Language": "lang",
     "✍️ Talab va takliflar": "feedback",
     # Qo'shimcha xizmatlar ichidagi tugmalar. Asosiy pastki menyuda ko'rinmaydi

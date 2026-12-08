@@ -16,7 +16,9 @@ import datetime
 import json
 import logging
 import os
+import hashlib
 import re
+import secrets
 import threading
 import urllib.error
 import urllib.parse
@@ -180,6 +182,27 @@ def confirm_login(code, uid, username, first_name):
         return False
     _upsert_user(uid, username or "", first_name or "")
     return True
+
+
+@_safe
+def make_login_link(uid, username, first_name):
+    """Botdan to'g'ridan-to'g'ri kirish: bir martalik (5 daqiqa) kod+poll -> '#in=KOD.POLL' bo'lagi."""
+    poll = secrets.token_hex(24)
+    for _ in range(8):
+        code = str(secrets.randbelow(900000) + 100000)
+        try:
+            rest("optimus_auth_codes", "POST", "", {
+                "code": code, "status": "confirmed", "telegram_id": int(uid),
+                "poll_hash": hashlib.sha256(poll.encode()).hexdigest(),
+                "expires_at": (datetime.datetime.now(datetime.timezone.utc)
+                               + datetime.timedelta(minutes=5)).isoformat()})
+        except RuntimeError as exc:
+            if "409" in str(exc):
+                continue
+            raise
+        _upsert_user(uid, username or "", first_name or "")
+        return "%s.%s" % (code, poll)
+    return None
 
 
 # ---------------------------------------------------------------------------

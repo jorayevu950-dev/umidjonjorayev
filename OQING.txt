@@ -18,3 +18,11 @@ SAYT ENDI BOTNING ICHIDA (Netlify kerak emas)
 
 Railway logida ko'rinishi kerak:  "Sayt serveri ishga tushdi"  va  "Sayt ulanishi yoqildi".
 Netlify saytini keyin o'chirib tashlashingiz mumkin.
+
+YANGI: botdan to'g'ridan-to'g'ri kirish
+   Botga /sayt deb yozing -> "🌐 Saytga kirish" tugmasi -> bosing -> sayt kod so'ramay o'zi kiritadi.
+   (Havola bir martalik, 5 daqiqa amal qiladi.) O'zgargan fayllar: site_setup.py, sitebridge.py, web/index.html
+
+YANGI: pastki menyuda "🌐 Sayt" tugmasi (bot.py o'zgargan). Bosilsa to'g'ridan-to'g'ri kirish tugmasi chiqadi.
+Admin: pul yechilmasligi uchun Railway Variables'da ADMIN_ID sizning Telegram ID'ingiz bo'lishi kerak
+(yoki ID ni UNLIMITED_IDS ga qo'shing).
