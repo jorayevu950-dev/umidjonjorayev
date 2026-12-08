@@ -140,20 +140,6 @@ def install(B, application):
             "⌛ Kod eskirgan yoki topilmadi. Saytda yangi kod oling.")
         raise ApplicationHandlerStop
 
-    async def site_open(update, context):
-        user = update.effective_user
-        token = await asyncio.to_thread(sitebridge.make_login_link, user.id, user.username or "", user.full_name or "")
-        base = B.NEW_SITE_URL
-        url = base + "/#in=" + token if token else base
-        await update.message.reply_text(
-            "🌐 <b>Optimus sayti</b>\n\nPastdagi tugma sizni saytga to'g'ridan-to'g'ri kiritadi "
-            "(havola 5 daqiqa amal qiladi, uni boshqaga yubormang)." if token else
-            "🌐 <b>Optimus sayti</b>\n\n" + base,
-            parse_mode=ParseMode.HTML,
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🌐 Saytga kirish", url=url)]]))
-        raise ApplicationHandlerStop
-
-    application.add_handler(MessageHandler(filters.Regex(r"^(/sayt(@\w+)?|🌐 Sayt)$"), site_open), group=-3)
     application.add_handler(MessageHandler(filters.Regex(r"^/start(?:@\w+)?\s+login_\d{6}$"), login_start), group=-3)
     application.add_handler(CallbackQueryHandler(login_callback, pattern=r"^sl:[yn]:\d{6}$"), group=-3)
 

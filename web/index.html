@@ -418,16 +418,6 @@ document.getElementById("getCodeBtn").addEventListener("click", async function()
     startPolling(d.code, d.poll, 600);
   }catch(e){ document.getElementById("authMsg").textContent = "Xato: " + e.message; }
 });
-(async function directLogin(){   // botdagi "Saytga kirish" tugmasi: #in=KOD.POLL
-  var m = /^#in=(\d{6})\.([0-9a-f]{48})$/.exec(location.hash || "");
-  if(!m) return;
-  try{ history.replaceState(null, "", location.pathname); }catch(e){}
-  try{
-    var s = await api("/auth/status?code=" + m[1] + "&poll=" + m[2]);
-    if(s.confirmed) finishLogin(s);
-    else document.getElementById("authMsg").textContent = "Havola yaroqsiz. Botda «Sayt» tugmasini qayta bosing.";
-  }catch(e){ document.getElementById("authMsg").textContent = "Havola eskirgan. Botda «Sayt» tugmasini qayta bosing."; }
-})();
 (function resumeLogin(){   // sahifa yangilansa ham kutish davom etadi
   try{
     var st = JSON.parse(sessionStorage.getItem("optimus_login") || "null");
