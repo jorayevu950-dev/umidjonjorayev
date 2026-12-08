@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.railway.up.umidjonjorayev_production.twa",
+        "sha256_cert_fingerprints": ["F4:7F:A4:A2:7E:8E:E6:AF:A1:01:0F:0A:2D:F5:91:A8:56:11:45:62:DD:88:5D:6E:74:85:63:18:47:72:A9:E3"]
+      }
+    }]
