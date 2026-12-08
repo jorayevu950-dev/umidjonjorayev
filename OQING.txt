@@ -1,0 +1,3 @@
+GitHub reposiga shu 4 faylni yuklang (eskilarini almashtiring):
+  ai_engine.py, make_pptx.py, mathplot.py (YANGI), requirements.txt
+Railway o'zi qayta quradi (matplotlib o'rnatiladi).

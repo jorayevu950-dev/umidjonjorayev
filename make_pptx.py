@@ -6,7 +6,6 @@ PowerPoint (.pptx) prezentatsiyasini yaratish moduli.
 oldindan ko'rib tanlaydi; tanlov data["theme"] orqali keladi.
 """
 
-import copy
 import os
 import re
 import shutil
@@ -16,11 +15,10 @@ import threading
 from lxml import etree
 import i18n
 from pptx import Presentation
-from pptx.chart.data import CategoryChartData, XyChartData
-from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION, XL_MARKER_STYLE, XL_TICK_LABEL_POSITION
-from pptx.enum.dml import MSO_LINE
+from pptx.chart.data import CategoryChartData
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION, XL_MARKER_STYLE
 from pptx.dml.color import RGBColor
-from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
+from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches, Pt
@@ -37,11 +35,6 @@ except Exception:  # noqa: BLE001
 if _fx is None or not _fx.available():
     print("OGOHLANTIRISH: matplotlib o'rnatilmagan - slaydlarda formulalar chizilmaydi. "
           "requirements.txt ga matplotlib qo'shing.")
-
-try:  # hisoblab chiziladigan matematik grafiklar
-    import plot_img as _plot_mod
-except Exception:  # noqa: BLE001
-    _plot_mod = None
 
 _TL = threading.local()  # har bir so'rov uchun formulalar vaqtinchalik papkasi
 
@@ -124,44 +117,14 @@ def _safe_filename(text, limit=45):
     return text.strip("_") or "prezentatsiya"
 
 
-_CYR = {"\u0430": "a", "\u0431": "b", "\u0432": "v", "\u0433": "g", "\u0434": "d", "\u0435": "e", "\u0451": "yo",
-        "\u0436": "j", "\u0437": "z", "\u0438": "i", "\u0439": "y", "\u043a": "k", "\u043b": "l", "\u043c": "m",
-        "\u043d": "n", "\u043e": "o", "\u043f": "p", "\u0440": "r", "\u0441": "s", "\u0442": "t", "\u0443": "u",
-        "\u0444": "f", "\u0445": "x", "\u0446": "ts", "\u0447": "ch", "\u0448": "sh", "\u0449": "sh", "\u044a": "'",
-        "\u044b": "i", "\u044c": "", "\u044d": "e", "\u044e": "yu", "\u044f": "ya", "\u045e": "o'", "\u049b": "q",
-        "\u0493": "g'", "\u04b3": "h"}
-_WORD = re.compile("[A-Za-z\u0400-\u04FF][A-Za-z\u0400-\u04FF'\u2019\u02bb]*")
-
-
-def _fix_mixed_script(text):
-    """Bir so'z ichida lotin va kirill harflari aralashib qolsa («tележка», «Ramа»), kirillni lotinga o'giradi."""
-    def fix(m):
-        w = m.group(0)
-        if not (re.search("[A-Za-z]", w) and re.search("[\u0400-\u04FF]", w)):
-            return w
-        out = []
-        for ch in w:
-            low = ch.lower()
-            if low in _CYR:
-                t = _CYR[low]
-                out.append(t.capitalize() if ch != low and t else t)
-            else:
-                out.append(ch)
-        return "".join(out)
-    return _WORD.sub(fix, text)
-
-
 def _plain(text):
     """Slaydda formulalar oddiy matn ko'rinishida."""
-    out = None
     if _omml is not None:
         try:
-            out = _omml.strip_math(text)
+            return _omml.strip_math(text)
         except Exception:  # noqa: BLE001
-            out = None
-    if out is None:
-        out = str(text).replace("$$", "")
-    return _fix_mixed_script(str(out).replace("\u0131", "i").replace("\u0130", "I"))   # o'zbek lotin yozuvida «ı» yo'q
+            pass
+    return str(text).replace("$$", "")
 
 
 # ---------------------------------------------------------------------------
@@ -198,12 +161,9 @@ def _rect(slide, left, top, width, height, color_hex, alpha_pct=None,
     return s
 
 
-_LEAD = re.compile(r"^([^.:!?]{2,38}[.:])\s+(\S.*)$")   # «Kalit ibora. Izoh...»
-
-
 def _textbox(slide, left, top, width, height, text, size=18, bold=False,
              color="FFFFFF", align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP,
-             spacing=1.0, italic=False, font="Arial", lead=False):
+             spacing=1.0, italic=False, font="Arial"):
     box = slide.shapes.add_textbox(Inches(left), Inches(top), Inches(width), Inches(height))
     tf = box.text_frame
     tf.word_wrap = True
@@ -213,17 +173,14 @@ def _textbox(slide, left, top, width, height, text, size=18, bold=False,
         p = tf.paragraphs[0] if idx == 0 else tf.add_paragraph()
         p.alignment = align
         p.line_spacing = spacing
-        m = _LEAD.match(line) if lead else None
-        pieces = [(m.group(1) + " ", True), (m.group(2), bold)] if m and len(m.group(1).split()) <= 5 else [(line, bold)]
-        for txt, is_bold in pieces:
-            run = p.add_run()
-            run.text = txt
-            f = run.font
-            f.name = font
-            f.size = Pt(size)
-            f.bold = is_bold
-            f.italic = italic
-            f.color.rgb = _c(color)
+        run = p.add_run()
+        run.text = line
+        f = run.font
+        f.name = font
+        f.size = Pt(size)
+        f.bold = bold
+        f.italic = italic
+        f.color.rgb = _c(color)
     return box
 
 
@@ -335,17 +292,12 @@ def _bullets(slide, th, items, left=0.95, top=1.75, width=11.4, height=4.9, size
         etree.SubElement(bu_clr, qn("a:srgbClr")).set("val", th["accent"].upper())
         etree.SubElement(ppr, qn("a:buFont")).set("typeface", "Arial")
         etree.SubElement(ppr, qn("a:buChar")).set("char", "●")
-        line = _plain(item)
-        m = _LEAD.match(line)
-        pieces = [(m.group(1) + " ", True), (m.group(2), False)] if m and len(m.group(1).split()) <= 5 else [(line, False)]
-        for txt, is_bold in pieces:
-            run = p.add_run()
-            run.text = txt
-            f = run.font
-            f.name = th["font"]
-            f.size = Pt(size)
-            f.bold = is_bold
-            f.color.rgb = _c(th["text"])
+        run = p.add_run()
+        run.text = _plain(item)
+        f = run.font
+        f.name = th["font"]
+        f.size = Pt(size)
+        f.color.rgb = _c(th["text"])
     return box
 
 
@@ -376,7 +328,7 @@ def _cards(slide, th, items, left=0.95, top=1.65, width=11.4, height=5.0, number
         run.font.name = th["font"]
         run.font.color.rgb = _c("FFFFFF" if th["bg"] != "111827" else "0B1220")
         _textbox(slide, left + 0.28 + d + 0.25, y, width - (d + 0.8), card_h, _plain(item),
-                 size=size, color=th["text"], anchor=MSO_ANCHOR.MIDDLE, spacing=1.05, font=th["font"], lead=True)
+                 size=size, color=th["text"], anchor=MSO_ANCHOR.MIDDLE, spacing=1.05, font=th["font"])
 
 
 def _numbered(slide, th, items, left=0.95, top=1.75, width=11.4, size=21, gap=16):
@@ -530,23 +482,16 @@ def _create_presentation(data, out_dir, stamp="", theme=None):
             take = ""
         ph = 3.7 if take else 4.55            # o'ng panel (rasm / diagramma / formulalar) balandligi
         chart = _valid_chart(item.get("chart"))
-        side = None if chart else _prepare_side(item, 5.4, ph, th["text"], th["muted"], th["line"], _theme_palette(th))
+        forms = [] if chart else _render_formulas(_formula_list(item), th["text"])
         placed = False
         if chart:
             _chart_box(slide, chart, 7.1, 1.7, 5.4, ph, 0, _theme_palette(th), th["text"], th["muted"],
                        th["line"], th["card_bg"], font=th["font"], shadow=False, radius=0.06)
             placed = True
-        elif side:
-            _draw_side(slide, side, 7.1, 1.7, th["card_bg"], False, 0.06, th["text"], th["font"])
-            placed = True
+        elif forms:
+            placed = _formula_box(slide, forms, 7.1, 1.7, 5.4, ph, th["card_bg"], shadow=False, radius=0.06)
         if not placed and item.get("image") and os.path.exists(item.get("image", "")):
             placed = _picture(slide, th, item["image"], item.get("image_caption", ""), max_h=ph)
-        if not placed:
-            dia = _valid_diagram(item.get("diagram"))
-            if dia:
-                _draw_diagram(slide, dia, 7.1, 1.7, 5.4, ph, th["card_bg"], False, 0.06, _theme_palette(th),
-                              th["text"], th["font"])
-                placed = True
         if placed:
             if th["cards"]:
                 _cards(slide, th, bullets[:5], left=0.95, top=1.7, width=5.85,
@@ -555,6 +500,19 @@ def _create_presentation(data, out_dir, stamp="", theme=None):
                 base = 18 if len(bullets) <= 4 else 16
                 _bullets(slide, th, bullets, left=0.95, top=1.75, width=5.85,
                          size=base - (2 if take else 0), gap=10)
+        elif _plain_variant(number, len(bullets[:5])) != 0:
+            pal = _theme_palette(th)
+            hh = 4.0 if take else 4.95
+            v = _plain_variant(number, len(bullets[:5]))
+            fn = {1: _v_columns, 2: _v_timeline}.get(v)
+            if fn:
+                fn(slide, bullets[:5], 0.95, 1.65, 11.4, hh, pal, th["card_bg"], th["text"], th["font"],
+                   False, number)
+            else:
+                _v_panel(slide, bullets[:5], 0.95, 1.65, 11.4, hh, pal, th["card_bg"], th["text"], th["font"],
+                         False, number, panel_title=item["title"], panel_text=take or item["title"],
+                         number="%02d" % (number - 1))
+                take = ""
         elif th["cards"]:
             _cards(slide, th, bullets[:5], height=4.1 if take else 5.0, numbers=False)
         else:
@@ -611,7 +569,6 @@ def _create_presentation(data, out_dir, stamp="", theme=None):
     os.makedirs(out_dir, exist_ok=True)
     fname = f"{work_title.replace(' ', '_')}_{_safe_filename(topic)}_{stamp}.pptx".replace("__", "_")
     path = os.path.join(out_dir, fname)
-    _mathify_all(prs)
     prs.save(path)
     return path
 
@@ -622,6 +579,7 @@ def _create_presentation(data, out_dir, stamp="", theme=None):
 P_COLORS = ["F7931E", "1B9AAA", "3A6EA5", "4CAF50", "E5484D"]
 P_LIGHT = ("EEF4FC", "C9DBF2")
 P_DARK = ("0A1F44", "1C4E9A")
+P_BGS = [("EEF4FC", "C9DBF2"), ("FFF7EC", "FBDFBC"), ("EBF8F5", "BDE5DC"), ("F3F0FD", "D5CBF3")]
 P_HEAD_FONT = "Georgia"
 
 
@@ -931,14 +889,82 @@ def _formula_list(item):
 def _render_formulas(forms, color):
     """Formulalarni aniq matematik shaklda PNG qiladi: [(yo'l, kenglik_dyuym, balandlik_dyuym)]."""
     fx_dir = getattr(_TL, "fx_dir", None)
-    if _fx is None or not forms or not fx_dir:
-        return []
     out = []
-    for f in forms:
-        r = _fx.render(f, color=color, out_dir=fx_dir)
-        if r:
-            out.append(r)
-    return out
+    for f in forms or []:
+        r = None
+        if _fx is not None and fx_dir:
+            try:
+                r = _fx.render(f, color=color, out_dir=fx_dir)
+            except Exception:  # noqa: BLE001
+                r = None
+        out.append(r if r else (None, _latex_text(f), 0))   # rasm chizilmasa - o'qiladigan matn
+    return [x for x in out if x[1] or x[0]]
+
+
+_GREEK = {"alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "theta": "θ", "lambda": "λ",
+          "mu": "μ", "pi": "π", "sigma": "σ", "phi": "φ", "omega": "ω", "Delta": "Δ", "Sigma": "Σ", "Omega": "Ω",
+          "infty": "∞", "sum": "Σ", "prod": "Π", "int": "∫", "to": "→", "cdot": "·", "times": "×", "leq": "≤",
+          "geq": "≥", "le": "≤", "ge": "≥", "neq": "≠", "ne": "≠", "pm": "±", "approx": "≈", "ln": "ln",
+          "lim": "lim", "sin": "sin", "cos": "cos", "tan": "tan", "log": "log", "exp": "exp", "in": "∈",
+          "partial": "∂", "left": "", "right": "", "ldots": "…", "cdots": "…", "forall": "∀", "exists": "∃"}
+_SUP = str.maketrans("0123456789+-n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ")
+_SUB = str.maketrans("0123456789+-", "₀₁₂₃₄₅₆₇₈₉₊₋")
+
+
+def _latex_text(tex):
+    """LaTeX ('@' belgili) formulani oddiy o'qiladigan Unicode matnga aylantiradi (zaxira yo'l)."""
+    import re as _re
+    t = str(tex or "").strip().strip("$")
+    t = _re.sub(r"@([A-Za-z]+)", r"\\\1", t).replace("@", "\\")
+
+    def group(i):                       # {...} ni (ichki qavslar bilan) ajratadi
+        if i < len(t) and t[i] == "{":
+            d, j = 0, i
+            while j < len(t):
+                d += (t[j] == "{") - (t[j] == "}")
+                j += 1
+                if d == 0:
+                    break
+            return t[i + 1:j - 1], j
+        return (t[i], i + 1) if i < len(t) else ("", i)
+
+    def conv(src):
+        nonlocal t
+        old, t = t, src
+        out, i = [], 0
+        while i < len(t):
+            c = t[i]
+            if c == "\\":
+                m = _re.match(r"\\([A-Za-z]+)", t[i:])
+                if not m:
+                    i += 2
+                    continue
+                name, i = m.group(1), i + m.end()
+                if name in ("frac", "dfrac", "tfrac"):
+                    n_, i = group(i)
+                    d_, i = group(i)
+                    n2, d2 = conv(n_), conv(d_)
+                    out.append(f"({n2})/({d2})" if len(n2) > 1 or len(d2) > 1 else f"{n2}/{d2}")
+                elif name == "sqrt":
+                    r_, i = group(i)
+                    out.append("√(" + conv(r_) + ")")
+                else:
+                    out.append(_GREEK.get(name, name))
+            elif c in "^_":
+                g, i = group(i + 1)
+                g = conv(g)
+                tbl = _SUP if c == "^" else _SUB
+                ok = _re.fullmatch(r"[0-9+\-n]+" if c == "^" else r"[0-9+\-]+", g)
+                out.append(g.translate(tbl) if ok else (c + (g if len(g) == 1 else "(" + g + ")")))
+            elif c in "{}":
+                i += 1
+            else:
+                out.append(c)
+                i += 1
+        t = old
+        return "".join(out)
+
+    return _re.sub(r"\s+", " ", conv(t)).strip()
 
 
 def _formula_box(slide, rendered, left, top, width, height, card_fill, shadow=False, radius=0.07):
@@ -954,6 +980,13 @@ def _formula_box(slide, rendered, left, top, width, height, card_fill, shadow=Fa
     slot_w = width - 2 * pad_x
     slot_h = (height - 2 * pad_y - gap * (n - 1)) / n
     for i, (path, w_in, h_in) in enumerate(rendered):
+        if path is None:      # matn ko'rinishidagi zaxira formula
+            txt = str(w_in)
+            size = 26 if len(txt) <= 22 else (22 if len(txt) <= 36 else 18)
+            y0 = top + pad_y + i * (slot_h + gap)
+            _textbox(slide, left + pad_x, y0, slot_w, slot_h, txt, size=size, bold=True, color="1B2A41",
+                     align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, font="Cambria Math")
+            continue
         scale = min(1.25, slot_w / w_in, slot_h / h_in)
         w, h = w_in * scale, h_in * scale
         x = left + (width - w) / 2
@@ -1072,306 +1105,6 @@ def _theme_palette(th):
     return out
 
 
-def _prepare_side(item, w, h, text_hex, muted, grid, palette):
-    """O'ng panel mazmunini tayyorlaydi: formulalar (aniq shaklda) va/yoki HISOBLANGAN grafik.
-    Hech narsa bo'lmasa None. Formula rasmga aylanmasa, o'qiladigan matn ko'rinishida chiqadi."""
-    fx_dir = getattr(_TL, "fx_dir", None)
-    forms = []
-    for f in _formula_list(item):
-        r = _render_formulas([f], text_hex)
-        if r:
-            forms.append(("img",) + tuple(r[0]))
-        elif _fx is not None:
-            t = _fx.to_text(f)
-            if t:
-                forms.append(("txt", t))
-    plot = None
-    spec = item.get("plot")
-    if spec and _plot_mod is not None:
-        plot = _plot_mod.validate(spec)
-        if plot:
-            forms = forms[:1]
-    if not forms and not plot:
-        return None
-    return {"forms": forms, "plot": plot, "w": w, "h": h, "palette": palette, "muted": muted, "grid": grid}
-
-
-def _native_plot(slide, spec, left, top, w, h, colors, text, muted, grid, font):
-    """Hisoblangan grafik: PowerPoint'ning o'z (tahrirlanadigan) XY diagrammasi. Tashqi kutubxona kerak emas."""
-    d = _plot_mod.data(spec)
-    title = spec.get("title") or ""
-    head = 0.0
-    if title:
-        head = 0.55
-        _textbox(slide, left + 0.1, top, w - 0.2, head, title, size=14, bold=True, color=text,
-                 anchor=MSO_ANCHOR.MIDDLE, font=font)
-    cd = XyChartData()
-    roles = []
-    for name, role, pts in d["series"]:
-        s = cd.add_series(name)
-        for x, y in pts:
-            s.add_data_point(x, y)
-        roles.append(role)
-    gf = slide.shapes.add_chart(XL_CHART_TYPE.XY_SCATTER_LINES, Inches(left), Inches(top + head),
-                                Inches(w), Inches(max(1.2, h - head)), cd)
-    chart = gf.chart
-    chart.font.size = Pt(11)
-    chart.font.name = font
-    chart.font.color.rgb = _c(text)
-    chart.has_title = False
-    cols = [_c(x) for x in colors]
-    ncurve = 0
-    for ser, role in zip(chart.plots[0].series, roles):
-        ser.smooth = False
-        if role == "terms":
-            ser.format.line.fill.background()
-            col = cols[1 % len(cols)]
-            ser.marker.style = XL_MARKER_STYLE.CIRCLE
-            ser.marker.size = 7
-            ser.marker.format.fill.solid()
-            ser.marker.format.fill.fore_color.rgb = col
-            ser.marker.format.line.color.rgb = col
-        elif role == "sums":
-            col = cols[0]
-            ser.format.line.color.rgb = col
-            ser.format.line.width = Pt(2.5)
-            ser.marker.style = XL_MARKER_STYLE.CIRCLE
-            ser.marker.size = 6
-            ser.marker.format.fill.solid()
-            ser.marker.format.fill.fore_color.rgb = col
-            ser.marker.format.line.color.rgb = col
-        elif role == "limit":
-            col = cols[2 % len(cols)]
-            ser.format.line.color.rgb = col
-            ser.format.line.width = Pt(2)
-            ser.format.line.dash_style = MSO_LINE.DASH
-            ser.marker.style = XL_MARKER_STYLE.NONE
-        elif role == "curve":
-            col = cols[ncurve % min(3, len(cols))]
-            ncurve += 1
-            ser.format.line.color.rgb = col
-            ser.format.line.width = Pt(3)
-            ser.marker.style = XL_MARKER_STYLE.NONE
-        else:  # point
-            col = cols[2 % len(cols)]
-            ser.format.line.fill.background()
-            ser.marker.style = XL_MARKER_STYLE.CIRCLE
-            ser.marker.size = 9
-            ser.marker.format.fill.solid()
-            ser.marker.format.fill.fore_color.rgb = col
-            ser.marker.format.line.color.rgb = col
-    xa, ya = chart.category_axis, chart.value_axis
-    xa.minimum_scale, xa.maximum_scale = d["xrange"]
-    xa.major_unit = d["xstep"]
-    ya.minimum_scale, ya.maximum_scale = d["yrange"]
-    ya.major_unit = d["ystep"]
-    xa.has_major_gridlines = False
-    ya.has_major_gridlines = True
-    ya.major_gridlines.format.line.color.rgb = _c(grid)
-    for ax in (xa, ya):
-        ax.tick_labels.font.size = Pt(11)
-        ax.tick_labels.font.color.rgb = _c(muted)
-        ax.format.line.color.rgb = _c(muted)
-        ax.tick_label_position = XL_TICK_LABEL_POSITION.LOW
-        ax.tick_labels.number_format = "General"
-        ax.tick_labels.number_format_is_linked = False
-    if len(roles) > 1:
-        chart.has_legend = True
-        chart.legend.position = XL_LEGEND_POSITION.BOTTOM
-        chart.legend.include_in_layout = False
-        chart.legend.font.size = Pt(11)
-        chart.legend.font.color.rgb = _c(text)
-    else:
-        chart.has_legend = False
-
-
-def _on(color_hex):
-    """Rang ustida o'qiladigan matn rangi (oq yoki to'q)."""
-    c = color_hex.lstrip("#")
-    r, g, b = int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
-    return "FFFFFF" if (0.299 * r + 0.587 * g + 0.114 * b) < 150 else "0B1B2B"
-
-
-def _valid_diagram(d):
-    if not isinstance(d, dict):
-        return None
-    kind = str(d.get("kind") or "").lower().strip()
-    items = []
-    for it in d.get("items") or []:
-        if isinstance(it, dict):
-            label = _plain(it.get("label") or "").strip()[:28]
-            note = _plain(it.get("note") or "").strip()[:48]
-        else:
-            label, note = _plain(it).strip()[:28], ""
-        if label:
-            items.append((label, note))
-    if kind not in ("stack", "flow") or len(items) < 3:
-        return None
-    return {"kind": kind, "title": _plain(d.get("title") or "").strip()[:60], "items": items[:5]}
-
-
-def _bar_text(shape, label, note, color, font):
-    tf = shape.text_frame
-    tf.word_wrap = True
-    tf.margin_left = tf.margin_right = Inches(0.15)
-    tf.margin_top = tf.margin_bottom = Inches(0.03)
-    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
-    p1 = tf.paragraphs[0]
-    p1.alignment = PP_ALIGN.CENTER
-    r1 = p1.add_run()
-    r1.text = label
-    r1.font.bold = True
-    r1.font.size = Pt(16)
-    r1.font.name = font
-    r1.font.color.rgb = _c(color)
-    if note:
-        p2 = tf.add_paragraph()
-        p2.alignment = PP_ALIGN.CENTER
-        r2 = p2.add_run()
-        r2.text = note
-        r2.font.size = Pt(12)
-        r2.font.name = font
-        r2.font.color.rgb = _c(color)
-
-
-def _draw_diagram(slide, dia, left, top, w, h, card_fill, shadow, radius, palette, text_hex, font="Calibri"):
-    """Sxema: «stack» - tuzilma qatlamlari (yuqoridan pastga), «flow» - ketma-ket bosqichlar (o'qlar bilan)."""
-    if shadow:
-        _card(slide, left, top, w, h, card_fill)
-    else:
-        _rect(slide, left, top, w, h, card_fill, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=radius)
-    pad = 0.25
-    y = top + pad
-    if dia["title"]:
-        _textbox(slide, left + pad, y, w - 2 * pad, 0.5, dia["title"], size=14, bold=True, color=text_hex,
-                 anchor=MSO_ANCHOR.MIDDLE, font=font)
-        y += 0.55
-    items = dia["items"]
-    n = len(items)
-    avail = top + h - pad - y
-    arrow = 0.3 if dia["kind"] == "flow" else 0.0
-    gap = 0.1 if dia["kind"] == "stack" else arrow
-    bh = min(1.15, (avail - gap * (n - 1)) / n)
-    total = bh * n + gap * (n - 1)
-    y += max(0.0, (avail - total) / 2)
-    for i, (label, note) in enumerate(items):
-        col = palette[i % len(palette)]
-        bar = _rect(slide, left + pad, y, w - 2 * pad, bh, col, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.14)
-        _bar_text(bar, label, note, _on(col), font)
-        if dia["kind"] == "flow" and i < n - 1:
-            _rect(slide, left + w / 2 - 0.16, y + bh + 0.03, 0.32, arrow - 0.06, palette[(i + 1) % len(palette)],
-                  shape=MSO_SHAPE.DOWN_ARROW)
-        y += bh + gap
-
-
-def _draw_formula_entry(slide, entry, x, y, w, h, text_hex, font):
-    if entry[0] == "img":
-        _, path, w_in, h_in = entry
-        scale = min(1.25, w / w_in, h / h_in)
-        pw, ph = w_in * scale, h_in * scale
-        try:
-            slide.shapes.add_picture(path, Inches(x + (w - pw) / 2), Inches(y + (h - ph) / 2), Inches(pw), Inches(ph))
-        except Exception:  # noqa: BLE001
-            return False
-        return True
-    t = entry[1]
-    size = 26 if len(t) <= 26 else (22 if len(t) <= 40 else 18)
-    _textbox(slide, x, y, w, h, t, size=size, color=text_hex, align=PP_ALIGN.CENTER,
-             anchor=MSO_ANCHOR.MIDDLE, font="Cambria")
-    return True
-
-
-def _draw_side(slide, side, left, top, card_fill, shadow, radius, text_hex, font="Calibri"):
-    """O'ng panelni chizadi: kartochka + (formula yuqorida, grafik pastda) yoki faqat formulalar."""
-    w, h = side["w"], side["h"]
-    if shadow:
-        _card(slide, left, top, w, h, card_fill)
-    else:
-        _rect(slide, left, top, w, h, card_fill, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=radius)
-    forms, plot = side["forms"], side["plot"]
-    if plot:
-        y0 = top + 0.15
-        if forms:
-            _draw_formula_entry(slide, forms[0], left + 0.3, y0, w - 0.6, 1.2, text_hex, font)
-            y0 += 1.3
-        _native_plot(slide, plot, left + 0.15, y0, w - 0.3, top + h - 0.15 - y0, side["palette"], text_hex,
-                     side["muted"], side["grid"], font)
-        return
-    n = len(forms)
-    pad_x, pad_y, gap = 0.35, 0.3, 0.3
-    slot_h = (h - 2 * pad_y - gap * (n - 1)) / n
-    for i, entry in enumerate(forms):
-        _draw_formula_entry(slide, entry, left + pad_x, top + pad_y + i * (slot_h + gap), w - 2 * pad_x, slot_h,
-                            text_hex, font)
-
-
-# ---- matndagi a_n, x^2, a_(n+1), q^(n-1), <=, >= ni haqiqiy indeks/daraja qilish ---------------------
-_SUB_SUP = re.compile(r"(?<=[A-Za-z0-9)\]\u2211\u220f\u222b])([_^])(\{[^{}]{1,24}\}|\([^()]{1,24}\)|-?[A-Za-z0-9]{1,3})")
-_OPS = (("<=", "\u2264"), (">=", "\u2265"), ("!=", "\u2260"), ("->", "\u2192"), ("...", "\u2026"))
-
-
-def _split_math(text):
-    out, pos = [], 0
-    for m in _SUB_SUP.finditer(text):
-        if m.start() > pos:
-            out.append((text[pos:m.start()], ""))
-        arg = m.group(2)
-        if arg[0] in "{(":
-            arg = arg[1:-1]
-        out.append((arg, "sub" if m.group(1) == "_" else "sup"))
-        pos = m.end()
-    if pos < len(text):
-        out.append((text[pos:], ""))
-    return out or [(text, "")]
-
-
-def _mathify_paragraph(p):
-    for r in list(p.runs):
-        t = r.text
-        for a, b in _OPS:
-            t = t.replace(a, b)
-        parts = _split_math(t)
-        if len(parts) == 1 and not parts[0][1]:
-            if t != r.text:
-                r.text = t
-            continue
-        base = r._r
-        prev = base
-        for i, (txt, mode) in enumerate(parts):
-            node = base if i == 0 else copy.deepcopy(base)
-            if i:
-                prev.addnext(node)
-            node.find(qn("a:t")).text = txt
-            rpr = node.find(qn("a:rPr"))
-            if rpr is None:
-                rpr = etree.Element(qn("a:rPr"))
-                node.insert(0, rpr)
-            if mode:
-                rpr.set("baseline", "-25000" if mode == "sub" else "30000")
-            elif "baseline" in rpr.attrib:
-                del rpr.attrib["baseline"]
-            prev = node
-
-
-def _mathify_shapes(shapes):
-    for sh in shapes:
-        try:
-            if sh.shape_type == MSO_SHAPE_TYPE.GROUP:
-                _mathify_shapes(sh.shapes)
-                continue
-            if getattr(sh, "has_text_frame", False) and sh.has_text_frame:
-                for p in sh.text_frame.paragraphs:
-                    _mathify_paragraph(p)
-        except Exception:  # noqa: BLE001
-            continue
-
-
-def _mathify_all(prs):
-    """Barcha slaydlarda a_n, x^2, (-1)^(n-1) kabilar haqiqiy pastki/yuqori indeksga aylanadi."""
-    for s in prs.slides:
-        _mathify_shapes(s.shapes)
-
-
 def _takeaway_strip(slide, th, text, y=5.95):
     """Klassik dizaynlar uchun: slaydning asosiy xabari pastdagi lentada."""
     x, w, h = 0.95, 11.4, 0.7
@@ -1384,21 +1117,21 @@ def _takeaway_strip(slide, th, text, y=5.95):
 
 def _p_body(prs, item, topic, number, index):
     slide = prs.slides.add_slide(prs.slide_layouts[6])
-    _gradient(slide, *P_LIGHT)
+    _gradient(slide, *P_BGS[index % len(P_BGS)])
     _p_title(slide, item["title"])
+    _rect(slide, 0.75, 1.3, 1.1, 0.07, P_COLORS[index % len(P_COLORS)])
     bullets = [b for b in item["bullets"] if str(b).strip()][:5]
     stats = _stat_list(item)
     chart = _valid_chart(item.get("chart"))
+    forms = [] if chart else _render_formulas(_formula_list(item), "1B2A41")
     take = _plain(item.get("takeaway") or "").strip()
     if not (8 <= len(take) <= 170):
         take = ""
     has_img = bool(item.get("image")) and os.path.exists(item.get("image", ""))
     top = 1.6
     H = 4.2 if take else 5.0          # asosiy qism balandligi (pastda lenta uchun joy qoladi)
-    side = None if chart else _prepare_side(item, 5.45, H, "1B2A41", "5B6B82", "D3DEEE", P_COLORS)
-    dia = None if (chart or side or has_img) else _valid_diagram(item.get("diagram"))
 
-    if chart or side or dia:
+    if chart or forms:
         # Diagramma yoki formulalar bor: bir tomonda matn, ikkinchi tomonda diagramma/formulalar (rasm o'rniga)
         text_w, ch_w, gap = 6.15, 5.45, 0.23
         left_side = (index % 2 == 1)
@@ -1410,10 +1143,8 @@ def _p_body(prs, item, topic, number, index):
                    anchor=MSO_ANCHOR.MIDDLE)
         if chart:
             _chart_card(slide, chart, cx, top, ch_w, H, index)
-        elif side:
-            _draw_side(slide, side, cx, top, "FFFFFF", True, 0.07, "1B2A41")
         else:
-            _draw_diagram(slide, dia, cx, top, ch_w, H, "FFFFFF", True, 0.07, P_COLORS, "1B2A41")
+            _formula_box(slide, forms, cx, top, ch_w, H, "FFFFFF", shadow=True)
     elif has_img:
         left_side = (index % 2 == 1)
         text_w, img_w = 6.9, 4.7
@@ -1445,6 +1176,15 @@ def _p_body(prs, item, topic, number, index):
         for k, st in enumerate(stats):
             _bubble(slide, xs[k], top + 0.1 + k * step if n > 1 else top + (H - bh) / 2, 3.5, bh,
                     st["value"], st["label"], P_COLORS[(index + k) % 5])
+    elif _plain_variant(index, len(bullets)) != 0:
+        v = _plain_variant(index, len(bullets))
+        fn = {1: _v_columns, 2: _v_timeline}.get(v)
+        if fn:
+            fn(slide, bullets, 0.75, top, 11.83, H, P_COLORS, "FFFFFF", "1B2A41", "Calibri", True, index)
+        else:
+            _v_panel(slide, bullets, 0.75, top, 11.83, H, P_COLORS, "FFFFFF", "1B2A41", "Calibri", True, index,
+                     panel_title=item["title"], panel_text=take or item["title"], number="%02d" % (index + 1))
+            take = ""
     else:
         # kartochkalar to'ri (2 ustun); toq sonda oxirgisi butun kenglikka cho'ziladi
         cols = 2 if len(bullets) > 1 else 1
@@ -1582,6 +1322,142 @@ def _create_premium(data, out_dir, stamp, th):
     os.makedirs(out_dir, exist_ok=True)
     fname = f"{work_title.replace(' ', '_')}_{_safe_filename(topic)}_{stamp}.pptx".replace("__", "_")
     path = os.path.join(out_dir, fname)
-    _mathify_all(prs)
     prs.save(path)
     return path
+
+
+# ---------------------------------------------------------------------------
+# Rasmsiz slaydlar uchun xilma-xil maketlar (ustunlar, vaqt chizig'i, rangli panel + qatorlar)
+# ---------------------------------------------------------------------------
+def _split_lead(raw):
+    """«Kalit ibora. Izoh» -> (kalit, izoh)."""
+    text = _plain(raw)
+    m = re.match(r"^(.{3,48}?)[.:]\s+(\S.*)$", text)
+    if m and len(m.group(2)) > 8:
+        return m.group(1).strip(), m.group(2).strip()
+    return "", text
+
+
+def _num_circle(slide, x, y, d, color, label, font="Calibri", size=14, fg="FFFFFF"):
+    c = _rect(slide, x, y, d, d, color, shape=MSO_SHAPE.OVAL)
+    tf = c.text_frame
+    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    pr = tf.paragraphs[0]
+    pr.alignment = PP_ALIGN.CENTER
+    r = pr.add_run()
+    r.text = label
+    r.font.bold = True
+    r.font.size = Pt(size)
+    r.font.name = font
+    r.font.color.rgb = _c(fg)
+    return c
+
+
+def _fit_pt(text, width_in, height_in, mx, mn=11):
+    """Matn berilgan katakka sig'adigan eng katta shrift (taxminiy)."""
+    for s in range(mx, mn - 1, -1):
+        cpl = max(8, int(width_in * 72 / (s * 0.52)))
+        lines = sum(max(1, -(-len(p) // cpl)) for p in str(text).split("\n"))
+        if lines * s * 1.25 / 72 <= height_in:
+            return s
+    return mn
+
+
+def _lead_rest(slide, x, y, w, h, lead, rest, color, text, font, lead_max=19, rest_max=16, split=0.34):
+    """Kalit ibora (qalin, rangli) va izoh - bitta katak ichida."""
+    if lead:
+        lh = h * split
+        ls = _fit_pt(lead, w, lh, lead_max, 12)
+        _textbox(slide, x, y, w, lh, lead, size=ls, bold=True, color=color, anchor=MSO_ANCHOR.BOTTOM, font=font)
+        ry, rh = y + lh + 0.08, h - lh - 0.08
+    else:
+        ry, rh = y, h
+    rs = _fit_pt(rest, w, rh, rest_max, 11)
+    _textbox(slide, x, ry, w, rh, rest, size=rs, color=text, anchor=MSO_ANCHOR.TOP if lead else MSO_ANCHOR.MIDDLE,
+             spacing=1.05, font=font)
+
+
+def _v_columns(slide, bullets, x, y, w, h, pal, card_fill, text, font, shadow=True, offset=0):
+    """Yonma-yon ustunlar: yuqorida rangli chiziq, raqam, kalit ibora, izoh."""
+    n = len(bullets)
+    gap = 0.22
+    cw = (w - gap * (n - 1)) / n
+    for i, b in enumerate(bullets):
+        col = pal[(offset + i) % len(pal)]
+        cx = x + i * (cw + gap)
+        (_card(slide, cx, y, cw, h, card_fill) if shadow else
+         _rect(slide, cx, y, cw, h, card_fill, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.05))
+        _rect(slide, cx + 0.2, y, cw - 0.4, 0.09, col)
+        _num_circle(slide, cx + 0.25, y + 0.3, 0.5, col, "%02d" % (i + 1), font)
+        lead, rest = _split_lead(b)
+        _lead_rest(slide, cx + 0.25, y + 0.95, cw - 0.5, h - 1.15, lead, rest, col, text, font,
+                   lead_max=19, rest_max=16, split=0.28)
+
+
+def _v_timeline(slide, bullets, x, y, w, h, pal, card_fill, text, font, shadow=True, offset=0):
+    """Vaqt chizig'i: gorizontal chiziq, ustida raqamli doiralar, ostida kartochkalar."""
+    n = len(bullets)
+    gap = 0.2
+    cw = (w - gap * (n - 1)) / n
+    line_y = y + 0.4
+    _rect(slide, x + cw / 2, line_y - 0.03, w - cw, 0.06, pal[offset % len(pal)], alpha_pct=45)
+    for i, b in enumerate(bullets):
+        col = pal[(offset + i) % len(pal)]
+        cx = x + i * (cw + gap)
+        _num_circle(slide, cx + cw / 2 - 0.4, line_y - 0.4, 0.8, col, str(i + 1), font, size=20)
+        cy = y + 1.05
+        ch = h - 1.05
+        (_card(slide, cx, cy, cw, ch, card_fill) if shadow else
+         _rect(slide, cx, cy, cw, ch, card_fill, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.05))
+        lead, rest = _split_lead(b)
+        _lead_rest(slide, cx + 0.22, cy + 0.15, cw - 0.44, ch - 0.3, lead, rest, col, text, font,
+                   lead_max=18, rest_max=15, split=0.3)
+
+
+def _v_panel(slide, bullets, x, y, w, h, pal, card_fill, text, font, shadow=True, offset=0,
+             panel_title="", panel_text="", number=""):
+    """Chapda rangli katta panel (raqam + asosiy xabar), o'ngda rangli chiziqli qatorlar."""
+    pw = 3.7
+    col = pal[offset % len(pal)]
+    lum = sum(int(col[i:i + 2], 16) * k for i, k in ((0, .299), (2, .587), (4, .114)))
+    fg = "FFFFFF" if lum < 175 else "10213A"      # och rangli panelda to'q matn
+    p = _rect(slide, x, y, pw, h, col, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.05)
+    _rect(slide, x + pw - 1.2, y + h - 1.2, 1.9, 1.9, "FFFFFF", alpha_pct=12, shape=MSO_SHAPE.OVAL)
+    _textbox(slide, x + 0.35, y + 0.25, pw - 0.7, 1.1, number, size=54, bold=True, color=fg, font=font,
+             anchor=MSO_ANCHOR.MIDDLE)
+    msg = panel_text or panel_title
+    ms = _fit_pt(msg, pw - 0.7, h - 2.0, 24, 14)
+    _textbox(slide, x + 0.35, y + 1.5, pw - 0.7, h - 1.8, msg, size=ms, bold=True, color=fg, font=font,
+             spacing=1.05)
+    n = len(bullets)
+    gap = 0.18
+    rx = x + pw + 0.3
+    rw = w - pw - 0.3
+    rh = (h - gap * (n - 1)) / n
+    for i, b in enumerate(bullets):
+        ry = y + i * (rh + gap)
+        c2 = pal[(offset + i + 1) % len(pal)]
+        (_card(slide, rx, ry, rw, rh, card_fill) if shadow else
+         _rect(slide, rx, ry, rw, rh, card_fill, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.08))
+        _rect(slide, rx, ry + 0.1, 0.11, rh - 0.2, c2)
+        lead, rest = _split_lead(b)
+        full = f"{lead}. {rest}" if lead else rest
+        sz = _fit_pt(full, rw - 0.6, rh - 0.2, 18, 12)
+        if lead:
+            box = _rich_text(slide, rx + 0.4, ry + 0.1, rw - 0.6, rh - 0.2, [full], size=sz, color=text,
+                             lead_color=c2, gap=0, font=font, anchor=MSO_ANCHOR.MIDDLE)
+        else:
+            _textbox(slide, rx + 0.4, ry + 0.1, rw - 0.6, rh - 0.2, full, size=sz, color=text,
+                     anchor=MSO_ANCHOR.MIDDLE, font=font)
+
+
+def _plain_variant(index, n):
+    """Rasmsiz slayd uchun maket turi: 0 - standart, 1 - ustunlar, 2 - vaqt chizig'i, 3 - rangli panel."""
+    if n < 3 or n > 4:
+        return 0
+    order = (0, 1, 3, 2)
+    v = order[index % 4]
+    if n > 4 and v in (1, 2):
+        v = 3
+    return v
