@@ -60,6 +60,18 @@ SECURITY = {
 }
 
 
+# PWA fayllari: yo'l -> (fayl, content-type, qo'shimcha sarlavhalar)
+_IMG = {"Cache-Control": "public, max-age=86400"}
+STATIC = {
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json", {"Cache-Control": "no-cache"}),
+    "/sw.js": ("sw.js", "text/javascript; charset=utf-8", {"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"}),
+    "/icons/icon-192.png": ("icons/icon-192.png", "image/png", _IMG),
+    "/icons/icon-512.png": ("icons/icon-512.png", "image/png", _IMG),
+    "/icons/maskable-512.png": ("icons/maskable-512.png", "image/png", _IMG),
+    "/icons/apple-touch-icon.png": ("icons/apple-touch-icon.png", "image/png", _IMG),
+}
+
+
 class ApiError(Exception):
     def __init__(self, status, msg):
         super().__init__(msg)
@@ -364,7 +376,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if "Cache-Control" not in (extra or {}):
+            self.send_header("Cache-Control", "no-store")
         for k, v in SECURITY.items():
             self.send_header(k, v)
         for k, v in (extra or {}).items():
@@ -385,6 +398,11 @@ class Handler(BaseHTTPRequestHandler):
             if path in ("/", "/index.html"):
                 return self._send(200, render_index(hdrs.get("x-forwarded-host") or hdrs.get("host")),
                                   "text/html; charset=utf-8")
+            static = STATIC.get(path)
+            if static:
+                fp = os.path.join(HERE, "web", static[0])
+                with open(fp, "rb") as f:
+                    return self._send(200, f.read(), static[1], extra=static[2])
             if path == "/healthz":
                 return self._json(200, {"ok": True})
             if path == "/robots.txt":

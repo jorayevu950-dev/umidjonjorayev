@@ -26,3 +26,8 @@ YANGI: botdan to'g'ridan-to'g'ri kirish
 YANGI: pastki menyuda "🌐 Sayt" tugmasi (bot.py o'zgargan). Bosilsa to'g'ridan-to'g'ri kirish tugmasi chiqadi.
 Admin: pul yechilmasligi uchun Railway Variables'da ADMIN_ID sizning Telegram ID'ingiz bo'lishi kerak
 (yoki ID ni UNLIMITED_IDS ga qo'shing).
+
+YANGI: PWA (telefonga ilova sifatida o'rnatish)
+   GitHub'ga: webapp.py (almashtiring) va web/ papkasining HAMMASI:
+     web/index.html, web/manifest.webmanifest, web/sw.js, web/icons/ (4 ta .png)
+   Telefonda saytni oching: Android Chrome -> "📲 Ilovani o'rnatish" tugmasi; iPhone Safari -> Ulashish -> Ekranga qo'shish.

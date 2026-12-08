@@ -3,6 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#5b21b6">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Optimus">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Optimus — Referat, Prezentatsiya, Mustaqil ish | Talaba yordamchisi</title>
 <meta name="description" content="Optimus — talaba yordamchisi. Referat, prezentatsiya, mustaqil ish, amaliy ish, tezis, viktorina va misol yechish. Mavzuni yozing, tayyor .docx / .pptx faylni oling. Narxlar 8 000 so'mdan boshlanadi.">
 <meta name="keywords" content="Optimus, optimusbot, referat, prezentatsiya, mustaqil ish, amaliy ish, tezis, misol yechish, talaba yordamchisi, referat buyurtma, prezentatsiya tayyorlash, slayd tayyorlash, viktorina, test savollari, obyektivka, referat narxi">
@@ -107,6 +115,7 @@ footer .f{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;ali
   <a class="link" href="#narxlar">Narxlar</a>
   <a class="link" href="#qanday">Qanday ishlaydi</a>
   <span id="userChip" class="chip hidden"><img id="userPhoto" src="" alt=""><span id="userName"></span><button id="logoutBtn" class="btn ghost small" style="padding:4px 12px">Chiqish</button></span>
+  <button id="installBtn" class="btn ghost small hidden" type="button">📲 Ilovani o'rnatish</button>
   <a id="loginBtn" class="btn" href="#kirish">Kirish</a>
 </div></header>
 
@@ -418,6 +427,21 @@ document.getElementById("getCodeBtn").addEventListener("click", async function()
     startPolling(d.code, d.poll, 600);
   }catch(e){ document.getElementById("authMsg").textContent = "Xato: " + e.message; }
 });
+// ---- PWA: service worker + "Ilovani o'rnatish"
+(function pwa(){
+  try{ if("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(function(){}); }catch(e){}
+  var btn = document.getElementById("installBtn"), deferred = null;
+  var standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  if(standalone || !btn) return;
+  window.addEventListener("beforeinstallprompt", function(ev){ ev.preventDefault(); deferred = ev; btn.classList.remove("hidden"); });
+  window.addEventListener("appinstalled", function(){ btn.classList.add("hidden"); deferred = null; });
+  var ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
+  if(ios) btn.classList.remove("hidden");
+  btn.addEventListener("click", async function(){
+    if(deferred){ deferred.prompt(); try{ await deferred.userChoice; }catch(e){} deferred = null; btn.classList.add("hidden"); }
+    else if(ios){ alert("iPhone'da o'rnatish: Safari pastidagi «Ulashish» tugmasini bosing, so'ng «Ekranga qo'shish» ni tanlang."); }
+  });
+})();
 (async function directLogin(){   // botdagi "Saytga kirish" tugmasi: #in=KOD.POLL
   var m = /^#in=(\d{6})\.([0-9a-f]{48})$/.exec(location.hash || "");
   if(!m) return;
