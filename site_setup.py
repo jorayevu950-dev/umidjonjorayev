@@ -25,6 +25,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, InputFile
 from telegram.constants import ParseMode
 from telegram.ext import (ApplicationHandlerStop, CallbackQueryHandler, MessageHandler, filters)
 
+import reports
 import sitebridge
 import webapp
 
@@ -33,6 +34,10 @@ log = logging.getLogger("site_setup")
 
 def install(B, application):
     """B - bot moduli (sys.modules[__name__]); application - telegram Application."""
+    try:
+        reports.install(B, application)      # admin hisobotlari (sayt ulanmagan bo'lsa ham ishlaydi)
+    except Exception:  # noqa: BLE001
+        log.exception("Admin hisobotlarini yoqib bo'lmadi")
     if not sitebridge.enabled():
         log.info("Sayt ulanishi o'chiq: SUPABASE_URL / SUPABASE_KEY yo'q")
         return

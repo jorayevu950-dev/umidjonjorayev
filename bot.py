@@ -68,6 +68,7 @@ from storage import Storage
 import make_pptx
 import pagefit
 import payments
+import informatika
 import slide_images
 import sync
 import persistence
@@ -353,7 +354,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text(_balance_text(user.id), reply_markup=_pay_kb(), parse_mode=ParseMode.HTML)
     if user.id == _admin_id():
-        await update.message.reply_text("Admin: /tolovlar, /tasdiq USER_ID, /rad USER_ID, /balans USER_ID, /buyurtmalar. O‘zingiz uchun ishlar bepul.")
+        await update.message.reply_text("Admin: /tolovlar, /tasdiq USER_ID, /rad USER_ID, /balans USER_ID, /buyurtmalar, /hisobot (kun/kecha/hafta/oy/yil). O‘zingiz uchun ishlar bepul.")
     if claimed:
         await update.message.reply_text(
             "🔐 Siz <b>administrator</b> etib belgilandingiz.\n\n"
@@ -704,7 +705,9 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if action == "solve":
         await update.message.reply_text(
             "🧮 <b>Misol / masala yechish</b>\n\n"
-            "Tartib: fan → mavzu → namuna → masala rasmi → narx → javob (faqat PDF).\n\n"
+            "Tartib: fan → mavzu → namuna → masala rasmi → narx → javob (faqat PDF).\n"
+            "💻 <b>Informatika</b> (Python, C++, Excel, Word, MATLAB, Mathcad va boshqalar) — "
+            + _money(informatika.PRICE) + " so'm: dastur → mavzu → masala → javob.\n\n"
             "Fanni tanlang:",
             reply_markup=_subject_keyboard(),
             parse_mode=ParseMode.HTML,
@@ -1480,6 +1483,7 @@ def _subject_keyboard():
         ("⚙️ Nazariy mexanika", "nazmex"),
         ("📐 Oliy matematika", "oliymat"),
         ("⚛️ Fizika", "fizika"),
+        ("💻 Informatika", "inform"),
         ("📚 Boshqa fan", "other"),
     ]
     rows = [[InlineKeyboardButton(lbl, callback_data="subj:" + code)] for lbl, code in subjects]
@@ -3149,6 +3153,7 @@ SUBJECT_NAMES = {
     "oliymat": "Oliy matematika",
     "fizika": "Fizika",
     "other": "Boshqa fan",
+    "inform": "Informatika",
     # Eski kodlar (orqaga moslik uchun):
     "math": "Matematika", "kimyo": "Kimyo",
     "bio": "Biologiya", "geom": "Geometriya", "it": "Informatika",
@@ -3163,11 +3168,14 @@ SOLVE_PRICES = {
     "nazmex": {"oson": 13000, "o'rtacha": 15000, "qiyin": 18000},
 }
 SOLVE_FIXED_PRICE = 8000
+SOLVE_INFORM_PRICE = informatika.PRICE   # informatika: hamma dasturlar uchun bir xil narx
 SOLVE_DIFFICULTY_LABEL = {"oson": "🟢 Oson", "o'rtacha": "🟡 O'rtacha", "qiyin": "🔴 Qiyin"}
 
 
 def solve_price(subject_code, difficulty):
     """Fan + qiyinchilik -> narx (so'm)."""
+    if subject_code == "inform":
+        return SOLVE_INFORM_PRICE
     table = SOLVE_PRICES.get(subject_code)
     if not table:
         return SOLVE_FIXED_PRICE
@@ -3261,6 +3269,13 @@ async def solve_sub(update: Update, context: ContextTypes.DEFAULT_TYPE):
             parse_mode=ParseMode.HTML,
         )
         return SOLVE_FAN
+    if code == "inform":
+        context.user_data["solve_code"] = "inform"
+        context.user_data["solve_subject"] = "Informatika"
+        await query.message.edit_text(
+            "💻 <b>Informatika</b> — %s so'm\n\nQaysi dasturda yechilsin?" % _money(informatika.PRICE),
+            reply_markup=_inform_tool_keyboard(), parse_mode=ParseMode.HTML)
+        return SOLVE_SUB
     name = SUBJECT_NAMES.get(code, "Matematika")
     context.user_data["solve_code"] = code
     context.user_data["solve_subject"] = name
@@ -3270,6 +3285,37 @@ async def solve_sub(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "Masalan: <i>Cho'zilish-siqilish, Burilish, Kesish kuchi epyurasi</i>\n\nBekor qilish: /cancel",
         parse_mode=ParseMode.HTML,
     )
+    return SOLVE_TOPIC
+
+
+def _inform_tool_keyboard():
+    rows, pair = [], []
+    for key, label, _n, _h in informatika.TOOLS:
+        pair.append(InlineKeyboardButton(label, callback_data="itool:" + key))
+        if len(pair) == 2:
+            rows.append(pair)
+            pair = []
+    if pair:
+        rows.append(pair)
+    return InlineKeyboardMarkup(rows)
+
+
+async def solve_tool(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Informatika: dastur tanlandi."""
+    query = update.callback_query
+    await _safe_answer(query)
+    key = query.data.split(":", 1)[1]
+    if key not in informatika.TOOL_BY_KEY:
+        key = "auto"
+    context.user_data["solve_code"] = "inform"
+    context.user_data["solve_tool"] = key
+    nm = informatika.tool_name(key)
+    context.user_data["solve_subject"] = "Informatika" + (" (%s)" % nm if nm else "")
+    await query.message.edit_text(
+        "💻 <b>Informatika" + ((" — " + html.escape(nm)) if nm else "") + "</b>\n\n"
+        "Mavzuni yozing (majburiy).\n"
+        "Masalan: <i>Massivlar, Sikllar, Shartli operator, Jadval formulalari, Diagramma</i>\n\nBekor qilish: /cancel",
+        parse_mode=ParseMode.HTML)
     return SOLVE_TOPIC
 
 
@@ -3296,6 +3342,14 @@ async def solve_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Mavzuni to'liqroq yozing (kamida 3 belgi).")
         return SOLVE_TOPIC
     context.user_data["solve_topic"] = topic
+    if context.user_data.get("solve_code") == "inform":
+        context.user_data["solve_sample"] = ""
+        await update.message.reply_text(
+            "📌 Mavzu: <b>" + html.escape(topic) + "</b>\n\n"
+            "Endi <b>masala shartini</b> yuboring: matn qilib yozing yoki rasm (skrinshot) yuboring.\n"
+            "Rasm aniq bo'lsin.\n\nBekor qilish: /cancel",
+            parse_mode=ParseMode.HTML)
+        return SOLVE_PHOTO
     await update.message.reply_text(
         "📌 Mavzu: <b>" + topic + "</b>\n\n"
         "Endi <b>namunani</b> yuboring (majburiy) — yechim aynan shu namunadagi tartibda bo'ladi.\n"
@@ -3404,7 +3458,13 @@ async def solve_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["solve_problem"] = problem_text
     status = await msg.reply_text("🧮 Yechilmoqda, 10-60 soniya... Qiyinchilik ham aniqlanmoqda.")
     try:
-        res = await asyncio.wait_for(
+        if code == "inform":
+            res = await asyncio.wait_for(
+                asyncio.to_thread(informatika.solve, context.user_data.get("solve_tool", "auto"),
+                                  problem_text, topic, storage.get_lang(update.effective_user.id)),
+                timeout=180)
+        else:
+          res = await asyncio.wait_for(
             asyncio.to_thread(
                 ai_engine.ai_solve, subject,
                 problem_text, sample,
@@ -3513,7 +3573,7 @@ async def solve_pay(update: Update, context: ContextTypes.DEFAULT_TYPE):
         parse_mode=ParseMode.HTML,
     )
     for key in ("solve_code", "solve_subject", "solve_topic", "solve_sample",
-                "solve_photo", "solve_problem", "solve_result", "solve_price", "solve_difficulty"):
+                "solve_photo", "solve_problem", "solve_result", "solve_price", "solve_difficulty", "solve_tool"):
         context.user_data.pop(key, None)
     await context.bot.send_message(
         chat_id=update.effective_chat.id,
@@ -3557,6 +3617,52 @@ _PDF_SUB = str.maketrans({
 def _pdf_text(s, font_is_dejavu):
     s = str(s or "")
     return s if font_is_dejavu else s.translate(_PDF_SUB)
+
+
+def _pdf_mono_font(fallback):
+    """Kod uchun monoshirina shrift (DejaVu Sans Mono), topilmasa oddiy shrift."""
+    import glob
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    if "DejaVu-Mono" in pdfmetrics.getRegisteredFontNames():
+        return "DejaVu-Mono"
+    for path in glob.glob("/usr/share/fonts/**/DejaVuSansMono.ttf", recursive=True) + \
+            glob.glob("/usr/local/share/fonts/**/DejaVuSansMono.ttf", recursive=True) + \
+            glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "DejaVuSansMono.ttf")):
+        try:
+            pdfmetrics.registerFont(TTFont("DejaVu-Mono", path))
+            return "DejaVu-Mono"
+        except Exception:  # noqa: BLE001
+            continue
+    return "Courier" if not fallback.startswith("DejaVu") else fallback
+
+
+def _pdf_code_block(blk, font, T):
+    """Kod blogi: sarlavha + kulrang fonda, bo'shliqlari saqlangan matn (uzun qatorlar o'raladi)."""
+    import textwrap
+    from reportlab.lib import colors
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import Paragraph, Preformatted, Spacer
+    mono = _pdf_mono_font(font)
+    width = 78 if mono != "Courier" else 86
+    lines = []
+    for raw in str(blk.get("text") or "").expandtabs(4).split("\n"):
+        indent = len(raw) - len(raw.lstrip(" "))
+        if len(raw) <= width:
+            lines.append(raw)
+        else:
+            lines.extend(textwrap.wrap(raw, width=width, subsequent_indent=" " * (indent + 4),
+                                       break_long_words=True, replace_whitespace=False) or [raw[:width]])
+    st_code = ParagraphStyle("code", fontName=mono, fontSize=8.5, leading=11, backColor=colors.Color(0.95, 0.95, 0.97),
+                             borderPadding=5, borderColor=colors.Color(0.8, 0.8, 0.85), borderWidth=0.5)
+    st_t = ParagraphStyle("codeh", fontName=font if font.startswith("DejaVu") else "Helvetica-Bold", fontSize=11, leading=15)
+    out = []
+    if blk.get("title"):
+        out.append(Paragraph(T(blk["title"]), st_t))
+        out.append(Spacer(1, 1.5 * 2.835))
+    out.append(Preformatted(T("\n".join(lines)), st_code))
+    out.append(Spacer(1, 4 * 2.835))
+    return out
 
 
 def _solve_pdf(subject, topic, photo_raw, res):
@@ -3606,6 +3712,11 @@ def _solve_pdf(subject, topic, photo_raw, res):
         for i, step in enumerate(steps, start=1):
             story.append(Paragraph(T(f"{i}. {step}"), st))
         story.append(Spacer(1, 3 * mm))
+    for blk in (res.get("code") or []):
+        try:
+            story.extend(_pdf_code_block(blk, font, T))
+        except Exception:  # noqa: BLE001
+            log.warning("Kod blokini PDF'ga qo'shib bo'lmadi", exc_info=True)
     table = res.get("table") or []
     if table:
         rows = [[Paragraph(T(c), st) for c in row] for row in table]
@@ -3621,7 +3732,8 @@ def _solve_pdf(subject, topic, photo_raw, res):
     if res.get("final"):
         story.append(Paragraph(T("Javob: " + res["final"]), st_s))
     story.append(Spacer(1, 6 * mm))
-    story.append(Paragraph(T("Yechim namunadagi tartibda, mavzu asosida tuzildi."), st_c))
+    story.append(Paragraph(T("Yechim tanlangan dasturda tuzildi." if res.get("tool") is not None
+                             else "Yechim namunadagi tartibda, mavzu asosida tuzildi."), st_c))
     doc.build(story)
     return out.getvalue()
 
@@ -3983,6 +4095,7 @@ def main():
             SOLVE_SUB: [
                 MessageHandler(_BTN_FILTER, menu_text),
                 CallbackQueryHandler(solve_sub, pattern="^subj:"),
+                CallbackQueryHandler(solve_tool, pattern="^itool:"),
             ],
             SOLVE_FAN: [
                 MessageHandler(_BTN_FILTER, menu_text),
