@@ -106,6 +106,13 @@ footer .f{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;ali
 .kpi b{display:block;font-size:20px}
 .kpi span{font-size:12px;color:var(--muted)}
 .dlbtn,.retrybtn{background:none;border:0;cursor:pointer;font:inherit;padding:0;color:inherit;text-decoration:underline}
+.theme-grid,#themeGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:8px}
+.theme-card{border:2px solid var(--line);border-radius:14px;background:#fff;padding:6px;cursor:pointer;text-align:left;font:inherit;color:inherit}
+.theme-card:hover{border-color:var(--violet2)}
+.theme-card[aria-checked="true"]{border-color:var(--violet);box-shadow:0 0 0 3px rgba(124,58,237,.2)}
+.theme-card .sw{height:64px;border-radius:9px;overflow:hidden;display:flex;position:relative;background-size:cover;background-position:center}
+.theme-card .sw i{flex:1}
+.theme-card b{display:block;font-size:13px;margin-top:6px;padding:0 2px}
 </style>
 </head>
 <body>
@@ -182,6 +189,10 @@ footer .f{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;ali
       <label id="sizeRow" style="font-weight:700;font-size:14px">Hajm (bet / slayd) — <span id="sizeHint" class="muted"></span>
         <input id="orderSize" type="number" value="10" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
       </label>
+      <div id="themeRow" class="hidden">
+        <div style="font-weight:700;font-size:14px">🎨 Slayd dizayni <span class="muted" id="themeName"></span></div>
+        <div id="themeGrid" role="radiogroup" aria-label="Slayd dizayni"></div>
+      </div>
       <label style="font-weight:700;font-size:14px">Til
         <select id="orderLang" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
           <option value="uz">O'zbekcha</option>
@@ -480,8 +491,38 @@ function updateSizeHint(){
   if(cfg.paid){ var pr = paidPrice(document.getElementById("orderSize").value); hint += pr ? " · narx: " + fmtMoney(pr) + " (bot balansidan)" : ""; }
   document.getElementById("sizeHint").textContent = hint;
 }
+var themeKey = "", themesLoaded = false;
+async function loadThemes(){
+  if(themesLoaded) return; themesLoaded = true;
+  var grid = document.getElementById("themeGrid");
+  try{
+    var d = await api("/themes"), list = d.themes || [];
+    if(!list.length){ document.getElementById("themeRow").remove(); return; }
+    list.forEach(function(t){
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "theme-card"; b.setAttribute("role", "radio"); b.dataset.key = t.key;
+      var sw = document.createElement("div"); sw.className = "sw";
+      if(t.preview){ sw.style.backgroundImage = "url(/previews/" + encodeURIComponent(t.key) + ".jpg)"; }
+      else { (t.colors || []).forEach(function(c){ var i = document.createElement("i"); i.style.background = "#" + String(c).replace(/[^0-9a-fA-F]/g, "").slice(0,6); sw.appendChild(i); }); }
+      var nm = document.createElement("b"); nm.textContent = (t.emoji ? t.emoji + " " : "") + t.name;
+      b.appendChild(sw); b.appendChild(nm);
+      b.addEventListener("click", function(){ pickTheme(t.key, t.name); });
+      grid.appendChild(b);
+      if(t.default && !themeKey) themeKey = t.key;
+    });
+    if(!themeKey) themeKey = list[0].key;
+    pickTheme(themeKey, (list.filter(function(t){return t.key===themeKey;})[0] || {}).name || "");
+  }catch(e){ themesLoaded = false; }
+}
+function pickTheme(key, name){
+  themeKey = key;
+  document.querySelectorAll(".theme-card").forEach(function(c){ c.setAttribute("aria-checked", c.dataset.key === key ? "true" : "false"); });
+  var n = document.getElementById("themeName"); if(n) n.textContent = name ? "— " + name : "";
+}
 function syncOrderKind(){
   var k = document.getElementById("orderKind").value;
+  var tr = document.getElementById("themeRow");
+  if(tr){ if(k === "prezentatsiya"){ tr.classList.remove("hidden"); loadThemes(); } else tr.classList.add("hidden"); }
   var cfg = ORDER_KINDS[k] || ORDER_KINDS.referat;
   document.getElementById("topicLabel").textContent = cfg.topicLabel;
   var sizeRow = document.getElementById("sizeRow");
@@ -517,7 +558,8 @@ document.getElementById("orderSubmit").addEventListener("click", async function(
       lang: document.getElementById("orderLang").value,
       subject: document.getElementById("orderSubject").value.trim(),
       student_name: document.getElementById("orderName").value.trim(),
-      group_name: document.getElementById("orderGroup").value.trim()
+      group_name: document.getElementById("orderGroup").value.trim(),
+      theme: kind === "prezentatsiya" ? themeKey : ""
     }});
     document.getElementById("orderTopic").value = "";
     document.getElementById("orderMsg").textContent = "✅ Buyurtma qabul qilindi! Ish pullik bo\'lsa, summa botdagi balansingizdan yechiladi. Balans yetmasa, bot sizga yozadi. Tayyor fayl shu yerda chiqadi.";

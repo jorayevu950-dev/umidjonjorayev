@@ -44,6 +44,22 @@ MAX_ACTIVE_JOBS = 3
 MAX_JOBS_PER_DAY = 20
 PUBLIC_USER = "telegram_id,username,first_name,photo_url,balance"
 
+# Slayd shablonlari botdan olinadi (site_setup.set_themes bilan ulanadi)
+THEMES = {"fn": None, "preview_dir": ""}
+
+
+def set_themes(fn, preview_dir=""):
+    THEMES["fn"], THEMES["preview_dir"] = fn, preview_dir
+
+
+def theme_list():
+    try:
+        return list(THEMES["fn"]()) if THEMES["fn"] else []
+    except Exception:  # noqa: BLE001
+        log.exception("Shablonlar ro'yxatini olib bo'lmadi")
+        return []
+
+
 CFG = {"secret": "", "admin_id": 0, "bot_username": "samostayatelnayabot", "public_url": ""}
 
 SECURITY = {
@@ -258,6 +274,9 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         signed = re.sub(r"^/?(storage/v1/)?", "", str(signed))
         return 302, {"location": "%s/storage/v1/%s" % (sitebridge.SUPABASE_URL, signed)}
 
+    if path == "/themes" and method == "GET":
+        return 200, {"themes": theme_list()}
+
     # ---- quyidagilar uchun kirish shart
     auth = read_token(headers.get("authorization"))
     if not auth:
@@ -305,6 +324,11 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         size = max(lo, min(hi, size))
         lang = b.get("lang") if b.get("lang") in ("uz", "ru") else "uz"
         meta = {k: (str(b.get(k) or "")[:100] or None) for k in ("student_name", "group_name", "subject")}
+        theme = str(b.get("theme") or "")
+        if kind == "prezentatsiya" and theme:
+            if theme not in {t["key"] for t in theme_list()}:
+                raise ApiError(400, "Noto'g'ri slayd dizayni")
+            meta["theme"] = theme
         active = sb("optimus_jobs", "GET", "?telegram_id=eq.%d&status=in.(%s)&select=id" % (tg, ",".join(ACTIVE)))
         if len(active or []) >= MAX_ACTIVE_JOBS:
             raise ApiError(429, "Bir vaqtda %d tadan ortiq tugallanmagan buyurtma bo'lmasin. "
@@ -412,6 +436,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(404, {"error": "Topilmadi"})
                 with open(fp, "rb") as f:
                     return self._send(200, f.read(), "application/json", extra={"Cache-Control": "no-cache"})
+            mp = re.fullmatch(r"/previews/([a-z0-9_]{2,24})\.jpg", path)
+            if mp:
+                fp = os.path.join(THEMES["preview_dir"] or "", mp.group(1) + ".jpg")
+                if mp.group(1) not in {t["key"] for t in theme_list()} or not os.path.isfile(fp):
+                    return self._json(404, {"error": "Topilmadi"})
+                with open(fp, "rb") as f:
+                    return self._send(200, f.read(), "image/jpeg", extra=_IMG)
             static = STATIC.get(path)
             if static:
                 fp = os.path.join(HERE, "web", static[0])

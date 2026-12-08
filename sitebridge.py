@@ -217,6 +217,8 @@ def _info(meta):
         out["guruh"] = meta["group_name"]
     if meta.get("subject"):
         out["fan"] = meta["subject"]
+    if meta.get("theme"):
+        out["theme"] = str(meta["theme"])
     return out
 
 

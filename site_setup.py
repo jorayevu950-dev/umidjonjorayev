@@ -66,7 +66,8 @@ def install(B, application):
                 except Exception:  # noqa: BLE001
                     log.warning("Sayt buyurtmasi: betlar soni moslanmadi", exc_info=True)
             else:
-                data["theme"] = B.make_pptx.DEFAULT_THEME
+                want_theme = str((info or {}).get("theme") or "")
+                data["theme"] = want_theme if want_theme in B.make_pptx.THEMES else B.make_pptx.DEFAULT_THEME
                 try:
                     B.slide_images.fill_images(data, B.config.IMG_DIR, stamp, img_want)
                 except Exception:  # noqa: BLE001
@@ -95,6 +96,17 @@ def install(B, application):
 
     def log_work(uid, kind, topic, size, file_name):
         B.storage.log_work(uid, kind, topic, file_name)   # (monkeypatch quyida saytga ham yozadi)
+
+    def theme_list():
+        out = []
+        for key, th in B.make_pptx.THEMES.items():
+            out.append({"key": key, "name": th.get("name", key), "emoji": th.get("emoji", ""),
+                        "colors": [th.get(c, "FFFFFF") for c in ("bg", "title_bg", "head_bg", "accent")],
+                        "preview": os.path.isfile(os.path.join(B._PREVIEW_DIR, key + ".jpg")),
+                        "default": key == B.make_pptx.DEFAULT_THEME})
+        return out
+
+    webapp.set_themes(theme_list, B._PREVIEW_DIR)
 
     sitebridge.configure(
         generate=generate, is_free=B._is_free, paid_kinds=tuple(B.payments.PAID_KINDS),
