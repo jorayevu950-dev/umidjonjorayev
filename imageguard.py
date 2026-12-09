@@ -7,6 +7,7 @@ import logging
 import os
 
 log = logging.getLogger(__name__)
+LAST = {}          # oxirgi ishning rasm diagnostikasi (admin uchun)
 
 SYSTEM = "Sen talaba hujjatiga rasm tanlaydigan qattiqqo'l muharrirsan. Faqat YES yoki NO deb javob ber."
 PROMPT = ("Hujjat mavzusi: «{topic}». Bo'lim: «{title}».\n"
@@ -92,7 +93,9 @@ def ensure_doc_images(data, want, img_dir, stamp):
     want = 6 if want is None or int(want) < 0 else min(int(want), 6)
     if want <= 0:
         return 0
-    clean_doc_images(data, strict=True)
+    LAST.clear()
+    LAST["want"] = want
+    LAST["kept_old"] = clean_doc_images(data, strict=True)
     subs = [s for ch in data.get("chapters") or [] for s in ch.get("subs") or []]
     have = sum(1 for s in subs if s.get("image") and os.path.exists(s.get("image")))
     need = want - have
@@ -111,8 +114,9 @@ def ensure_doc_images(data, want, img_dir, stamp):
             })
         try:
             import slide_photos
-            slide_photos.fill_all(pseudo, img_dir, stamp + "_d")
-        except Exception:  # noqa: BLE001
+            LAST["fill"] = slide_photos.fill_all(pseudo, img_dir, stamp + "_d")
+        except Exception as exc:  # noqa: BLE001
+            LAST["error"] = str(exc)[:150]
             log.warning("Hujjat rasmlarini to'ldirib bo'lmadi", exc_info=True)
         for s, ps in zip(cand, pseudo["slides"]):
             if ps.get("image") and os.path.exists(ps["image"]):
@@ -120,4 +124,5 @@ def ensure_doc_images(data, want, img_dir, stamp):
                 s["image_caption"] = ps.get("image_caption") or s.get("title")
                 s["image_credit"] = "Pixabay / Wikimedia Commons"
     clean_doc_images(data, strict=False)       # takrorlarni olib tashlash
-    return sum(1 for s in subs if s.get("image"))
+    LAST["final"] = sum(1 for s in subs if s.get("image"))
+    return LAST["final"]

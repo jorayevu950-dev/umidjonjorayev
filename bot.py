@@ -15,6 +15,7 @@ import asyncio
 import datetime
 import html
 import io
+import json
 import logging
 import os
 import re
@@ -2862,6 +2863,12 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
             )
 
         img_line = (f"\U0001f5bc Rasmlar: {img_count} ta\n" if img_count else "")
+        try:
+            if _is_free(update.effective_user.id) and kind != "prezentatsiya":
+                import imageguard
+                img_line += "🔧 rasm diagnostikasi: %s\n" % (json.dumps(imageguard.LAST, ensure_ascii=False)[:400] if imageguard.LAST else "ensure_doc_images chaqirilmadi (yangi bot.py yuklanmagan?)")
+        except Exception:  # noqa: BLE001
+            pass
         lang_name = {"uzc": "Ўзбекча (кирилл)", "uzn": "Yangi alifbo (Ö Ğ Ş Ç)"}.get(_script) or i18n.LANG_NAMES.get(data.get('lang', 'uz'), "O'zbekcha")
         caption = (
             "\u2705 <b>Tayyor!</b>\n\n"
