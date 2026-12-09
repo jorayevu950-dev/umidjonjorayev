@@ -199,6 +199,7 @@ BOTTOM_LABELS = {
     "🔵 📝 Mustaqil ish": "mustaqil",
     "📝 Savol va test": "quiz",
     "🔵 🧮 Misol yechish": "solve",
+    "🔵 🎓 Kurs ishi / loyiha": "kurs",
     "🧰 Qo'shimcha xizmatlar": "extra",
     "🌐 Sayt": "site",
     "📱 Ilova (Android)": "app",
@@ -4203,6 +4204,16 @@ def main():
             site_setup.install(_sys.modules[__name__], application)
         except Exception:  # noqa: BLE001
             log.exception("Sayt ulanishini sozlab bo'lmadi")
+
+        try:
+            import kurs
+            kurs.install(application, {
+                "safe_answer": _safe_answer, "download": _download, "extract_sample_text": _extract_sample_text,
+                "read_image": _read_problem_image, "bottom_menu": bottom_menu, "payments": payments,
+                "is_free": _is_free, "labels": set(BOTTOM_LABELS.keys()) - {kurs.LABEL},
+            })
+        except Exception:  # noqa: BLE001
+            log.exception("Kurs ishi bo'limini ulab bo'lmadi")
 
     app = (
         ApplicationBuilder().token(config.BOT_TOKEN).concurrent_updates(16)
