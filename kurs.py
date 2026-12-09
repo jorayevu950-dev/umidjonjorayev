@@ -23,10 +23,8 @@ LABEL = "🔵 🎓 Kurs ishi / loyiha"
 
 
 def _env(name, default):
-    try:
-        return int(os.environ.get(name) or default)
-    except ValueError:
-        return default
+    raw = re.sub(r"\D", "", str(os.environ.get(name) or ""))   # "10 000" kabi yozuvlar ham to'g'ri o'qiladi
+    return int(raw) if raw else default
 
 
 PRICE_BASE = {"ish": _env("KURS_ISHI_PRICE", 60000), "loyiha": _env("KURS_LOYIHA_PRICE", 90000)}
