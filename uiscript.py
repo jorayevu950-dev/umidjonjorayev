@@ -16,6 +16,8 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton,
 from telegram.constants import ParseMode
 from telegram.ext import (ApplicationHandlerStop, CallbackQueryHandler, CommandHandler, MessageHandler, filters)
 
+import telegram
+import telegram.error
 import uzscript
 
 log = logging.getLogger(__name__)
@@ -157,7 +159,6 @@ def _ui_for(chat_id):
 
 
 def _patch_bot():
-    import telegram
     B = telegram.Bot
     orig = {n: getattr(B, n) for n in ("send_message", "edit_message_text", "send_document", "send_photo", "send_video",
                                          "send_audio", "edit_message_caption", "edit_message_reply_markup",
@@ -185,7 +186,14 @@ def _patch_bot():
                         kw["reply_markup"] = await conv_markup(kw["reply_markup"], ui)
             except Exception:  # noqa: BLE001
                 log.debug("Chiquvchi xabarni o'girish xatosi", exc_info=True)
-            return await fn(self, *a, **kw)
+            # ulanish o'rnatilmasa (ConnectError) so'rov umuman yuborilmagan: xavfsiz qayta urinamiz
+            for attempt in range(4):
+                try:
+                    return await fn(self, *a, **kw)
+                except telegram.error.NetworkError as exc:
+                    if isinstance(exc, telegram.error.TimedOut) or "ConnectError" not in str(exc) or attempt == 3:
+                        raise
+                    await asyncio.sleep(0.7 * (attempt + 1))
         w.__name__ = name
         return w
     B.send_message = wrap("send_message", ("text",))
@@ -197,6 +205,25 @@ def _patch_bot():
     B.edit_message_caption = wrap("edit_message_caption", ("caption",))
     B.edit_message_reply_markup = wrap("edit_message_reply_markup", ())
     B.send_poll = wrap("send_poll", ("question", "explanation"), markup=False)
+
+    def retry_only(name):
+        fn = getattr(B, name)
+
+        async def w(self, *a, **kw):
+            for attempt in range(4):
+                try:
+                    return await fn(self, *a, **kw)
+                except telegram.error.NetworkError as exc:
+                    if isinstance(exc, telegram.error.TimedOut) or "ConnectError" not in str(exc) or attempt == 3:
+                        raise
+                    await asyncio.sleep(0.7 * (attempt + 1))
+        w.__name__ = name
+        setattr(B, name, w)
+    for n_ in ("get_file", "delete_message", "send_chat_action", "answer_callback_query", "edit_message_media"):
+        try:
+            retry_only(n_)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _set_text(msg, value):

@@ -72,6 +72,7 @@ import informatika
 import visionread
 import titul
 import uzscript
+from telegram.request import HTTPXRequest
 import beams
 import nazmex
 import slide_images
@@ -4290,6 +4291,8 @@ def main():
 
     app = (
         ApplicationBuilder().token(config.BOT_TOKEN).concurrent_updates(16)
+        .request(HTTPXRequest(connection_pool_size=48, connect_timeout=20, read_timeout=40, write_timeout=40, pool_timeout=20))
+        .get_updates_request(HTTPXRequest(connection_pool_size=4, connect_timeout=20, read_timeout=40, write_timeout=40, pool_timeout=20))
         .persistence(persistence.DBPersistence(signature=_STATE_SIG))
         .post_init(_post_init).build()
     )
