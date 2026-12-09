@@ -44,7 +44,7 @@ def solve(problem, topic="", lang_directive="o'zbek tilida"):
     prompt = PROMPT.format(problem=str(problem)[:3000], topic_line=("MAVZU: %s\n" % topic if topic else ""), lang=lang_directive)
     data = ai_engine._json_call(prompt, max_tokens=3500, temperature=0.2)
     if not isinstance(data, dict) or not data.get("steps"):
-        raise ValueError("AI yechim qaytarmadi")
+        raise ValueError("Yechim olinmadi")
     steps = []
     for st in data.get("steps")[:16]:
         if isinstance(st, dict):

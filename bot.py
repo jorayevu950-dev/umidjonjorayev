@@ -388,7 +388,7 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _safe_answer(query)
 
     if query.data == "help":
-        mode = f"🤖 AI: <b>{provider_name()}</b>" if ai_available() else "📦 AI kaliti yo'q — oflayn rejim"
+        mode = "🤖 Tizim: <b>faol</b>" if ai_available() else "📦 oflayn rejim"
         await query.message.reply_text(
             "<b>Qanday ishlaydi?</b>\n\n"
             "1️⃣ Ish turini tanlaysiz\n"
@@ -772,7 +772,7 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return FEEDBACK
 
     if action == "help":
-        mode = f"🤖 AI: <b>{provider_name()}</b>" if ai_available() else "📦 AI kaliti yo'q — oflayn rejim"
+        mode = "🤖 Tizim: <b>faol</b>" if ai_available() else "📦 oflayn rejim"
         await update.message.reply_text(
             "<b>Qanday ishlaydi?</b>\n\n"
             "1️⃣ Pastdagi tugmadan ish turini tanlaysiz\n"
@@ -3181,7 +3181,7 @@ async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    mode = f"🤖 AI: {provider_name()}" if ai_available() else "📦 oflayn rejim (AI kaliti yo'q)"
+    mode = "🤖 Tizim: faol" if ai_available() else "📦 oflayn rejim"
     await update.message.reply_text(
         "<b>Buyruqlar</b>\n\n"
         "/start — asosiy menyu\n"
@@ -3420,7 +3420,7 @@ async def solve_sub(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["solve_subject"] = name
     await query.message.edit_text(
         "🧮 <b>" + name + "</b>\n\n"
-        "Mavzuni yozing (majburiy). AI aynan shu mavzu asosida yechadi.\n"
+        "Mavzuni yozing (majburiy). Masala aynan shu mavzu asosida yechiladi.\n"
         "Masalan: <i>Cho'zilish-siqilish, Burilish, Kesish kuchi epyurasi</i>\n\nBekor qilish: /cancel",
         parse_mode=ParseMode.HTML,
     )
@@ -3468,7 +3468,7 @@ async def solve_fan(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["solve_subject"] = name
     await update.message.reply_text(
         "📚 <b>" + name + "</b>\n\n"
-        "Mavzuni yozing (majburiy). AI aynan shu mavzu asosida yechadi.\n\nBekor qilish: /cancel",
+        "Mavzuni yozing (majburiy). Masala aynan shu mavzu asosida yechiladi.\n\nBekor qilish: /cancel",
         parse_mode=ParseMode.HTML,
     )
     return SOLVE_TOPIC
@@ -3599,7 +3599,7 @@ async def solve_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if not ai_available():
         await msg.reply_text(
-            "Misol yechish xizmati hozircha ishlamayapti (AI kaliti topilmadi). Keyinroq urinib ko'ring."
+            "Misol yechish xizmati hozircha ishlamayapti (xizmat sozlanmagan). Keyinroq urinib ko'ring."
         )
         return MENU
 
@@ -3616,9 +3616,8 @@ async def solve_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
           res = await asyncio.wait_for(
             asyncio.to_thread(
                 ai_engine.ai_solve, subject,
-                problem_text, sample,
+                (("Mavzu: " + topic + "\n") if topic else "") + problem_text, sample,
                 storage.get_lang(update.effective_user.id),
-                topic,
             ),
             timeout=180,
         )

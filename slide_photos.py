@@ -147,7 +147,7 @@ def _save_bytes(raw, path):
         im = im.convert("RGB")
         w, h = im.size
         if w < 400 or h < 300:
-            raise ValueError("AI rasm juda kichik")
+            raise ValueError("Rasm juda kichik")
         if max(w, h) > 1400:
             s = 1400 / max(w, h)
             im = im.resize((int(w * s), int(h * s)))
@@ -450,7 +450,7 @@ def diagnose(img_dir):
         sample = path
         return " — %d KB" % (os.path.getsize(path) // 1024)
     prov = ai_provider()
-    check("AI rasm (%s)" % (prov or "—"), bool(prov), ai_test)
+    check("Yaratilgan rasm (%s)" % (prov or "—"), bool(prov), ai_test)
     lines.append("")
-    lines.append("Rejim: <b>%s</b> · AI rasm chegarasi: <b>%d</b> ta/ish" % (mode(), _int_env("IMAGE_AI_MAX", 10)))
+    lines.append("Rejim: <b>%s</b> · Yaratilgan rasm chegarasi: <b>%d</b> ta/ish" % (mode(), _int_env("IMAGE_AI_MAX", 10)))
     return "\n".join(lines), sample

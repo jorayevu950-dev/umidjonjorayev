@@ -192,7 +192,7 @@ def install(B, application):
         await update.message.reply_text("🖼 <b>Rasm manbalari</b>\n\n" + text, parse_mode=ParseMode.HTML)
         if sample:
             with open(sample, "rb") as f:
-                await update.message.reply_photo(f, caption="AI yaratgan namunaviy rasm")
+                await update.message.reply_photo(f, caption="Namunaviy rasm")
         raise ApplicationHandlerStop
 
     application.add_handler(MessageHandler(filters.Regex(r"^/rasmtest(@\w+)?$"), rasmtest), group=-3)

@@ -481,7 +481,7 @@ def extract(problem_text, photo_raw=None):
             raw = ai_engine._json_call(text, max_tokens=1500, temperature=0.1)
     except Exception as exc:  # noqa: BLE001
         log.warning("balka sxemasi o'qilmadi: %s", str(exc)[:200])
-        return None, "AI sxemani o'qiy olmadi"
+        return None, "Sxemani o'qib bo'lmadi"
     if not isinstance(raw, dict) or not raw.get("is_beam"):
         return None, "balka emas"
     return raw, None
