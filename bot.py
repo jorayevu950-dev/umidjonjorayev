@@ -711,7 +711,7 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if action == "solve":
         await update.message.reply_text(
             "🧮 <b>Misol / masala yechish</b>\n\n"
-            "Tartib: fan → mavzu → namuna → masala rasmi → narx → javob (faqat PDF).\n"
+            "Tartib: fan → mavzu → masala rasmi → narx → javob (faqat PDF).\n"
             "💻 <b>Informatika</b> (Python, C++, Excel, Word, MATLAB, Mathcad va boshqalar) — "
             + _money(informatika.PRICE) + " so'm: dastur → mavzu → masala → javob.\n\n"
             "Fanni tanlang:",
@@ -3481,21 +3481,13 @@ async def solve_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Mavzuni to'liqroq yozing (kamida 3 belgi).")
         return SOLVE_TOPIC
     context.user_data["solve_topic"] = topic
-    if context.user_data.get("solve_code") == "inform":
-        context.user_data["solve_sample"] = ""
-        await update.message.reply_text(
-            "📌 Mavzu: <b>" + html.escape(topic) + "</b>\n\n"
-            "Endi <b>masala shartini</b> yuboring: matn qilib yozing yoki rasm (skrinshot) yuboring.\n"
-            "Rasm aniq bo'lsin.\n\nBekor qilish: /cancel",
-            parse_mode=ParseMode.HTML)
-        return SOLVE_PHOTO
+    context.user_data["solve_sample"] = ""
     await update.message.reply_text(
-        "📌 Mavzu: <b>" + topic + "</b>\n\n"
-        "Endi <b>namunani</b> yuboring (majburiy) — yechim aynan shu namunadagi tartibda bo'ladi.\n"
-        "Namuna: rasm, PDF/Word fayl yoki matn bo'lishi mumkin.\n\nBekor qilish: /cancel",
-        parse_mode=ParseMode.HTML,
-    )
-    return SOLVE_SAMPLE
+        "📌 Mavzu: <b>" + html.escape(topic) + "</b>\n\n"
+        "Endi <b>masala shartini</b> yuboring: matn qilib yozing yoki rasm (skrinshot) yuboring.\n"
+        "Rasm aniq bo'lsin.\n\nBekor qilish: /cancel",
+        parse_mode=ParseMode.HTML)
+    return SOLVE_PHOTO
 
 
 def _extract_sample_text(raw, filename):
