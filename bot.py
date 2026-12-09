@@ -71,6 +71,8 @@ import payments
 import informatika
 import visionread
 import titul
+import beams
+import nazmex
 import slide_images
 import slide_photos
 import sync
@@ -3636,6 +3638,18 @@ async def solve_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await status.edit_text("❌ Yechib bo'lmadi.\n<code>" + str(exc)[:150] + "</code>", parse_mode=ParseMode.HTML)
         return MENU
 
+    if code == "matqar":      # balka bo'lsa: reaksiyalar, Q va M ni kod hisoblaydi va epyura chizadi
+        try:
+            bm = await asyncio.wait_for(asyncio.to_thread(beams.analyze, problem_text, photo_raw), timeout=100)
+        except Exception:  # noqa: BLE001
+            log.warning("Balka tahlili xatosi", exc_info=True)
+            bm = None
+        if bm:
+            res["beam"] = bm
+            res["steps"] = bm["steps"]
+            res["final"] = bm["final"]
+            res["table"] = bm["rows"]
+
     difficulty = res.get("difficulty") or "o'rtacha"
     price = 0 if _is_free(update.effective_user.id) else solve_price(code, difficulty)
     context.user_data["solve_result"] = res
@@ -3708,6 +3722,29 @@ async def solve_pay(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not payments.take_balance(uid, price, reason="solve"):
             await query.answer("To'lovda xato. Qayta urinib ko'ring.", show_alert=True)
             return SOLVE_PAY
+    if context.user_data.get("solve_code") == "nazmex":
+        await query.message.edit_text("📄 Word (docx) tayyorlanmoqda...")
+        try:
+            _prob = context.user_data.get("solve_problem") or ""
+            if not _prob and res:
+                _prob = (res.get("given") or "") + " " + (res.get("formula") or "")
+            _nz = await asyncio.wait_for(asyncio.to_thread(
+                nazmex.solve, _prob, context.user_data.get("solve_topic", "")), timeout=120)
+            _dx = await asyncio.to_thread(nazmex.build_docx, _nz, context.user_data.get("solve_photo"))
+            await context.bot.send_document(
+                chat_id=update.effective_chat.id,
+                document=InputFile(io.BytesIO(_dx), filename="nazariy_mexanika_yechim.docx"),
+                caption="✅ <b>Masala yechimi</b> (Word)\n📌 " + context.user_data.get("solve_topic", ""),
+                parse_mode=ParseMode.HTML,
+            )
+            for key in ("solve_code", "solve_subject", "solve_topic", "solve_sample",
+                        "solve_photo", "solve_problem", "solve_result", "solve_price", "solve_difficulty", "solve_tool"):
+                context.user_data.pop(key, None)
+            await context.bot.send_message(chat_id=update.effective_chat.id,
+                                           text="Yana kerakmi? Pastdagi tugmalardan tanlang.", reply_markup=bottom_menu())
+            return MENU
+        except Exception:  # noqa: BLE001
+            log.warning("Nazmex docx xatosi, PDF'ga o'tildi", exc_info=True)
     await query.message.edit_text("📄 PDF tayyorlanmoqda...")
     try:
         pdf_bytes = await asyncio.to_thread(
@@ -3886,6 +3923,21 @@ def _solve_pdf(subject, topic, photo_raw, res):
         story.append(Spacer(1, 3 * mm))
     if res.get("final"):
         story.append(Paragraph(T("Javob: " + res["final"]), st_s))
+    _bm = res.get("beam")
+    if _bm and _bm.get("png"):
+        try:
+            from reportlab.platypus import PageBreak
+            from PIL import Image as _PILImage
+            _w, _h = _PILImage.open(io.BytesIO(_bm["png"])).size
+            _maxw, _maxh = 175 * mm, 240 * mm
+            _k = min(_maxw / _w, _maxh / _h)
+            story.append(PageBreak())
+            story.append(Paragraph(T("Balka sxemasi va epyuralar (Q va M)"), st_s))
+            _img = RLImage(io.BytesIO(_bm["png"]), width=_w * _k, height=_h * _k)
+            _img.hAlign = "CENTER"
+            story.append(_img)
+        except Exception:  # noqa: BLE001
+            log.warning("Epyura rasmini PDF'ga qo'shib bo'lmadi", exc_info=True)
     story.append(Spacer(1, 6 * mm))
     story.append(Paragraph(T("Yechim tanlangan dasturda tuzildi." if res.get("tool") is not None
                              else "Yechim namunadagi tartibda, mavzu asosida tuzildi."), st_c))
