@@ -111,6 +111,22 @@ def _search_pexels(query, limit=8):
     return out
 
 
+def _search_unsplash(query, limit=10):
+    key = _env("UNSPLASH_ACCESS_KEY")
+    if not key:
+        return []
+    url = "https://api.unsplash.com/search/photos?" + urllib.parse.urlencode(
+        {"query": query[:100], "orientation": "landscape", "per_page": str(limit), "content_filter": "high"})
+    out = []
+    for p in (_http_json(url, {"Authorization": "Client-ID " + key, "Accept-Version": "v1"}, timeout=15).get("results") or []):
+        u = p.get("urls") or {}
+        tags = " ".join(t.get("title", "") for t in (p.get("tags") or [])[:8] if isinstance(t, dict))
+        out.append({"key": "us:%s" % p.get("id"), "url": u.get("regular") or u.get("full"), "alt_url": u.get("small"),
+                    "title": ("%s %s %s" % (p.get("alt_description") or "", p.get("description") or "", tags)).strip() or query,
+                    "w": p.get("width", 0), "h": p.get("height", 0)})
+    return out
+
+
 def _search_pixabay(query, limit=10):
     key = _env("PIXABAY_API_KEY")
     if not key:
@@ -137,6 +153,10 @@ def stock_candidates(query):
         found.extend(SI._candidates(query))      # Wikimedia + Openverse
     except Exception as exc:  # noqa: BLE001
         log.info("Wikimedia/Openverse xato: %s", exc)
+    try:
+        found.extend(c for c in _search_unsplash(query) if SI._acceptable(c))   # uchinchi manba
+    except Exception as exc:  # noqa: BLE001
+        log.info("Unsplash xato: %s", exc)
     return found
 
 
@@ -194,6 +214,15 @@ def gen_openai(prompt):
 
 
 LAST_AI_ERROR = [""]
+_AI_BLOCK = {}          # provayder -> shu vaqtgacha o'tkazib yuboriladi (kvota tugagan: 429)
+LAST_STATS = {}
+
+
+def _lex_ok(c, query):
+    """Nomzod nomi/teglarida so'rov so'zlaridan kamida biri bor (Claude tekshiruvi rad etganda zaxira mezon)."""
+    words = [w for w in re.findall(r"[a-z]{4,}", str(query or "").lower())]
+    text = ("%s %s" % (c.get("title", ""), c.get("tags", ""))).lower()
+    return any(w in text or w.rstrip("s") in text for w in words)
 
 
 def generate_ai(prompt, style_kind="photo"):
@@ -204,10 +233,14 @@ def generate_ai(prompt, style_kind="photo"):
     full = "%s %s" % (str(prompt).strip()[:600], STYLE_ILLU if style_kind == "illustration" else STYLE_PHOTO)
     order = [prov] + [p for p in ("gemini", "openai") if p != prov and _env(p.upper() + "_API_KEY")]
     for p in order:
+        if _AI_BLOCK.get(p, 0) > time.time():
+            continue
         try:
             return (gen_gemini if p == "gemini" else gen_openai)(full)
         except Exception as exc:  # noqa: BLE001
             LAST_AI_ERROR[0] = "%s: %s" % (p, str(exc)[:300])
+            if "429" in str(exc) or "quota" in str(exc).lower():
+                _AI_BLOCK[p] = time.time() + 900
             log.warning("AI rasm xato (%s): %s", p, str(exc)[:300])
     return None
 
@@ -279,6 +312,8 @@ def fill_all(data, img_dir, stamp):
     """Barcha mos slaydlarga rasm qo'shadi. -> {"stock": n, "ai": m, "total": k, "eligible": e}"""
     slides = data.get("slides") or []
     stats = {"stock": 0, "ai": 0, "total": 0, "eligible": 0}
+    LAST_STATS.clear()
+    LAST_STATS.update(stats)
     if not slides:
         return stats
     os.makedirs(img_dir, exist_ok=True)
@@ -358,8 +393,11 @@ def fill_all(data, img_dir, stamp):
                 except Exception as exc:  # noqa: BLE001
                     log.info("Rasm tekshiruvi xato: %s", exc)
                     pick = None
-            if pick == -1 and not ai_ok and group and os.environ.get("IMAGE_STRICT", "0") != "1":
-                pick = 0  # AI zaxira yo'q: rasmsiz qolgandan ko'ra eng yaqinini qo'yamiz
+            if pick == -1 and group and os.environ.get("IMAGE_STRICT", "0") != "1":
+                lx = [k for k, (c_, p_) in enumerate(group) if _lex_ok(c_, query)]
+                stats["rejected"] = stats.get("rejected", 0) + 1
+                if lx:
+                    pick = lx[0]      # Claude rad etdi, lekin nomi/tegi so'rovga mos: shuni qo'yamiz
             if pick is not None and 0 <= pick < len(group):
                 chosen_c, chosen_p = group[pick]
                 SI._rm(final)
@@ -415,6 +453,9 @@ def fill_all(data, img_dir, stamp):
             slides[idx]["image_caption"] = slides[idx].get("title", "")
         stats[src] += 1
         stats["total"] += 1
+    stats["last_ai_error"] = LAST_AI_ERROR[0][:120]
+    LAST_STATS.update(stats)
+    log.info("Rasm statistikasi: %s", stats)
     return stats
 
 
@@ -437,6 +478,7 @@ def diagnose(img_dir):
             lines.append("❌ %s: %s" % (name, str(exc)[:420]))
 
     check("Pexels", bool(_env("PEXELS_API_KEY")), lambda: " — %d ta natija" % len(_search_pexels("mountain lake", 3)))
+    check("Unsplash", bool(_env("UNSPLASH_ACCESS_KEY")), lambda: " — %d ta natija" % len(_search_unsplash("mountain lake", 3)))
     check("Pixabay", bool(_env("PIXABAY_API_KEY")), lambda: " — %d ta natija" % len(_search_pixabay("mountain lake", 3)))
     check("Wikimedia/Openverse", True, lambda: " — %d ta natija" % len(SI._candidates("mountain lake")))
 
