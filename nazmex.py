@@ -108,7 +108,7 @@ def _picture(doc, photo_raw, caption):
         log.warning("Sxema rasmini qo'shib bo'lmadi", exc_info=True)
 
 
-def build_docx(res, photo_raw=None, heading1=None):
+def build_docx(res, photo_raw=None, heading1=None, lang="uz"):
     """res — solve() natijasi. Qaytaradi: docx baytlari."""
     import docx
     doc = docx.Document(TEMPLATE)
@@ -117,26 +117,28 @@ def build_docx(res, photo_raw=None, heading1=None):
     doc.add_paragraph(res.get("title") or "Masala", style="Heading 2")
     p = doc.add_paragraph(style="First Paragraph")
     given = res.get("given") or ""
-    if not given.lower().startswith("berilgan"):
-        given = "Berilgan: " + given
-    _add_text_with_math(p, given, bold_prefix="Berilgan:")
+    L = {"uz": ("Berilgan:", "Yechish.", "Javob:", "Masala sxemasi"),
+         "ru": ("Дано:", "Решение.", "Ответ:", "Схема задачи")}.get(lang, ("Berilgan:", "Yechish.", "Javob:", "Masala sxemasi"))
+    if not given.lower().startswith(L[0][:-1].lower()):
+        given = L[0] + " " + given
+    _add_text_with_math(p, given, bold_prefix=L[0])
     if photo_raw:
-        _picture(doc, photo_raw, res.get("scheme") or "Masala sxemasi")
+        _picture(doc, photo_raw, res.get("scheme") or L[3])
     first = True
     for st in res.get("steps") or []:
         txt = st.get("text") or ""
-        if first and not txt.lower().startswith("yechish"):
-            txt = "Yechish. " + txt
+        if first and not txt.lower().startswith(L[1][:-1].lower()):
+            txt = L[1] + " " + txt
         p = doc.add_paragraph(style="Body Text")
-        _add_text_with_math(p, txt, bold_prefix="Yechish.")
+        _add_text_with_math(p, txt, bold_prefix=L[1])
         first = False
         for eq in st.get("eqs") or []:
             _display(doc, eq)
     ans = res.get("answer") or ""
-    if not ans.lower().startswith("javob"):
-        ans = "Javob: " + ans
+    if not ans.lower().startswith(L[2][:-1].lower()):
+        ans = L[2] + " " + ans
     p = doc.add_paragraph(style="Javob")
-    _add_text_with_math(p, ans, bold_prefix="Javob:")
+    _add_text_with_math(p, ans, bold_prefix=L[2])
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()

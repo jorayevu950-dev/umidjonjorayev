@@ -71,6 +71,7 @@ import payments
 import informatika
 import visionread
 import titul
+import uzscript
 import beams
 import nazmex
 import slide_images
@@ -480,6 +481,7 @@ async def choose_kind(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # Ish tili (har bir ish uchun alohida so'raladi)
 _WORK_LANGS = [
     ("uz", "\U0001f1fa\U0001f1ff O'zbek"),
+    ("uzc", "\U0001f1fa\U0001f1ff Ўзбекча (кирилл)"),
     ("uzn", "\U0001f1fa\U0001f1ff Yangi o'zbek alifbosi (Ö Ğ Ş Ç)"),
     ("ru", "\U0001f1f7\U0001f1fa Rus"),
     ("en", "\U0001f1ec\U0001f1e7 Ingliz"),
@@ -504,7 +506,7 @@ async def _ask_work_lang(message, kind):
 
 def _work_lang_supported(code):
     """Faqat i18n.py qo'llaydigan tillar ko'rsatiladi (aks holda ish jimgina o'zbekcha chiqib qoladi)."""
-    return code in getattr(i18n, "LANGS", ())
+    return code in ("uzc", "uzn") or code in getattr(i18n, "LANGS", ())
 
 
 def _available_work_langs():
@@ -515,7 +517,7 @@ def _work_lang_keyboard():
     rows, pair = [], []
     for code, name in _available_work_langs():
         btn = InlineKeyboardButton(name, callback_data="wl:" + code)
-        if code in ("uz", "uzn"):
+        if code in ("uz", "uzc", "uzn"):
             rows.append([btn])
         else:
             pair.append(btn)
@@ -1342,6 +1344,8 @@ def _tt_active(context):
 def _tt_menu_markup(context):
     kind = context.user_data.get("kind")
     lang = context.user_data.get("work_lang") or "uz"
+    if lang in ("uzc", "uzn"):
+        lang = "uz"
     rows = [[InlineKeyboardButton("📄 " + label, callback_data="tt:t:" + key)]
             for key, label in titul.available(lang, kind == "prezentatsiya")]
     rows.append([InlineKeyboardButton("⏭ O'tkazib yuborish (titulsiz)", callback_data="tt:skip")])
@@ -1351,7 +1355,7 @@ def _tt_menu_markup(context):
 async def _ask_titul(message, size, context=None):
     if _tt_active(context):
         lang = context.user_data.get("work_lang") or "uz"
-        names = {"uz": "o'zbekcha", "ru": "ruscha", "en": "inglizcha"}
+        names = {"uz": "o'zbekcha", "uzc": "kirill", "uzn": "yangi alifbo", "ru": "ruscha", "en": "inglizcha"}
         await message.reply_text(
             "Hajm: <b>" + str(size) + "</b> ✅\n\n<b>Titul varaq kerakmi?</b>\n"
             "Ishingiz tiliga mos (" + names.get(lang, "o'zbekcha") + ") titul shablonini tanlang. "
@@ -2757,6 +2761,9 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
 
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S") + "_%d" % (user.id % 100000)
     lang = context.user_data.get("work_lang") or storage.get_lang(update.effective_user.id)
+    _script = lang if lang in ("uzc", "uzn") else None
+    if _script:
+        lang = "uz"          # matn amaldagi lotinda yoziladi, so'ng aniq qoidalar bilan o'giriladi
     path = None
     started = time.time()
     stop_evt = asyncio.Event()
@@ -2825,6 +2832,8 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
                 path = await asyncio.wait_for(asyncio.to_thread(_apply_titul, path, kind, _tt, topic), timeout=60)
             except Exception:  # noqa: BLE001
                 log.warning("Titul varaqni qo'shib bo'lmadi", exc_info=True)
+        if _script:
+            await asyncio.to_thread(uzscript.convert_file, path, _script)
 
         img_count = sum(
             1 for ch in data.get("chapters", []) for s in ch.get("subs", []) if s.get("image")
@@ -2838,7 +2847,7 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
             )
 
         img_line = (f"\U0001f5bc Rasmlar: {img_count} ta\n" if img_count else "")
-        lang_name = i18n.LANG_NAMES.get(data.get('lang', 'uz'), "O'zbekcha")
+        lang_name = {"uzc": "Ўзбекча (кирилл)", "uzn": "Yangi alifbo (Ö Ğ Ş Ç)"}.get(_script) or i18n.LANG_NAMES.get(data.get('lang', 'uz'), "O'zbekcha")
         caption = (
             "\u2705 <b>Tayyor!</b>\n\n"
             f"\U0001f4cc Mavzu: {topic}\n"
@@ -2993,6 +3002,9 @@ async def _generate_batch_inner(update, context, use_images, img_n, via_message=
     info = dict(context.user_data.get("info") or {})
     size = int(context.user_data.get("size") or 10)
     lang = context.user_data.get("work_lang") or storage.get_lang(user.id)
+    _script = lang if lang in ("uzc", "uzn") else None
+    if _script:
+        lang = "uz"
     is_admin = _is_free(user.id)
     daily = int(config.DAILY_LIMIT)
     used_today = storage.today_count(user.id)
@@ -3051,6 +3063,8 @@ async def _generate_batch_inner(update, context, use_images, img_n, via_message=
             if mode != "ai":
                 raise ai_engine.AIError("Tizim hozir band. Qaytadan urinib ko'ring. [%s]" % (str(note or "")[:300]))
             path = await asyncio.wait_for(asyncio.to_thread(_save_file, data, kind), timeout=90)
+            if _script:
+                await asyncio.to_thread(uzscript.convert_file, path, _script)
             return {"ok": True, "path": path}
         except asyncio.CancelledError:
             ai_engine.cancel_current()
@@ -3720,9 +3734,14 @@ async def solve_pay(update: Update, context: ContextTypes.DEFAULT_TYPE):
             _prob = context.user_data.get("solve_problem") or ""
             if not _prob and res:
                 _prob = (res.get("given") or "") + " " + (res.get("formula") or "")
+            _ui = context.user_data.get("ui")
             _nz = await asyncio.wait_for(asyncio.to_thread(
-                nazmex.solve, _prob, context.user_data.get("solve_topic", "")), timeout=120)
-            _dx = await asyncio.to_thread(nazmex.build_docx, _nz, context.user_data.get("solve_photo"))
+                nazmex.solve, _prob, context.user_data.get("solve_topic", ""),
+                "rus tilida" if _ui == "ru" else "o'zbek tilida"), timeout=120)
+            _dx = await asyncio.to_thread(nazmex.build_docx, _nz, context.user_data.get("solve_photo"), None,
+                                          "ru" if _ui == "ru" else "uz")
+            if _ui in ("uzc", "uzn"):
+                _dx = await asyncio.to_thread(uzscript.convert_docx_bytes, _dx, _ui)
             await context.bot.send_document(
                 chat_id=update.effective_chat.id,
                 document=InputFile(io.BytesIO(_dx), filename="nazariy_mexanika_yechim.docx"),
@@ -3745,6 +3764,7 @@ async def solve_pay(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.user_data.get("solve_topic", ""),
             context.user_data.get("solve_photo"),
             res,
+            context.user_data.get("ui"),
         )
     except Exception as exc:  # noqa: BLE001
         log.exception("Solve PDF xatosi")
@@ -3849,7 +3869,7 @@ def _pdf_code_block(blk, font, T):
     return out
 
 
-def _solve_pdf(subject, topic, photo_raw, res):
+def _solve_pdf(subject, topic, photo_raw, res, ui=None):
     """Yechimni PDF qiladi: sarlavha, masala rasmi, berilgan, qadamlar, jadval, javob."""
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import mm
@@ -3860,7 +3880,22 @@ def _solve_pdf(subject, topic, photo_raw, res):
 
     font, font_b = _solve_pdf_font()
     dejavu = font.startswith("DejaVu")
-    T = lambda s: _pdf_text(s, dejavu)  # noqa: E731
+    _RU_PDF = [("Misol / masala yechimi", "Решение задачи"), ("Fan: ", "Предмет: "), ("   |   Mavzu: ", "   |   Тема: "),
+               ("Masala:", "Задача:"), ("Berilgan:", "Дано:"), ("Formula:", "Формула:"),
+               ("Yechish (qadam-baqadam):", "Решение (по шагам):"), ("Natijalar jadvali:", "Таблица результатов:"),
+               ("Javob: ", "Ответ: "), ("Balka sxemasi va epyuralar (Q va M)", "Схема балки и эпюры (Q и M)"),
+               ("Yechim namunadagi tartibda, mavzu asosida tuzildi.", "Решение составлено по теме."),
+               ("Yechim tanlangan dasturda tuzildi.", "Решение составлено в выбранной программе.")]
+
+    def _loc(s):
+        s = str(s)
+        if ui in ("uzc", "uzn"):
+            return uzscript.convert(s, ui)
+        if ui == "ru":
+            for a_, b_ in _RU_PDF:
+                s = s.replace(a_, b_)
+        return s
+    T = lambda s: _pdf_text(_loc(s), dejavu)  # noqa: E731
     out = io.BytesIO()
     doc = SimpleDocTemplate(out, pagesize=A4, leftMargin=18 * mm, rightMargin=15 * mm,
                             topMargin=15 * mm, bottomMargin=15 * mm,
@@ -4204,6 +4239,17 @@ def main():
             site_setup.install(_sys.modules[__name__], application)
         except Exception:  # noqa: BLE001
             log.exception("Sayt ulanishini sozlab bo'lmadi")
+
+        try:
+            import uiscript
+            uiscript.install(application, {
+                "bottom_menu": bottom_menu,
+                "labels": list(BOTTOM_LABELS.keys()) + list(EXTRA_LABELS) + [
+                    "❌ Bekor qilish", "✅ Tasdiqlash", "⏭ O'tkazib yuborish", "✅ Davom etish"],
+                "set_lang": storage.set_lang,
+            })
+        except Exception:  # noqa: BLE001
+            log.exception("Til menyusini ulab bo'lmadi")
 
         try:
             import kurs

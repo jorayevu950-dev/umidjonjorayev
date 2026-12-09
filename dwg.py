@@ -35,6 +35,7 @@ class Sheet:
         self.fmt, self.W, self.H = fmt, w, h
         self.title, self.subtitle, self.author, self.scale, self.number = title, subtitle, author, scale, number
         self.ents = []
+        self.conv = None
         # ish maydoni (GOST ramka: chapdan 20, qolganidan 5; pastda shtamp 55 mm)
         self.x0, self.y0, self.x1, self.y1 = 20, 5, w - 5, h - 5
         self.stamp_h = 55
@@ -152,9 +153,15 @@ class Sheet:
                         "50", "%.3f" % e[5], "51", "%.3f" % e[6]]
             elif k == "T":
                 out += ["0", "TEXT", "8", ly, "10", "%.3f" % e[2], "20", "%.3f" % e[3], "30", "0", "40", "%.3f" % e[4],
-                        "1", _dxf_text(e[5]), "50", "%.3f" % e[6]]
+                        "1", _dxf_text(self._c(e[5])), "50", "%.3f" % e[6]]
         out += ["0", "ENDSEC", "0", "EOF"]
-        return ("\r\n".join(out) + "\r\n").encode("cp1251", "replace")
+        return ("\r\n".join(out) + "\r\n").encode("ascii", "replace")
+
+    def _c(self, t):
+        try:
+            return self.conv(t) if self.conv else t
+        except Exception:  # noqa: BLE001
+            return t
 
     def draw_mpl(self, ax):
         ax.set_xlim(0, self.W)
@@ -181,12 +188,14 @@ class Sheet:
                 ax.plot([e[2] + e[4] * math.cos(a) for a in ts], [e[3] + e[4] * math.sin(a) for a in ts],
                         color=col, lw=lw.get(ly, 0.6))
             elif k == "T":
-                ax.text(e[2], e[3], e[5], fontsize=max(2.0, e[4] * 72 / 25.4 * 0.95), color=col,
+                ax.text(e[2], e[3], self._c(e[5]), fontsize=max(2.0, e[4] * 72 / 25.4 * 0.95), color=col,
                         rotation=e[6], rotation_mode="anchor", va="baseline", ha="left")
 
 
 def _dxf_text(s):
-    return str(s).replace("\n", " ")[:200]
+    """AutoCAD TEXT: ASCII bo'lmagan belgilar \\U+XXXX ko'rinishida (kirill, Ö Ğ Ş Ç ham to'g'ri ochiladi)."""
+    s = str(s).replace("\n", " ")[:200]
+    return "".join(ch if ord(ch) < 128 else "\\U+%04X" % ord(ch) for ch in s)
 
 
 def sheets_to_pdf(sheets):
