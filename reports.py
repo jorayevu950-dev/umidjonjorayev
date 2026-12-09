@@ -152,6 +152,26 @@ def _stat_source():
                        + " || " + str(_state.get("diag", "")))
 
 
+def overall():
+    """Botning o'z statistikasi (storage.stats()) — sxemaga bog'liq emas. Xato bo'lsa None."""
+    try:
+        d = _state["B"].storage.stats()
+    except Exception:  # noqa: BLE001
+        log.warning("storage.stats() ishlamadi", exc_info=True)
+        return None
+
+    def g(r, k, i):
+        try:
+            return r[k]
+        except Exception:  # noqa: BLE001
+            return r[i]
+    out = dict(d)
+    out["kinds"] = [(g(r, "kind", 0), g(r, "c", 1)) for r in (d.get("kinds") or [])]
+    out["top_users"] = [((g(r, "full_name", 0) or "").strip() or ("@" + (g(r, "username", 1) or "")), g(r, "works", 2))
+                        for r in (d.get("top_users") or [])]
+    return out
+
+
 def collect(start, end):
     """[start, end) davr uchun ko'rsatkichlar. start/end — aware datetime."""
     s, e = _sql_time(start), _sql_time(end)
@@ -165,6 +185,9 @@ def collect(start, end):
             sch = {"ev_users": ["user_id", "username", "full_name", "ts"],
                    "ev_works": ["user_id", "kind", "topic", "ts"]}
             out["own_log"] = True
+            _ov = overall()
+            if _ov:
+                out["overall"] = _ov
         uc = next(x for x in ("created_at", "joined_at", "first_seen", "ts", "date") if x in sch[U])
         wc = next(x for x in ("created_at", "ts", "date") if x in sch[W])
         kc = next(x for x in ("kind", "work_type", "type") if x in sch[W])
@@ -267,7 +290,7 @@ def format_report(title, start, end, cur, prev=None, pending=None, partial=False
         L.append("")
         L.append("<i>Pul hisoboti hozirgina yoqildi, ma'lumot keyingi to'lovlardan to'planadi.</i>")
     if cur.get("own_log"):
-        L.append("<i>Foydalanuvchi/ish ma'lumoti %s dan yuritiladi.</i>" % (str(cur.get("log_since") or "hozirdan")[:10]))
+        L.append("<i>Davrlar bo'yicha son %s dan yuritiladi.</i>" % (str(cur["log_since"])[:10] if cur.get("log_since") else "hozirgi paytdan"))
     if partial:
         L.append("<i>Davr hali tugamagan: hozirgacha bo'lgan natija.</i>")
     return "\n".join(L)
@@ -501,7 +524,7 @@ def make_pdf(title, start, end, cur, prev, pending, partial, path):
     S.append(table([["Ko'rsatkich", "Qiymat", "O'zgarish"],
                     ["Yangi foydalanuvchilar", _money(cur["new_users"]), delta(cur["new_users"], prev.get("new_users"))],
                     ["Ish buyurtma qilganlar", _money(cur["active_users"]), ""],
-                    ["Jami a'zolar", _money(cur["total_users"]), ""]], W))
+                    ["Jami a'zolar", _money(cur["overall"]["users"] if cur.get("overall") else cur["total_users"]), ""]], W))
     S.append(Paragraph("Ishlar: %s" % _money(cur["works"]), H2))
     rows = [["Turi", "Soni", ""]] + [[esc(_kind_label(k)), _money(n), ""] for k, n in cur["kinds"][:12]]
     if len(rows) == 1:
@@ -525,6 +548,25 @@ def make_pdf(title, start, end, cur, prev, pending, partial, path):
             who = (name or "").strip() or (("@" + uname) if uname else str(uid))
             trows.append([esc(who), str(c), ""])
         S.append(table(trows, W))
+    ov = cur.get("overall")
+    if ov:
+        S.append(Paragraph("Bot umumiy statistikasi (butun vaqt)", H2))
+        orows = [["Ko'rsatkich", "Qiymat", ""],
+                 ["Jami a'zolar", _money(ov.get("users", 0)), ""],
+                 ["Bugun yangi a'zolar", _money(ov.get("new_today", 0)), ""],
+                 ["Bugun faol", _money(ov.get("active_today", 0)), ""],
+                 ["So'nggi 24 soatda faol", _money(ov.get("active_24h", 0)), ""],
+                 ["Hafta davomida faol", _money(ov.get("active_week", 0)), ""],
+                 ["Jami ishlar", _money(ov.get("works", 0)), ""],
+                 ["Bugungi ishlar", _money(ov.get("works_today", 0)), ""],
+                 ["Haftalik ishlar", _money(ov.get("works_week", 0)), ""]]
+        S.append(table(orows, W))
+        if ov.get("kinds"):
+            S.append(Paragraph("Ish turlari (butun vaqt)", H2))
+            S.append(table([["Turi", "Soni", ""]] + [[esc(_kind_label(k)), _money(n), ""] for k, n in ov["kinds"][:12]], W))
+        if ov.get("top_users"):
+            S.append(Paragraph("Eng faol foydalanuvchilar (butun vaqt)", H2))
+            S.append(table([["Foydalanuvchi", "Ishlar", ""]] + [[esc(n), str(c), ""] for n, c in ov["top_users"]], W))
     S.append(Spacer(1, 8))
     if pending:
         S.append(Paragraph("Kutilayotgan to'lovlar: %d ta" % pending, NOTE))
@@ -532,8 +574,8 @@ def make_pdf(title, start, end, cur, prev, pending, partial, path):
     S.append(Paragraph(("Pul hisoboti %s dan yuritiladi." % since[:10]) if since else
                        "Pul hisoboti hozirgina yoqildi.", NOTE))
     if cur.get("own_log"):
-        S.append(Paragraph("Foydalanuvchi va ish ma'lumotlari %s dan yuritiladi." %
-                           str(cur.get("log_since") or "hozirdan")[:10], NOTE))
+        S.append(Paragraph("Davrlar bo'yicha foydalanuvchi/ish soni %s dan yuritiladi (bot bazasiga ulanib bo'lmadi)." %
+                           (str(cur["log_since"])[:10] if cur.get("log_since") else "hozirgi paytdan"), NOTE))
     if partial:
         S.append(Paragraph("Davr hali tugamagan: hozirgacha bo'lgan natija.", NOTE))
     doc.build(S)
