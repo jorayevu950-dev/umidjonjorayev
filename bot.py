@@ -2675,7 +2675,7 @@ def _save_file(data, kind):
         return create_presentation(data, config.OUT_DIR, stamp=data.get("stamp", ""), theme=data.get("theme"))
     try:
         import imageguard
-        k, d = imageguard.clean_doc_images(data)
+        k, d = imageguard.clean_doc_images(data, strict=False)
         if d:
             log.info("Hujjat rasmlari: %d ta qoldi, %d ta olib tashlandi (takror/mos emas)", k, d)
     except Exception:  # noqa: BLE001
@@ -2809,6 +2809,13 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
                     )
                 except Exception:  # noqa: BLE001
                     log.warning("Hujjat rasmlarini qo'shib bo'lmadi", exc_info=True)
+                try:
+                    import imageguard
+                    _n = await asyncio.wait_for(
+                        asyncio.to_thread(imageguard.ensure_doc_images, data, img_want, config.IMG_DIR, stamp), timeout=170)
+                    log.info("Hujjatda rasmlar: %s ta", _n)
+                except Exception:  # noqa: BLE001
+                    log.warning("Rasmlarni tekshirib/to'ldirib bo'lmadi", exc_info=True)
             ai_engine.progress_reset("betlar soni moslanmoqda")
             try:
                 await asyncio.wait_for(
@@ -3053,7 +3060,7 @@ async def _generate_batch_inner(update, context, use_images, img_n, via_message=
 
     base_stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S") + "_%d" % (user.id % 100000)
     stamps = [f"{base_stamp}_{i + 1:02d}" for i in range(n)]
-    doc_timeout = int(getattr(config, "BATCH_DOC_TIMEOUT", 270))
+    doc_timeout = int(getattr(config, "BATCH_DOC_TIMEOUT", 360))
     parallel = int(getattr(config, "BATCH_PARALLEL", 10))
     results = []
     zips = []
@@ -3069,6 +3076,13 @@ async def _generate_batch_inner(update, context, use_images, img_n, via_message=
             )
             if mode != "ai":
                 raise ai_engine.AIError("Tizim hozir band. Qaytadan urinib ko'ring. [%s]" % (str(note or "")[:300]))
+            if use_images and kind != "prezentatsiya":
+                try:
+                    import imageguard
+                    await asyncio.wait_for(asyncio.to_thread(
+                        imageguard.ensure_doc_images, data, img_n, config.IMG_DIR, stamps[i]), timeout=80)
+                except Exception:  # noqa: BLE001
+                    log.warning("Ommaviy: rasmlarni to'ldirib bo'lmadi", exc_info=True)
             path = await asyncio.wait_for(asyncio.to_thread(_save_file, data, kind), timeout=90)
             _tt = (info or {}).get("titul")
             if _tt:

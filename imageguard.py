@@ -52,7 +52,7 @@ def _check(path, topic, title):
     return None
 
 
-def clean_doc_images(data):
+def clean_doc_images(data, strict=True):
     """data['chapters'][*]['subs'][*]['image'] ni tozalaydi. Qaytaradi: (qoldi, olib tashlandi)."""
     topic = data.get("topic") or ""
     seen, kept, dropped = set(), 0, 0
@@ -68,8 +68,11 @@ def clean_doc_images(data):
                     if h in seen:
                         ok = False            # aynan bir xil rasm takrorlangan
                     else:
-                        res = _check(p, topic, sub.get("title") or ch.get("title") or "")
-                        ok = res is True      # mos deb tasdiqlanmasa qo'ymaymiz (noto'g'ri rasmdan ko'ra rasmsiz yaxshi)
+                        if strict:
+                            res = _check(p, topic, sub.get("title") or ch.get("title") or "")
+                            ok = res is True  # mos deb tasdiqlanmasa qo'ymaymiz (noto'g'ri rasmdan ko'ra rasmsiz yaxshi)
+                        else:
+                            ok = True
                         if ok:
                             seen.add(h)
             except Exception:  # noqa: BLE001
@@ -81,3 +84,40 @@ def clean_doc_images(data):
                 for k in ("image", "image_caption", "image_credit"):
                     sub.pop(k, None)
     return kept, dropped
+
+
+def ensure_doc_images(data, want, img_dir, stamp):
+    """Hujjatga `want` ta mos rasm qo'yadi: eskilarini tekshiradi, yetmasa slayd rasm qidirgichi (Pixabay/Wikimedia + Claude
+    tekshiruvi, kerak bo'lsa generatsiya) bilan to'ldiradi. Qaytaradi: qo'yilgan rasmlar soni."""
+    want = 6 if want is None or int(want) < 0 else min(int(want), 6)
+    if want <= 0:
+        return 0
+    clean_doc_images(data, strict=True)
+    subs = [s for ch in data.get("chapters") or [] for s in ch.get("subs") or []]
+    have = sum(1 for s in subs if s.get("image") and os.path.exists(s.get("image")))
+    need = want - have
+    if need > 0 and subs:
+        cand = [s for s in subs if not s.get("image")]
+        if need < len(cand):
+            step = len(cand) / need
+            cand = [cand[int(k * step)] for k in range(need)]
+        pseudo = {"topic": data.get("topic"), "slides": []}
+        for s in cand:
+            pseudo["slides"].append({
+                "title": s.get("title") or "",
+                "bullets": [str(p)[:160] for p in (s.get("paras") or [])[:2]],
+                "image_query": s.get("image_query") or "",
+                "image_caption": s.get("title") or "",
+            })
+        try:
+            import slide_photos
+            slide_photos.fill_all(pseudo, img_dir, stamp + "_d")
+        except Exception:  # noqa: BLE001
+            log.warning("Hujjat rasmlarini to'ldirib bo'lmadi", exc_info=True)
+        for s, ps in zip(cand, pseudo["slides"]):
+            if ps.get("image") and os.path.exists(ps["image"]):
+                s["image"] = ps["image"]
+                s["image_caption"] = ps.get("image_caption") or s.get("title")
+                s["image_credit"] = "Pixabay / Wikimedia Commons"
+    clean_doc_images(data, strict=False)       # takrorlarni olib tashlash
+    return sum(1 for s in subs if s.get("image"))
