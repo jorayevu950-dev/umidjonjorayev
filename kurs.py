@@ -44,7 +44,7 @@ def _norm(s):
     return str(s or "").replace("\\\\", "@").replace("\\", "@")
 
 
-_RULES = """Formulalar LaTeX'da, lekin teskari chiziq (\\) o'rniga "@" yoz (@frac{{a}}{{b}}, @sum, @alpha, @cdot, @sqrt{{x}}).
+_RULES = """Formulalar LaTeX'da, lekin teskari chiziq (\\) o'rniga "@" yoz (@frac{a}{b}, @sum, @alpha, @cdot, @sqrt{x}).
 Matn ichidagi qisqa formulalar $...$ ichida. Sonlarni aniq hisobla, o'lchov birligini yoz. Matn o'zbek tilida (lotin)."""
 
 
@@ -64,46 +64,122 @@ _AREA_TXT = {"calc": "hisob-kitobli (amaliy fan): formulalar va raqamli hisob bo
 def plan(task, sample, topic, kind):
     import ai_engine
     what = "kurs loyihasi" if kind == "loyiha" else "kurs ishi"
+    area = _AREA[0]
+    if area == "theory":
+        cats = "[\"I. Normativ-huquqiy hujjatlar\",\"II. Xalqaro hujjatlar va xorijiy qonunchilik\",\"III. Ilmiy adabiyotlar\",\"IV. Sud amaliyoti\",\"V. Internet manbalari\"]"
+        bob2 = "II bob — tahliliy/amaliy-huquqiy qism (xorijiy tajriba, milliy mexanizmlar, takliflar)"
+    elif area == "it":
+        cats = "[\"I. Normativ hujjatlar va standartlar\",\"II. Darslik va o'quv qo'llanmalar\",\"III. Rasmiy texnik hujjatlar (documentation)\",\"IV. Internet manbalari\"]"
+        bob2 = "II bob — amaliy qism: loyihalash, dasturni ishlab chiqish (kod, arxitektura, sinov, natijalar)"
+    else:
+        cats = "[\"I. Normativ hujjatlar va standartlar (ShNK, GOST, O'zDSt)\",\"II. Darslik va o'quv qo'llanmalar\",\"III. Ilmiy maqolalar\",\"IV. Internet manbalari\"]"
+        bob2 = "II bob — HISOB (raschot) qismi: boshlang'ich ma'lumotlar, hisob sxemasi, asosiy hisoblar, tekshiruvlar, natijalar tahlili"
     p = ("Sen oliy o'quv yurti o'qituvchisisan. Talabaga %s uchun reja tuz.\n%s\n\n"
-         "NAMUNADAGI bo'lim tartibini saqla. Topshiriqdagi BARCHA boshlang'ich ma'lumotlarni (sonlar, o'lchamlar, materiallar) 'params'ga yoz.\n"
-         "JSON: {\"title\":\"ish nomi\",\"params\":\"topshiriqdagi boshlang'ich ma'lumotlar, qisqa\",\n"
-         " \"chapters\":[{\"title\":\"Kirish\",\"kind\":\"text\",\"points\":[\"...\"]},{\"title\":\"1-bob ...\",\"kind\":\"text\",\"points\":[...]},"
-         "{\"title\":\"2-bob. Hisob qismi\",\"kind\":\"calc\",\"points\":[\"hisoblanadigan kattaliklar...\"]},{\"title\":\"Xulosa\",\"kind\":\"text\",\"points\":[]}],\n"
-         " \"literature\":[\"manba 1\",\"... (8-10 ta real, mavjud darslik/standart)\"]}\n"
-         "Bo'limlar 4-7 ta. SOHA TURI 'hisob-kitobli' bo'lsa 'calc' bo'lim albatta bo'lsin; 'dasturlash' bo'lsa amaliy bo'lim kind='code' (dastur tuzilishi, kod bo'laklari, natijalar); "
-         "'nazariy' bo'lsa hammasi kind='text' (huquqiy/nazariy tahlil)."
-         % (what, _ctx(task, sample, topic)))
-    d = ai_engine._json_call(p, max_tokens=3000, temperature=0.3)
-    if not isinstance(d, dict) or not d.get("chapters"):
+         "NAMUNADAGI tuzilishga amal qil: Kirish, I bob (2-3 band), II bob (2-3 band), Xulosa, Foydalanilgan adabiyotlar. "
+         "I bob — nazariy asoslar; %s.\n"
+         "Topshiriqdagi barcha boshlang'ich ma'lumotlarni 'params'ga yoz.\n"
+         "JSON: {\"title\":\"ish nomi\",\"params\":\"boshlang'ich ma'lumotlar, qisqa\","
+         "\"bob1\":{\"title\":\"I BOB. ... (bosh harflarda)\",\"subs\":[{\"title\":\"1.1. ...\",\"points\":[\"6-8 ta aniq masala\"]},{\"title\":\"1.2. ...\",\"points\":[...]}]},"
+         "\"bob2\":{\"title\":\"II BOB. ...\",\"subs\":[{\"title\":\"2.1. ...\",\"points\":[...]},{\"title\":\"2.2. ...\",\"points\":[...]}]},"
+         "\"literature\":{\"kategoriya nomi\":[\"to'liq bibliografik yozuv\", \"...\"]}}\n"
+         "Adabiyot kategoriyalari: %s. Jami 35-45 ta manba, FAQAT haqiqatan mavjud, taniqli hujjat/kitob/qonun/standartlarni yoz, to'qima manba yozma."
+         % (what, _ctx(task, sample, topic), bob2, cats))
+    d = ai_engine._json_call(p, max_tokens=5000, temperature=0.3)
+    if not isinstance(d, dict) or not (d.get("bob1") or {}).get("subs") or not (d.get("bob2") or {}).get("subs"):
         raise ValueError("Reja tuzilmadi")
     return d
 
 
-def chapter(pl, ch, task, kind):
+def intro(pl, task, sample, kind, topic):
     import ai_engine
-    calc = str(ch.get("kind")) == "calc"
-    code = str(ch.get("kind")) == "code"
-    p = ("Kurs %s: «%s». Bo'lim: «%s».\nBoshlang'ich ma'lumotlar: %s\nBo'lim rejasi: %s\n\n"
-         "%s\nHAJM: %s\n"
-         "JSON: {\"blocks\":[{\"type\":\"p\",\"text\":\"abzats ($..$ formulalar bilan)\"},"
-         "{\"type\":\"h\",\"text\":\"kichik sarlavha\"},"
-         "{\"type\":\"calc\",\"text\":\"hisob qadami tavsifi\",\"eqs\":[\"sof LaTeX tenglama\",\"...\"]},"
-         "{\"type\":\"code\",\"text\":\"to'liq ishlaydigan kod (qatorlar \\n bilan)\",\"lang\":\"python|html|css|js\"}]}\n"
-         "%s"
-         % ("loyihasi" if kind == "loyiha" else "ishi", pl.get("title"), ch.get("title"), str(pl.get("params"))[:1500],
-            "; ".join(str(x) for x in (ch.get("points") or []))[:800], _RULES,
-            "kamida 12-18 ta 'calc' qadam: formula -> son qo'yish -> natija -> tekshiruv; barcha natijalar bir-biriga mos" if calc
-            else ("5-8 ta 'p' abzats va 4-6 ta 'code' blok (ishlaydigan kod, har bir blokdan oldin tushuntirish, oxirida ishga tushirish natijasi tavsifi)" if code
-                  else "6-10 ta mazmunli abzats (har biri 4-6 gap)"),
-            "Topshiriq:\n" + task[:2500]))
+    nm = "kurs loyihasining" if kind == "loyiha" else "kurs ishining"
+    p = ("«%s» mavzusidagi %s KIRISH qismini yoz (fan: %s). Boshlang'ich ma'lumotlar: %s\n%s\n"
+         "Har bir element — qalin yorliq + matn. Elementlar tartibi: Mavzuning dolzarbligi (3 abzats); Muammoning qo'yilishi; "
+         "Mavzuning o'rganilganlik darajasi (olimlar/asarlar nomi bilan); %s maqsadi va vazifalari (vazifalar 'bullets' ro'yxatida, 5 ta); "
+         "Tadqiqot obyekti va predmeti; Tadqiqot metodlari; %s nazariy va amaliy ahamiyati; %s tuzilishi.\n"
+         "Hajm: 900-1200 so'z. Matn o'zbek tilida (lotin). Hujjatda $...$ formula ishlatma.\n"
+         "JSON: {\"items\":[{\"label\":\"Mavzuning dolzarbligi.\",\"text\":\"...\",\"bullets\":[]}]}"
+         % (pl.get("title") or topic, nm, _FAN[0], str(pl.get("params"))[:800], _AREA_TXT.get(_AREA[0], ""),
+            nm, nm, nm))
     d = ai_engine._json_call(p, max_tokens=6000, temperature=0.3)
+    return [it for it in (d.get("items") or []) if isinstance(it, dict)][:12]
+
+
+def conclusion(pl, kind, summary):
+    import ai_engine
+    p = ("«%s» ishining XULOSA qismini yoz. Fan: %s.\nIsh tarkibi: %s\n"
+         "Tuzilishi: umumiy xulosa abzatsi; 'Birinchidan, Ikkinchidan, ...' (6-8 ta xulosa); "
+         "'Shu asosda quyidagi takliflar ilgari suriladi:' va 3-5 ta taklif (bullets); yakuniy abzats. Hajm 600-800 so'z. Hisob bo'lsa asosiy natijalarni sonlari bilan yoz.\n"
+         "JSON: {\"paras\":[\"...\"],\"bullets\":[\"taklif...\"],\"final\":\"yakuniy abzats\"}"
+         % (pl.get("title"), _FAN[0], summary[:1800]))
+    d = ai_engine._json_call(p, max_tokens=4500, temperature=0.3)
+    return d if isinstance(d, dict) else {}
+
+
+def sub_part(pl, bob, sub, part, nparts, task, prev_tail="", extra=False):
+    """Band qismi (bloklar ro'yxati)."""
+    import ai_engine
+    area = _AREA[0]
+    pts = [str(x) for x in (sub.get("points") or [])]
+    half = max(1, len(pts) // nparts)
+    mine = pts[(part - 1) * half: (part * half if part < nparts else len(pts))] or pts
+    style = {"theory": "Huquqiy tahlil: normativ hujjat moddalari, doktrina, amaliyot misollari; kerak bo'lsa 1 ta qiyosiy jadval ('table' bloki).",
+             "it": "Dasturiy loyihalash: arxitektura, ma'lumotlar tuzilishi, ishlaydigan KOD bloklari ('code', har biri 15-40 qator, oldidan tushuntirish), sinov natijalari; 1 ta jadval.",
+             "calc": "Muhandislik/amaliy hisob: har bir hisob bosqichi — formula ('calc' bloki, 'eqs' da LaTeX), sonlarni qo'yish, natija; hisob sxemasi tavsifi; natijalar jadvali ('table'); tekshiruv va xulosa."}[area]
+    more = ("Bu bandning DAVOMI: oldingi matnni takrorlama, yangi masalalarni chuqurroq yoz." if extra
+            else ("Bu bandning %d-qismi (jami %d)." % (part, nparts)))
+    p = ("Ish: «%s», fan: %s. Boshlang'ich ma'lumotlar: %s\nBob: %s\nBand: «%s». %s\nShu qismda yoritiladigan masalalar: %s\n"
+         "Oldingi qism oxiri (davomiylik uchun): %s\n\n%s\n%s\nUslub: ilmiy-rasmiy, aniq, faktlarga tayangan; zanjirsimon mantiq.\n"
+         "HAJM: kamida 1400 so'z (matn bloklari, formulalar/kod bundan tashqari). Qisqa yozma.\n"
+         "JSON: {\"blocks\":[{\"type\":\"p\",\"text\":\"abzats ($..$ formulalar)\"},"
+         "{\"type\":\"table\",\"caption\":\"jadval nomi\",\"header\":[\"..\"],\"rows\":[[\"..\"]]},"
+         "{\"type\":\"calc\",\"text\":\"hisob qadami\",\"eqs\":[\"LaTeX\"]},"
+         "{\"type\":\"code\",\"text\":\"kod\\nqatorlari\",\"lang\":\"python\"},"
+         "{\"type\":\"list\",\"items\":[\"band\"]}]}\n"
+         "Bandning sarlavhasini yozma (u avtomatik)."
+         % (pl.get("title"), _FAN[0], str(pl.get("params"))[:1200], bob.get("title"), sub.get("title"), more,
+            "; ".join(mine)[:900], prev_tail[:400] or "—", _RULES, style))
+    d = ai_engine._json_call(p, max_tokens=9000, temperature=0.35)
     blocks = []
-    for b in (d.get("blocks") or [])[:60]:
-        if isinstance(b, dict):
-            txt = str(b.get("text") or "") if b.get("type") == "code" else _norm(b.get("text"))
-            blocks.append({"type": str(b.get("type") or "p"), "text": txt, "lang": str(b.get("lang") or ""),
+    for b in (d.get("blocks") or [])[:80]:
+        if not isinstance(b, dict):
+            continue
+        typ = str(b.get("type") or "p")
+        if typ == "code":
+            blocks.append({"type": "code", "text": str(b.get("text") or ""), "lang": str(b.get("lang") or "")})
+        elif typ == "table":
+            hd = [str(x) for x in (b.get("header") or [])][:6]
+            rows = [[str(c) for c in r][:len(hd) or 6] for r in (b.get("rows") or []) if isinstance(r, list)][:14]
+            if hd and rows:
+                blocks.append({"type": "table", "caption": str(b.get("caption") or ""), "header": hd, "rows": rows})
+        elif typ == "list":
+            blocks.append({"type": "list", "items": [_norm(x) for x in (b.get("items") or [])][:12]})
+        else:
+            blocks.append({"type": typ if typ in ("p", "calc") else "p", "text": _norm(b.get("text")),
                            "eqs": [_norm(e) for e in (b.get("eqs") or [])][:8]})
     return blocks
+
+
+def _tail(blocks):
+    for b in reversed(blocks or []):
+        if b.get("type") == "p" and b.get("text"):
+            return b["text"][-300:]
+    return ""
+
+
+def est_words(blocks):
+    n = 0
+    for b in blocks or []:
+        t = b.get("type")
+        if t in ("p", "calc"):
+            n += len((b.get("text") or "").split()) + 14 * len(b.get("eqs") or [])
+        elif t == "code":
+            n += 7 * len((b.get("text") or "").splitlines())
+        elif t == "list":
+            n += sum(len(x.split()) + 6 for x in b.get("items") or [])
+        elif t == "table":
+            n += 20 + sum(len(" ".join(r).split()) + 4 for r in b.get("rows") or [])
+    return n
 
 
 def project_files(pl, task, sample):
@@ -137,76 +213,306 @@ def drawings(pl, task, sample, fmt, n, w, h):
          "Boshlang'ich ma'lumotlar: %s\nTopshiriq:\n%s\nNamuna:\n%s\n\n"
          "JSON: {\"sheets\":[{\"title\":\"varaq nomi\",\"subtitle\":\"ish nomi\",\"scale\":\"1:10\",\"entities\":[...]}]}"
          % (n, fmt, w, h, str(pl.get("params"))[:1500], task[:2500], sample[:1500]))
-    d = ai_engine._json_call(p, max_tokens=9000, temperature=0.2)
-    return [s for s in (d.get("sheets") or []) if isinstance(s, dict)][:n]
+    out = []
+    for attempt in range(2):
+        d = ai_engine._json_call(p, max_tokens=12000, temperature=0.2)
+        if isinstance(d, list):
+            d = {"sheets": d}
+        lst = d.get("sheets") or d.get("drawings") or d.get("varaqlar") or ([d] if d.get("entities") else [])
+        out = [x for x in lst if isinstance(x, dict) and (x.get("entities") or x.get("elements"))]
+        for x in out:
+            if "entities" not in x:
+                x["entities"] = x.get("elements")
+        if out:
+            break
+        p += "\nMUHIM: 'sheets' ro'yxatida har bir varaqda kamida 30 ta element bo'lgan 'entities' massivi bo'lsin."
+    return out[:n]
 
 
 # ----------------------------------------------------------------------------- docx
-def build_docx(pl, chapters, author=""):
-    import docx
+PAGE_WORDS = 200          # 14 pt, 1,5 interval, 30/15/20/20 mm: bir betga taxminan so'z
+MIN_PAGES = {"theory": 42, "calc": 42, "it": 42}
+
+
+def _est_pages(intro_items, subs_blocks, concl, nlit):
+    w = sum(len((i.get("text") or "").split()) + 6 * len(i.get("bullets") or []) for i in intro_items)
+    pages = 2 + max(1, -(-w // PAGE_WORDS))                       # titul + mundarija + kirish
+    pages += 0
+    bobs = []
+    for bob_subs in subs_blocks:
+        tot = sum(est_words(b) for b in bob_subs)
+        bobs.append(max(1, -(-tot // PAGE_WORDS)))
+    cw = sum(len(x.split()) for x in concl.get("paras") or []) + sum(len(x.split()) + 6 for x in concl.get("bullets") or [])
+    cw += len((concl.get("final") or "").split())
+    return pages, bobs, max(1, -(-cw // PAGE_WORDS)), max(1, -(-(nlit * 22) // PAGE_WORDS))
+
+
+def _fld(run, kind):
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    e = OxmlElement("w:fldChar")
+    e.set(qn("w:fldCharType"), kind)
+    run._r.append(e)
+
+
+def _toc(doc, entries):
+    """Word TOC maydoni (ochilganda yangilanadi) + taxminiy sahifa raqamlari bilan tayyor ko'rinish."""
+    from docx.enum.text import WD_TAB_ALIGNMENT, WD_TAB_LEADER
+    from docx.oxml import OxmlElement
+    from docx.shared import Mm, Pt
+    first = True
+    last = None
+    for level, text, page in entries:
+        p = doc.add_paragraph()
+        pf = p.paragraph_format
+        pf.first_line_indent = 0
+        pf.left_indent = Mm(0 if level == 1 else 8)
+        pf.right_indent = Mm(8)
+        pf.tab_stops.add_tab_stop(Mm(165), WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.DOTS)
+        if first:
+            r0 = p.add_run()
+            _fld(r0, "begin")
+            r1 = p.add_run()
+            it = OxmlElement("w:instrText")
+            it.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+            it.text = ' TOC \\o "1-2" \\h \\z \\u '
+            r1._r.append(it)
+            _fld(p.add_run(), "separate")
+            first = False
+        r = p.add_run(text + "\t" + str(page))
+        r.bold = (level == 1)
+        last = p
+    if last is not None:
+        _fld(last.add_run(), "end")
+
+
+def _heading(doc, text, level, page_break=False):
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Mm
+    p = doc.add_paragraph(text, style="Heading %d" % level)
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.page_break_before = page_break
+    p.paragraph_format.keep_with_next = True
+    p.paragraph_format.first_line_indent = 0
+    p.paragraph_format.space_before = 0
+    p.paragraph_format.space_after = 0
+    return p
+
+
+def _table(doc, blk, number):
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Pt
+    cap = doc.add_paragraph()
+    cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    cap.paragraph_format.first_line_indent = 0
+    cap.paragraph_format.keep_with_next = True
+    r = cap.add_run("%d-jadval. %s" % (number, blk.get("caption") or ""))
+    r.bold = True
+    hd, rows = blk["header"], blk["rows"]
+    t = doc.add_table(rows=1 + len(rows), cols=len(hd))
+    t.style = "Table Grid"
+    for j, h in enumerate(hd):
+        c = t.rows[0].cells[j]
+        c.text = ""
+        pr = c.paragraphs[0]
+        pr.paragraph_format.first_line_indent = 0
+        pr.paragraph_format.line_spacing = 1.0
+        pr.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        rr = pr.add_run(h)
+        rr.bold, rr.font.size = True, Pt(12)
+        sh = OxmlElement("w:shd")
+        sh.set(qn("w:val"), "clear")
+        sh.set(qn("w:color"), "auto")
+        sh.set(qn("w:fill"), "E7E6E6")
+        c._tc.get_or_add_tcPr().append(sh)
+    trpr = t.rows[0]._tr.get_or_add_trPr()
+    trpr.append(OxmlElement("w:tblHeader"))
+    for i, row in enumerate(rows, 1):
+        for j in range(len(hd)):
+            c = t.rows[i].cells[j]
+            c.text = ""
+            pr = c.paragraphs[0]
+            pr.paragraph_format.first_line_indent = 0
+            pr.paragraph_format.line_spacing = 1.0
+            pr.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            pr.add_run(row[j] if j < len(row) else "").font.size = Pt(12)
+    doc.add_paragraph("").paragraph_format.first_line_indent = 0
+
+
+def _render_blocks(doc, blocks, counter):
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Mm, Pt
     import nazmex
+    for b in blocks:
+        typ = b.get("type")
+        if typ == "table":
+            counter[0] += 1
+            _table(doc, b, counter[0])
+        elif typ == "code":
+            p = doc.add_paragraph()
+            p.paragraph_format.first_line_indent = 0
+            p.paragraph_format.line_spacing = 1.0
+            p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            r = p.add_run(b.get("text") or "")
+            r.font.name, r.font.size = "Courier New", Pt(10)
+        elif typ == "list":
+            for it in b.get("items") or []:
+                p = doc.add_paragraph()
+                p.paragraph_format.first_line_indent = Mm(12.5)
+                nazmex._add_text_with_math(p, "— " + str(it))
+        elif typ == "calc":
+            p = doc.add_paragraph()
+            nazmex._add_text_with_math(p, b.get("text") or "")
+            for eq in b.get("eqs") or []:
+                q = nazmex._display(doc, eq)
+                q.paragraph_format.first_line_indent = 0
+        else:
+            p = doc.add_paragraph()
+            nazmex._add_text_with_math(p, b.get("text") or "")
+
+
+def build_docx(pl, kind, fan, topic, intro_items, bobs, concl, est_pages_list):
+    """bobs: [(bob_dict, [(sub_dict, blocks), ...]), ...]; est_pages_list: mundarija uchun taxminiy sahifalar."""
+    import datetime
+    import docx
+    from docx.enum.section import WD_SECTION
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Mm, Pt
     doc = docx.Document()
-    for s in doc.sections:
-        s.left_margin, s.right_margin, s.top_margin, s.bottom_margin = Mm(30), Mm(15), Mm(20), Mm(20)
+    sec = doc.sections[0]
+    sec.page_width, sec.page_height = Mm(210), Mm(297)
+    sec.left_margin, sec.right_margin, sec.top_margin, sec.bottom_margin = Mm(30), Mm(15), Mm(20), Mm(20)
+    sec.footer_distance = Mm(10)
+    sec.different_first_page_header_footer = True
+    fp = sec.footer.paragraphs[0]
+    fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    _fld(fp.add_run(), "begin")
+    from docx.oxml import OxmlElement
+    ir = fp.add_run()
+    it = OxmlElement("w:instrText")
+    it.text = "PAGE"
+    ir._r.append(it)
+    _fld(fp.add_run(), "end")
     nm = doc.styles["Normal"]
     nm.font.name, nm.font.size = "Times New Roman", Pt(14)
+    nm.element.rPr.rFonts.set("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}eastAsia", "Times New Roman")
     nm.paragraph_format.line_spacing = 1.5
+    nm.paragraph_format.space_after = Pt(0)
     nm.paragraph_format.first_line_indent = Mm(12.5)
     nm.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-    for name in ("Heading 1", "Heading 2", "Body Text"):
+    from docx.shared import RGBColor
+    for name in ("Heading 1", "Heading 2"):
         st = doc.styles[name]
-        st.font.name, st.font.color.rgb = "Times New Roman", None
-    for name, size in (("Heading 1", 16), ("Heading 2", 14)):
-        st = doc.styles[name]
-        st.font.size, st.font.bold = Pt(size), True
-        st.paragraph_format.first_line_indent = 0
-        st.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER if name == "Heading 1" else WD_ALIGN_PARAGRAPH.LEFT
-    # titul sahifasi: faqat mavzu, qolganini talaba to'ldiradi
-    for _ in range(8):
-        doc.add_paragraph("")
-    t = doc.add_paragraph()
-    t.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    t.paragraph_format.first_line_indent = 0
-    r = t.add_run(str(pl.get("title") or "")[:200])
-    r.bold, r.font.size = True, Pt(18)
-    doc.add_page_break()
-    for ch, blocks in chapters:
-        doc.add_paragraph(ch.get("title") or "", style="Heading 1")
-        for b in blocks:
-            typ = b.get("type")
-            if typ == "h":
-                doc.add_paragraph(b.get("text") or "", style="Heading 2")
-            elif typ == "code":
-                for line_ in [b.get("text") or ""]:
-                    p = doc.add_paragraph()
-                    p.paragraph_format.first_line_indent = 0
-                    p.paragraph_format.line_spacing = 1.0
-                    p.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
-                    r = p.add_run(line_)
-                    r.font.name, r.font.size = "Courier New", Pt(10)
-            elif typ == "calc":
-                p = doc.add_paragraph()
-                nazmex._add_text_with_math(p, b.get("text") or "")
-                for eq in b.get("eqs") or []:
-                    q = nazmex._display(doc, eq)
-                    q.paragraph_format.first_line_indent = 0
-            else:
-                p = doc.add_paragraph()
-                nazmex._add_text_with_math(p, b.get("text") or "")
-        doc.add_page_break()
-    doc.add_paragraph("Foydalanilgan adabiyotlar", style="Heading 1")
-    for i, s in enumerate(pl.get("literature") or [], 1):
-        p = doc.add_paragraph("%d. %s" % (i, s))
+        st.font.name, st.font.size, st.font.bold = "Times New Roman", Pt(14), True
+        st.font.color.rgb = RGBColor(0, 0, 0)
+        st.element.rPr.rFonts.set("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}asciiTheme", "") if False else None
+    # ---- titul (namuna bo'yicha; qolganini talaba qo'lda to'ldiradi)
+    yr = datetime.date.today().year
+
+    def tl(text, bold=True, align="c", blank=0):
+        p = doc.add_paragraph()
         p.paragraph_format.first_line_indent = 0
+        p.alignment = {"c": WD_ALIGN_PARAGRAPH.CENTER, "r": WD_ALIGN_PARAGRAPH.RIGHT, "l": WD_ALIGN_PARAGRAPH.LEFT}[align]
+        if text:
+            p.add_run(text).bold = bold
+        for _ in range(blank):
+            doc.add_paragraph("").paragraph_format.first_line_indent = 0
+        return p
+    tl("O‘ZBEKISTON RESPUBLIKASI")
+    tl("_" * 38)
+    tl("_" * 38)
+    tl("", blank=0)
+    tl("«" + "_" * 28 + "»")
+    tl("kafedrasi")
+    tl("")
+    tl("_" * 20 + " ta’lim yo‘nalishi")
+    tl("___ -kurs talabasi " + "_" * 24 + " ning")
+    tl("«%s» fanidan" % fan)
+    tl("")
+    tl("KURS LOYIHASI" if kind == "loyiha" else "KURS ISHI")
+    tl("Mavzu: " + topic)
+    tl("")
+    tl("Ilmiy rahbar: " + "_" * 26, align="r")
+    tl("_" * 38, align="r")
+    tl("")
+    tl("«" + "_" * 20 + "»", align="l")
+    tl("kafedrasi mudiri  " + "_" * 16, align="l")
+    tl("%d y.  «_____»__________" % yr, align="l")
+    for _ in range(5):
+        tl("")
+    tl("_" * 14 + " – %d" % yr)
+    # ---- mundarija
+    p = doc.add_paragraph()
+    p.paragraph_format.page_break_before = True
+    p.paragraph_format.first_line_indent = 0
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.add_run("MUNDARIJA").bold = True
+    entries = [(1, "KIRISH", est_pages_list["kirish"])]
+    for (bob, subs), pg in zip(bobs, est_pages_list["bobs"]):
+        entries.append((1, bob.get("title"), pg[0]))
+        for (sub, _), spg in zip(subs, pg[1:]):
+            entries.append((2, sub.get("title"), spg))
+    entries.append((1, "XULOSA", est_pages_list["xulosa"]))
+    entries.append((1, "FOYDALANILGAN ADABIYOTLAR RO‘YXATI", est_pages_list["lit"]))
+    _toc(doc, entries)
+    # ---- kirish
+    _heading(doc, "KIRISH", 1, True)
+    for it in intro_items:
+        p = doc.add_paragraph()
+        if it.get("label"):
+            p.add_run(str(it["label"]).strip() + " ").bold = True
+        import nazmex
+        nazmex._add_text_with_math(p, _norm(it.get("text")))
+        for bl in it.get("bullets") or []:
+            q = doc.add_paragraph()
+            q.paragraph_format.first_line_indent = Mm(12.5)
+            q.add_run("— " + str(bl).strip())
+    counter = [0]
+    for bob, subs in bobs:
+        _heading(doc, bob.get("title") or "", 1, True)
+        for sub, blocks in subs:
+            _heading(doc, sub.get("title") or "", 2)
+            _render_blocks(doc, blocks, counter)
+    # ---- xulosa
+    _heading(doc, "XULOSA", 1, True)
+    for t in concl.get("paras") or []:
+        doc.add_paragraph(str(t))
+    if concl.get("bullets"):
+        for i, t in enumerate(concl["bullets"], 1):
+            q = doc.add_paragraph()
+            q.add_run("%d) %s" % (i, str(t).strip()))
+    if concl.get("final"):
+        doc.add_paragraph(str(concl["final"]))
+    # ---- adabiyotlar
+    _heading(doc, "FOYDALANILGAN ADABIYOTLAR RO‘YXATI", 1, True)
+    n = 0
+    lit = pl.get("literature") or {}
+    if isinstance(lit, list):
+        lit = {"": lit}
+    for cat, items in lit.items():
+        if cat:
+            c = doc.add_paragraph()
+            c.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            c.paragraph_format.first_line_indent = 0
+            c.add_run(str(cat)).bold = True
+        for s_ in items or []:
+            n += 1
+            q = doc.add_paragraph("%d. %s" % (n, str(s_).strip()))
+            q.paragraph_format.first_line_indent = Mm(12.5)
+    # mundarija maydoni Word ochilganda yangilansin
+    st_el = doc.settings.element
+    uf = OxmlElement("w:updateFields")
+    uf.set("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val", "true")
+    st_el.append(uf)
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
 
 
 def generate(task, sample, topic, st, progress=None):
-    """Qaytaradi: {"docx": bytes, "dxf": [(nom, bytes)], "pdf": bytes|None, "warn": [..]}"""
+    """Qaytaradi: {"docx": bytes, "dxf": [(nom, bytes)], "pdf": bytes|None, "warn": [..], "files": [...], "pages": taxminiy}"""
     def say(s):
         if progress:
             try:
@@ -214,28 +520,98 @@ def generate(task, sample, topic, st, progress=None):
             except Exception:  # noqa: BLE001
                 pass
     kind = st.get("kind", "ish")
-    _FAN[0] = st.get("fan", "")
+    fan = st.get("fan", "")
+    _FAN[0] = fan
     _AREA[0] = st.get("area", "calc")
+    warn = []
     say("Reja tuzilmoqda...")
     pl = plan(task, sample, topic, kind)
-    chs = list(pl["chapters"])[:8]
-    say("Bo'limlar yozilmoqda (%d ta)..." % len(chs))
-    results = [None] * len(chs)
-    warn = []
-    with ThreadPoolExecutor(max_workers=3) as ex:
-        futs = [ex.submit(chapter, pl, ch, task, kind) for ch in chs]
-        for i, f in enumerate(futs):
+    bobs_in = [pl["bob1"], pl["bob2"]]
+    for b in bobs_in:
+        b["subs"] = list(b["subs"])[:3]
+    flat = [(bi, si) for bi, b in enumerate(bobs_in) for si in range(len(b["subs"]))]
+    say("Matn yozilmoqda...")
+    NP = 2
+    results = {}
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        fi = ex.submit(intro, pl, task, sample, kind, topic)
+        futs = {}
+        for bi, si in flat:
+            for part in range(1, NP + 1):
+                futs[(bi, si, part)] = ex.submit(sub_part, pl, bobs_in[bi], bobs_in[bi]["subs"][si], part, NP, task)
+        try:
+            intro_items = fi.result(timeout=300)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Kirish xatosi: %s", exc)
+            intro_items = []
+            warn.append("kirish yozilmadi")
+        for key, f in futs.items():
             try:
-                results[i] = f.result(timeout=240)
+                results[key] = f.result(timeout=420)
             except Exception as exc:  # noqa: BLE001
-                log.warning("Bo'lim xatosi: %s", exc)
-                results[i] = []
-                warn.append("«%s» bo'limi yozilmadi" % chs[i].get("title"))
-    if not any(results):
+                log.warning("Band qismi xatosi %s: %s", key, exc)
+                results[key] = []
+                warn.append("%s-band %d-qism yozilmadi" % (bobs_in[key[0]]["subs"][key[1]].get("title", "")[:30], key[2]))
+    sub_blocks = {(bi, si): [] for bi, si in flat}
+    for (bi, si, part), bl in sorted(results.items()):
+        sub_blocks[(bi, si)] += bl
+    if not any(sub_blocks.values()):
         raise ValueError("Matn yozilmadi")
-    docx_bytes = build_docx(pl, list(zip(chs, results)))
-    dxf, pdf = [], None
-    files = []
+    nlit = sum(len(v) for v in (pl.get("literature") or {}).values()) if isinstance(pl.get("literature"), dict) else len(pl.get("literature") or [])
+
+    def total_pages():
+        by_bob = [[sub_blocks[(bi, si)] for si in range(len(b["subs"]))] for bi, b in enumerate(bobs_in)]
+        base, bp, cp, lp = _est_pages(intro_items, by_bob, {"paras": ["x " * 650]}, nlit)
+        return base + sum(bp) + cp + lp
+    rounds = 0
+    while total_pages() < MIN_PAGES.get(_AREA[0], 42) and rounds < 2:
+        rounds += 1
+        say("Hajm to'ldirilmoqda (%d)..." % rounds)
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            ff = {}
+            for bi, si in flat:
+                ff[(bi, si)] = ex.submit(sub_part, pl, bobs_in[bi], bobs_in[bi]["subs"][si], 1, 1, task,
+                                         _tail(sub_blocks[(bi, si)]), True)
+            for key, f in ff.items():
+                try:
+                    sub_blocks[key] += f.result(timeout=420)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("To'ldirish xatosi: %s", exc)
+    say("Xulosa yozilmoqda...")
+    summary = "; ".join("%s: %s" % (b.get("title"), ", ".join(str(s.get("title")) for s in b["subs"])) for b in bobs_in)
+    try:
+        concl = conclusion(pl, kind, summary + ". " + str(pl.get("params"))[:600])
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Xulosa xatosi: %s", exc)
+        concl = {}
+        warn.append("xulosa yozilmadi")
+    # taxminiy sahifalar -> mundarija
+    pg = 3
+    est = {"kirish": pg}
+    pg += max(1, -(-sum(len((i.get("text") or "").split()) + 6 * len(i.get("bullets") or []) for i in intro_items) // PAGE_WORDS))
+    est["bobs"] = []
+    bobs_out = []
+    for bi, b in enumerate(bobs_in):
+        cur = [pg]
+        subs_out = []
+        pos = float(pg)
+        for si, sub in enumerate(b["subs"]):
+            cur.append(int(pos) if si else pg)
+            blocks = sub_blocks[(bi, si)]
+            subs_out.append((sub, blocks))
+            pos += est_words(blocks) / PAGE_WORDS
+        # 1-band birinchi bet bilan bir xil
+        cur = [pg] + [pg] + [int(pg + sum(est_words(sub_blocks[(bi, k)]) for k in range(1, si + 1)) / PAGE_WORDS)
+                             for si in range(1, len(b["subs"]))]
+        est["bobs"].append(cur)
+        bobs_out.append((b, subs_out))
+        pg += max(1, -(-sum(est_words(sub_blocks[(bi, k)]) for k in range(len(b["subs"]))) // PAGE_WORDS))
+    est["xulosa"] = pg
+    pg += max(1, -(-(sum(len(x.split()) for x in concl.get("paras") or []) + 120) // PAGE_WORDS))
+    est["lit"] = pg
+    docx_bytes = build_docx(pl, kind, fan, topic or pl.get("title") or "", intro_items, bobs_out, concl, est)
+    pages_est = pg + max(1, -(-(nlit * 22) // PAGE_WORDS))
+    dxf, pdf, files = [], None, []
     if st.get("area") == "it":
         say("Dastur fayllari yozilmoqda...")
         try:
@@ -254,7 +630,9 @@ def generate(task, sample, topic, st, progress=None):
         except Exception as exc:  # noqa: BLE001
             log.warning("Chizma xatosi: %s", exc)
             specs = []
-            warn.append("chizmalar chizilmadi")
+            warn.append("chizmalar chizilmadi (%s)" % str(exc)[:60])
+        if not specs and not any("chizmalar" in w for w in warn):
+            warn.append("chizmalar chizilmadi: qayta urinib ko'ring")
         sheets = []
         for i, sp in enumerate(specs, 1):
             sp["number"] = str(i)
@@ -263,7 +641,7 @@ def generate(task, sample, topic, st, progress=None):
             dxf.append(("kurs_chizma_%d_%s.dxf" % (i, fmt), sh.to_dxf()))
         if sheets:
             pdf = dwg.sheets_to_pdf(sheets)
-    return {"docx": docx_bytes, "dxf": dxf, "pdf": pdf, "warn": warn, "files": files}
+    return {"docx": docx_bytes, "dxf": dxf, "pdf": pdf, "warn": warn, "files": files, "pages": pages_est}
 
 
 # ----------------------------------------------------------------------------- bot oqimi
@@ -464,7 +842,7 @@ class Flow:
                  "Turi: %s" % {"calc": "hisob-kitobli", "it": "dasturlash", "theory": "nazariy"}.get(st.get("area"), ""),
                  "Topshiriq: %s" % ("bor" if st.get("task") else "yo'q"),
                  "", "💰 Narx: <b>%s so'm</b>  (balans: %s)" % (_money(p), _money(bal)),
-                 "⏱ Tayyorlash 3–8 daqiqa. Natija: Word fayl%s." % (" + AutoCAD DXF + PDF ko'rinishi" if st.get("draw") else (" + dastur fayllari (zip)" if st.get("area") == "it" else ""))]
+                 "⏱ Tayyorlash 8–15 daqiqa. Natija: Word fayl%s." % (" + AutoCAD DXF + PDF ko'rinishi" if st.get("draw") else (" + dastur fayllari (zip)" if st.get("area") == "it" else ""))]
         ok = self.H["is_free"](uid) or bal >= p
         rows = [[("✅ Tasdiqlash", "ks:pay")] if ok else [("💳 Balans yetmaydi — to'ldiring", "ks:cancel")],
                 [("❌ Bekor qilish", "ks:cancel")]]
@@ -484,11 +862,11 @@ class Flow:
         if st.get("busy"):
             return
         st["busy"] = True
-        await q.message.edit_text("⏳ Tayyorlanmoqda... Bu 3–8 daqiqa oladi. Kutib turing, natija shu yerga keladi.")
+        await q.message.edit_text("⏳ Tayyorlanmoqda... Bu 8–15 daqiqa oladi (kamida 40 bet). Kutib turing, natija shu yerga keladi.")
         loop = asyncio.get_running_loop()
         try:
             res = await asyncio.wait_for(asyncio.to_thread(
-                generate, st.get("task", ""), st.get("sample", ""), st.get("topic", ""), st), timeout=900)
+                generate, st.get("task", ""), st.get("sample", ""), st.get("topic", ""), st), timeout=1800)
         except Exception as exc:  # noqa: BLE001
             log.exception("Kurs ishi xatosi")
             if charged:
@@ -516,7 +894,8 @@ class Flow:
                     z.writestr(nm, content)
             await context.bot.send_document(chat, InputFile(io.BytesIO(zb.getvalue()), filename="dastur_fayllari.zip"),
                                             caption="💻 Dastur fayllari (Python / HTML / CSS)")
-        note = "Tekshirib chiqing: raqamlar va chizma o'lchamlarini o'qituvchi talabiga moslang."
+        note = "📄 Taxminan %s bet. Word'da ochilganda «maydonlarni yangilash» so'ralsa «Ha» deng, mundarija sahifa raqamlari to'g'rilanadi.\n" % res.get("pages", "40+")
+        note += "Tekshirib chiqing: manbalar va raqamlar va chizma o'lchamlarini o'qituvchi talabiga moslang."
         if res["warn"]:
             note += "\n⚠️ " + "; ".join(res["warn"])
         await context.bot.send_message(chat, note, reply_markup=self.H["bottom_menu"]())
