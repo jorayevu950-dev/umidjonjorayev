@@ -2673,6 +2673,13 @@ def _save_file(data, kind):
     """Tayyor tuzilmadan .docx yoki .pptx yaratadi."""
     if kind == "prezentatsiya":
         return create_presentation(data, config.OUT_DIR, stamp=data.get("stamp", ""), theme=data.get("theme"))
+    try:
+        import imageguard
+        k, d = imageguard.clean_doc_images(data)
+        if d:
+            log.info("Hujjat rasmlari: %d ta qoldi, %d ta olib tashlandi (takror/mos emas)", k, d)
+    except Exception:  # noqa: BLE001
+        log.warning("Rasm tekshiruvi ishlamadi", exc_info=True)
     return create_document(data, config.OUT_DIR)
 
 
@@ -3063,6 +3070,12 @@ async def _generate_batch_inner(update, context, use_images, img_n, via_message=
             if mode != "ai":
                 raise ai_engine.AIError("Tizim hozir band. Qaytadan urinib ko'ring. [%s]" % (str(note or "")[:300]))
             path = await asyncio.wait_for(asyncio.to_thread(_save_file, data, kind), timeout=90)
+            _tt = (info or {}).get("titul")
+            if _tt:
+                try:
+                    path = await asyncio.wait_for(asyncio.to_thread(_apply_titul, path, kind, _tt, topic), timeout=60)
+                except Exception:  # noqa: BLE001
+                    log.warning("Ommaviy: titulni qo'shib bo'lmadi", exc_info=True)
             if _script:
                 await asyncio.to_thread(uzscript.convert_file, path, _script)
             return {"ok": True, "path": path}
