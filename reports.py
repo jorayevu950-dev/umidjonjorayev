@@ -409,7 +409,11 @@ def install(B, application):
         word = ((context.args or ["kun"])[0] or "kun").lower()
         now = dt.datetime.now(TZ)
         title, s, e, ps, pe = period_to_date(word, now)
-        text = await asyncio.to_thread(build, title, s, e, ps, pe, e > now, True)
+        try:
+            text = await asyncio.to_thread(build, title, s, e, ps, pe, e > now, True)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("/hisobot xatosi")
+            text = "⚠️ Hisobot v3 xatosi: %s: %s" % (type(exc).__name__, html.escape(str(exc)[:300]))
         for i in range(0, len(text), 3900):
             await update.message.reply_text(text[i:i + 3900], parse_mode="HTML")
         raise ApplicationHandlerStop
