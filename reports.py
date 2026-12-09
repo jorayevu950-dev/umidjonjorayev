@@ -79,7 +79,16 @@ def collect(start, end):
     """[start, end) davr uchun ko'rsatkichlar. start/end — aware datetime."""
     s, e = _sql_time(start), _sql_time(end)
     out = {}
-    with _conn() as c:
+    st_conn = None
+    try:
+        st_conn = _state["B"].storage.conn      # foydalanuvchi/ishlar jadvallari Storage'ning o'z ulanishida
+    except Exception:  # noqa: BLE001
+        st_conn = None
+    with _state["lock"], (_conn() if st_conn is None else _conn()) as lc:
+        c = st_conn if st_conn is not None else lc
+        prev_rf = getattr(c, "row_factory", None)
+        c.row_factory = sqlite3.Row
+
         def one(sql, args=()):
             r = c.execute(sql, args).fetchone()
             return (r[0] if r else 0) or 0
@@ -95,6 +104,8 @@ def collect(start, end):
             "SELECT u.full_name, u.username, w.user_id, COUNT(*) AS c FROM works w "
             "LEFT JOIN users u ON u.user_id = w.user_id WHERE w.created_at>=? AND w.created_at<? "
             "GROUP BY w.user_id ORDER BY c DESC LIMIT 3", (s, e)).fetchall()]
+        c.row_factory = prev_rf
+        c = lc
         led = {}
         for r in c.execute("SELECT kind, COUNT(*) AS n, SUM(amount) AS a FROM ledger WHERE ts>=? AND ts<? GROUP BY kind",
                            (s, e)).fetchall():
