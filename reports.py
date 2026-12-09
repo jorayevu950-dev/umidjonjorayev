@@ -75,35 +75,94 @@ def _sql_time(aware):
 
 
 # ------------------------------------------------------------------ hisob-kitob
+def _schema(c):
+    """{jadval: [ustunlar]} — hamma jadvallar."""
+    out = {}
+    for (name,) in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
+        try:
+            out[name] = [r[1] for r in c.execute('PRAGMA table_info("%s")' % name.replace('"', ""))]
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def _find_tables(sch):
+    """Foydalanuvchi va ishlar jadvallarini ustunlariga qarab topadi: (users, ucol, works, wcol)."""
+    def pick(cols, opts):
+        for o in opts:
+            if o in cols:
+                return o
+        return None
+    users = works = None
+    for name, cols in sch.items():
+        if name in ("ledger", "report_sent", "meta") or name.startswith("sqlite_"):
+            continue
+        if "user_id" in cols and pick(cols, ("kind", "work_type", "type")) and pick(cols, ("created_at", "ts", "date")):
+            if works is None or name == "works":
+                works = name
+        if "user_id" in cols and ("username" in cols or "full_name" in cols) and pick(cols, ("created_at", "joined_at", "first_seen", "date")):
+            if users is None or name == "users":
+                users = name
+    return users, works
+
+
+def _candidate_conns():
+    cs = []
+    try:
+        cs.append(("storage", _state["B"].storage.conn))
+    except Exception:  # noqa: BLE001
+        pass
+    return cs
+
+
+def _stat_source():
+    """Foydalanuvchi/ishlar jadvallari bor ulanishni topadi. -> (conn, users, works, sch)"""
+    cands = _candidate_conns()
+    own = _conn()
+    cands.append(("own", own))
+    seen = []
+    for label, c in cands:
+        try:
+            sch = _schema(c)
+        except Exception as exc:  # noqa: BLE001
+            seen.append("%s: %s" % (label, exc))
+            continue
+        users, works = _find_tables(sch)
+        if users and works:
+            return c, users, works, sch
+        seen.append("%s: %s" % (label, "; ".join("%s(%s)" % (k, ",".join(v[:6])) for k, v in sch.items()) or "bo'sh"))
+    raise RuntimeError("Foydalanuvchi/ishlar jadvali topilmadi. Bazalar -> " + " | ".join(seen))
+
+
 def collect(start, end):
     """[start, end) davr uchun ko'rsatkichlar. start/end — aware datetime."""
     s, e = _sql_time(start), _sql_time(end)
     out = {}
-    st_conn = None
-    try:
-        st_conn = _state["B"].storage.conn      # foydalanuvchi/ishlar jadvallari Storage'ning o'z ulanishida
-    except Exception:  # noqa: BLE001
-        st_conn = None
-    with _state["lock"], (_conn() if st_conn is None else _conn()) as lc:
-        c = st_conn if st_conn is not None else lc
+    with _state["lock"], _conn() as lc:
+        c, U, W, sch = _stat_source()
+        uc = next(x for x in ("created_at", "joined_at", "first_seen", "date") if x in sch[U])
+        wc = next(x for x in ("created_at", "ts", "date") if x in sch[W])
+        kc = next(x for x in ("kind", "work_type", "type") if x in sch[W])
         prev_rf = getattr(c, "row_factory", None)
         c.row_factory = sqlite3.Row
 
         def one(sql, args=()):
             r = c.execute(sql, args).fetchone()
             return (r[0] if r else 0) or 0
-        out["new_users"] = one("SELECT COUNT(*) FROM users WHERE created_at>=? AND created_at<?", (s, e))
-        out["total_users"] = one("SELECT COUNT(*) FROM users WHERE created_at<?", (e,))
-        out["works"] = one("SELECT COUNT(*) FROM works WHERE created_at>=? AND created_at<?", (s, e))
+        out["new_users"] = one("SELECT COUNT(*) FROM %s WHERE %s>=? AND %s<?" % (U, uc, uc), (s, e))
+        out["total_users"] = one("SELECT COUNT(*) FROM %s WHERE %s<?" % (U, uc), (e,))
+        out["works"] = one("SELECT COUNT(*) FROM %s WHERE %s>=? AND %s<?" % (W, wc, wc), (s, e))
         out["active_users"] = one(
-            "SELECT COUNT(DISTINCT user_id) FROM works WHERE created_at>=? AND created_at<?", (s, e))
-        out["kinds"] = [(r["kind"], r["c"]) for r in c.execute(
-            "SELECT kind, COUNT(*) AS c FROM works WHERE created_at>=? AND created_at<? "
-            "GROUP BY kind ORDER BY c DESC", (s, e)).fetchall()]
-        out["top"] = [(r["full_name"] or "", r["username"] or "", r["user_id"], r["c"]) for r in c.execute(
-            "SELECT u.full_name, u.username, w.user_id, COUNT(*) AS c FROM works w "
-            "LEFT JOIN users u ON u.user_id = w.user_id WHERE w.created_at>=? AND w.created_at<? "
-            "GROUP BY w.user_id ORDER BY c DESC LIMIT 3", (s, e)).fetchall()]
+            "SELECT COUNT(DISTINCT user_id) FROM %s WHERE %s>=? AND %s<?" % (W, wc, wc), (s, e))
+        out["kinds"] = [(r["k"], r["c"]) for r in c.execute(
+            "SELECT %s AS k, COUNT(*) AS c FROM %s WHERE %s>=? AND %s<? GROUP BY %s ORDER BY c DESC"
+            % (kc, W, wc, wc, kc), (s, e)).fetchall()]
+        fn = "u.full_name" if "full_name" in sch[U] else "''"
+        un = "u.username" if "username" in sch[U] else "''"
+        out["top"] = [(r["fn"] or "", r["un"] or "", r["user_id"], r["c"]) for r in c.execute(
+            "SELECT %s AS fn, %s AS un, w.user_id AS user_id, COUNT(*) AS c FROM %s w "
+            "LEFT JOIN %s u ON u.user_id = w.user_id WHERE w.%s>=? AND w.%s<? "
+            "GROUP BY w.user_id ORDER BY c DESC LIMIT 3" % (fn, un, W, U, wc, wc), (s, e)).fetchall()]
         c.row_factory = prev_rf
         c = lc
         led = {}
