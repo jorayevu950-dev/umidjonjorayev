@@ -26,6 +26,7 @@ log = logging.getLogger("reports")
 TZ = dt.timezone(dt.timedelta(hours=int(os.environ.get("REPORT_TZ_OFFSET") or 5)))
 DAILY_HOUR = int(os.environ.get("REPORT_DAILY_HOUR") or 21)
 MORNING_HOUR = int(os.environ.get("REPORT_HOUR") or 9)
+NOON_HOUR = int(os.environ.get("REPORT_NOON_HOUR") or 12)
 SERVER_TZ = dt.datetime.now().astimezone().tzinfo      # Storage vaqtlarni shu zonada yozadi (naive)
 
 KIND_NAMES = {
@@ -190,6 +191,14 @@ def period_for(kind, now):
         end = start + dt.timedelta(days=1)
         title = "Kunlik hisobot — %d-%s" % (day.day, MONTHS[day.month - 1])
         return title, start, end, "d:%s" % day, start - dt.timedelta(days=1), start
+    if kind == "n":   # kunduzgi: kun boshidan NOON_HOUR gacha
+        nl = now.astimezone(TZ)
+        day = today if nl >= _midnight(today) + dt.timedelta(hours=NOON_HOUR) else today - dt.timedelta(days=1)
+        start = _midnight(day)
+        end = start + dt.timedelta(hours=NOON_HOUR)
+        title = "Kunduzgi hisobot — %d-%s (00:00–%02d:00)" % (day.day, MONTHS[day.month - 1], NOON_HOUR)
+        pstart = start - dt.timedelta(days=1)
+        return title, start, end, "n:%s" % day, pstart, pstart + dt.timedelta(hours=NOON_HOUR)
     if kind == "w":
         monday = today - dt.timedelta(days=today.weekday())
         b = _midnight(monday)
@@ -282,17 +291,18 @@ def _any_sent():
 async def tick(now=None):
     """Vaqti kelgan hisobotlarni yuboradi. Yangi o'rnatishda eskilarini yubormaydi."""
     now = now or dt.datetime.now(TZ)
-    due = [period_for(k, now) for k in ("d", "w", "m", "y")]
+    due = [period_for(k, now) for k in ("n", "d", "w", "m", "y")]
     if not _any_sent():
-        for p in due:           # birinchi ishga tushirish: hozirgacha o'tganlarini belgilab qo'yamiz
+        for p in due:           # birinchi ishga tushirish: hafta/oy/yil eskilarini belgilab qo'yamiz,
+            if p[3].startswith("d:"):   # kunlik hisobot esa baribir yuboriladi (baza o'chib ketgan bo'lishi mumkin)
+                continue
             _mark_sent(p[3])
-        return []
     sent = []
     for title, start, end, key, ps, pe in due:
         if _is_sent(key):
             continue
         try:
-            text = await asyncio.to_thread(build, title, start, end, ps, pe, False, key.startswith("d:"))
+            text = await asyncio.to_thread(build, title, start, end, ps, pe, False, key.startswith(("d:", "n:")))
             if await _send(text):
                 _mark_sent(key)
                 sent.append(key)
