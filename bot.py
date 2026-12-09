@@ -70,6 +70,7 @@ import pagefit
 import payments
 import informatika
 import visionread
+import titul
 import slide_images
 import slide_photos
 import sync
@@ -1327,11 +1328,35 @@ async def get_pages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if context.user_data.get("kind") == "prezentatsiya":
         await _ask_template(update.message, context)
         return TPL
-    await _ask_titul(update.message, size)
+    await _ask_titul(update.message, size, context)
     return TITUL
 
 
-async def _ask_titul(message, size):
+def _tt_active(context):
+    return bool(context) and context.user_data.get("kind") in ("mustaqil", "prezentatsiya")
+
+
+def _tt_menu_markup(context):
+    kind = context.user_data.get("kind")
+    lang = context.user_data.get("work_lang") or "uz"
+    rows = [[InlineKeyboardButton("📄 " + label, callback_data="tt:t:" + key)]
+            for key, label in titul.available(lang, kind == "prezentatsiya")]
+    rows.append([InlineKeyboardButton("⏭ O'tkazib yuborish (titulsiz)", callback_data="tt:skip")])
+    return InlineKeyboardMarkup(rows)
+
+
+async def _ask_titul(message, size, context=None):
+    if _tt_active(context):
+        lang = context.user_data.get("work_lang") or "uz"
+        names = {"uz": "o'zbekcha", "ru": "ruscha", "en": "inglizcha"}
+        await message.reply_text(
+            "Hajm: <b>" + str(size) + "</b> ✅\n\n<b>Titul varaq kerakmi?</b>\n"
+            "Ishingiz tiliga mos (" + names.get(lang, "o'zbekcha") + ") titul shablonini tanlang. "
+            "Kerak bo'lmasa — <b>o'tkazib yuborish</b> tugmasini bosing.",
+            reply_markup=_tt_menu_markup(context),
+            parse_mode=ParseMode.HTML,
+        )
+        return
     await message.reply_text(
         "Hajm: <b>" + str(size) + "</b> ✅\n\n<b>Titul varaq kerakmi?</b>\n"
         "Titul varaq — muassasa, F.I.Sh va guruh yoziladigan birinchi sahifa.\n"
@@ -1405,7 +1430,7 @@ async def tpl_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                                       parse_mode=ParseMode.HTML)
     except Exception:  # noqa: BLE001
         pass
-    await _ask_titul(query.message, context.user_data.get("size") or 10)
+    await _ask_titul(query.message, context.user_data.get("size") or 10, context)
     return TITUL
 
 
@@ -1442,7 +1467,100 @@ async def titul_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return await _make_plan_step(query.message, context)
 
 
+
+# ---------------------------------------------------------------------------
+# Titul varaq shablonlari (mustaqil ish va slayd)
+# ---------------------------------------------------------------------------
+def _tt_cancel_btn():
+    return InlineKeyboardMarkup([[InlineKeyboardButton("⏭ Bo'sh qoldirish", callback_data="tt:blank")],
+                                 [InlineKeyboardButton("🚫 Titulsiz davom etish", callback_data="tt:skip")]])
+
+
+async def _tt_ask_next(message, context):
+    st = context.user_data.get("tt") or {}
+    flds = titul.fields_for(st["key"])
+    i = st.get("i", 0)
+    if i >= len(flds):
+        return await _tt_finish(message, context)
+    lang = titul.CATALOG[st["key"]][0]
+    q, ex = titul.ASK[lang][flds[i]]
+    await message.reply_text("<b>%d/%d. %s</b>\n<i>%s</i>" % (i + 1, len(flds), html.escape(q), html.escape(ex)),
+                             reply_markup=_tt_cancel_btn(), parse_mode=ParseMode.HTML)
+    return INFO
+
+
+async def _tt_finish(message, context):
+    st = context.user_data.pop("tt")
+    info = context.user_data.get("info") or {}
+    info["titul"] = {"key": st["key"], "fields": st["f"]}
+    if context.user_data.get("kind") == "mustaqil":
+        info["no_title"] = True            # botning oddiy titulini qo'shmaymiz — shablon ishlatiladi
+    fan = context.user_data.get("fan")
+    if fan:
+        info["fan"] = fan
+    context.user_data["info"] = info
+    return await _make_plan_step(message, context)
+
+
+async def tt_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await _safe_answer(query)
+    parts = query.data.split(":", 2)
+    action = parts[1] if len(parts) > 1 else ""
+    if not context.user_data.get("kind"):
+        await query.message.reply_text("Qaytadan boshlang: /start")
+        return MENU
+    if action == "skip":
+        context.user_data.pop("tt", None)
+        info = {"no_title": True}
+        if context.user_data.get("fan"):
+            info["fan"] = context.user_data["fan"]
+        context.user_data["info"] = info
+        try:
+            await query.message.edit_text("Titul varaq: <b>o'tkazib yuborildi</b> ⏭", parse_mode=ParseMode.HTML)
+        except Exception:  # noqa: BLE001
+            pass
+        return await _make_plan_step(query.message, context)
+    if action == "t" and len(parts) == 3 and parts[2] in titul.CATALOG:
+        key = parts[2]
+        context.user_data["tt"] = {"key": key, "i": 0, "f": {}}     # hech narsa so'ralmaydi: mavzu avtomatik, qolganini talaba qo'lda yozadi
+        try:
+            await query.message.edit_text(
+                "Titul: <b>%s</b> ✅\n<i>Mavzu avtomatik yoziladi, qolganini (fakultet, kafedra, ism, guruh) o'zingiz qalamda to'ldirasiz.</i>"
+                % html.escape(titul.CATALOG[key][2]), parse_mode=ParseMode.HTML)
+        except Exception:  # noqa: BLE001
+            pass
+        return await _tt_finish(query.message, context)
+    if action == "blank" and context.user_data.get("tt"):
+        st = context.user_data["tt"]
+        st["f"][titul.fields_for(st["key"])[st["i"]]] = ""
+        st["i"] += 1
+        return await _tt_ask_next(query.message, context)
+    return INFO if context.user_data.get("tt") else TITUL
+
+
+async def tt_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    st = context.user_data["tt"]
+    flds = titul.fields_for(st["key"])
+    val = (update.message.text or "").strip()
+    st["f"][flds[st["i"]]] = val[:80]
+    st["i"] += 1
+    return await _tt_ask_next(update.message, context)
+
+
+def _apply_titul(path, kind, tt, topic):
+    f = dict(tt.get("fields") or {})
+    f["mavzu"] = topic
+    if kind == "prezentatsiya":
+        titul.apply_pptx(path, tt["key"], f)
+    else:
+        titul.prepend_docx(path, tt["key"], f)
+    return path
+
+
 async def get_info(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if context.user_data.get("tt"):
+        return await tt_text(update, context)
     text = update.message.text or ""
     info = parse_info(text)
 
@@ -2698,6 +2816,12 @@ async def _generate_inner(update, context, plan, use_images, via_message=None, i
         path = await asyncio.wait_for(
             asyncio.to_thread(_save_file, data, kind), timeout=90
         )
+        _tt = (info or {}).get("titul")
+        if _tt:
+            try:
+                path = await asyncio.wait_for(asyncio.to_thread(_apply_titul, path, kind, _tt, topic), timeout=60)
+            except Exception:  # noqa: BLE001
+                log.warning("Titul varaqni qo'shib bo'lmadi", exc_info=True)
 
         img_count = sum(
             1 for ch in data.get("chapters", []) for s in ch.get("subs", []) if s.get("image")
@@ -4087,8 +4211,10 @@ def main():
                 MessageHandler(_PHOTO_FILTER, get_photo),
                 CallbackQueryHandler(titul_callback, pattern="^titul:"),
                 CallbackQueryHandler(toc_callback, pattern="^toc:"),
+                CallbackQueryHandler(tt_callback, pattern="^tt:"),
             ],
             INFO: [
+                CallbackQueryHandler(tt_callback, pattern="^tt:"),
                 MessageHandler(_BTN_FILTER, menu_text),
                 MessageHandler(_PHOTO_FILTER, get_photo),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, get_info),
