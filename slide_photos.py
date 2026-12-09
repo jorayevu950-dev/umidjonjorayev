@@ -400,6 +400,8 @@ def fill_all(data, img_dir, stamp):
                     pick = lx[0]      # Claude rad etdi, lekin nomi/tegi so'rovga mos: shuni qo'yamiz
             if pick is not None and 0 <= pick < len(group):
                 chosen_c, chosen_p = group[pick]
+                item["image_source"] = {"pb": "Pixabay", "us": "Unsplash", "px": "Pexels", "wm": "Wikimedia Commons",
+                                        "ov": "Openverse"}.get(str(chosen_c.get("key", "")).split(":")[0], "")
                 SI._rm(final)
                 os.replace(chosen_p, final)
                 for c, p in group:

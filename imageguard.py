@@ -121,8 +121,10 @@ def ensure_doc_images(data, want, img_dir, stamp):
         for s, ps in zip(cand, pseudo["slides"]):
             if ps.get("image") and os.path.exists(ps["image"]):
                 s["image"] = ps["image"]
-                s["image_caption"] = ps.get("image_caption") or s.get("title")
-                s["image_credit"] = "Pixabay / Wikimedia Commons"
+                import re as _re
+                t = _re.sub(r"^\s*\d+(\.\d+)*\.?\s*", "", str(s.get("title") or ""))
+                s["image_caption"] = t[:110]
+                s["image_credit"] = ps.get("image_source") or "bepul rasm banki"
     clean_doc_images(data, strict=False)       # takrorlarni olib tashlash
     LAST["final"] = sum(1 for s in subs if s.get("image"))
     return LAST["final"]
