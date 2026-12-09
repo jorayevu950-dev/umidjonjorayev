@@ -16,6 +16,7 @@ import asyncio
 import datetime as dt
 import functools
 import html
+import re
 import logging
 import os
 import sqlite3
@@ -53,6 +54,9 @@ def _init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, user_id INTEGER, kind TEXT, amount INTEGER, ref TEXT)""")
         c.execute("CREATE INDEX IF NOT EXISTS ledger_ts ON ledger(ts)")
         c.execute("CREATE TABLE IF NOT EXISTS report_sent (key TEXT PRIMARY KEY, sent_at TEXT)")
+        c.execute("CREATE TABLE IF NOT EXISTS ev_users (user_id INTEGER PRIMARY KEY, username TEXT, full_name TEXT, ts TEXT)")
+        c.execute("CREATE TABLE IF NOT EXISTS ev_works (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, user_id INTEGER, kind TEXT, topic TEXT)")
+        c.execute("CREATE INDEX IF NOT EXISTS ev_works_ts ON ev_works(ts)")
 
 
 def record(user_id, kind, amount, ref=""):
@@ -67,6 +71,10 @@ def record(user_id, kind, amount, ref=""):
                       (now, int(user_id or 0), kind, amount, str(ref or "")[:80]))
     except Exception:  # noqa: BLE001
         log.warning("Jurnalga yozib bo'lmadi", exc_info=True)
+
+
+def _now_sql():
+    return dt.datetime.now(SERVER_TZ).replace(tzinfo=None).isoformat(timespec="seconds")
 
 
 def _sql_time(aware):
@@ -109,9 +117,18 @@ def _find_tables(sch):
 def _candidate_conns():
     cs = []
     try:
-        cs.append(("storage", _state["B"].storage.conn))
-    except Exception:  # noqa: BLE001
-        pass
+        st = _state["B"].storage
+    except Exception as exc:  # noqa: BLE001
+        _state["diag"] = "B.storage yo'q: %r" % exc
+        return cs
+    for attr in ("conn", "_conn", "db", "_db", "connection"):
+        c = getattr(st, attr, None)
+        if c is not None and hasattr(c, "execute"):
+            cs.append(("storage." + attr, c))
+    if not cs:
+        _state["diag"] = "storage=%s.%s, atributlar: %s" % (
+            type(st).__module__, type(st).__name__,
+            ",".join(a for a in dir(st) if not a.startswith("__"))[:600])
     return cs
 
 
@@ -131,7 +148,8 @@ def _stat_source():
         if users and works:
             return c, users, works, sch
         seen.append("%s: %s" % (label, "; ".join("%s(%s)" % (k, ",".join(v[:6])) for k, v in sch.items()) or "bo'sh"))
-    raise RuntimeError("Foydalanuvchi/ishlar jadvali topilmadi. Bazalar -> " + " | ".join(seen))
+    raise RuntimeError("Foydalanuvchi/ishlar jadvali topilmadi. Bazalar -> " + " | ".join(seen)
+                       + " || " + str(_state.get("diag", "")))
 
 
 def collect(start, end):
@@ -139,8 +157,15 @@ def collect(start, end):
     s, e = _sql_time(start), _sql_time(end)
     out = {}
     with _state["lock"], _conn() as lc:
-        c, U, W, sch = _stat_source()
-        uc = next(x for x in ("created_at", "joined_at", "first_seen", "date") if x in sch[U])
+        try:
+            c, U, W, sch = _stat_source()
+        except RuntimeError as exc:      # bot bazasi topilmadi -> o'z jurnalimiz (o'rnatilgandan boshlab)
+            log.warning("Hisobot: %s", str(exc)[:300])
+            c, U, W = lc, "ev_users", "ev_works"
+            sch = {"ev_users": ["user_id", "username", "full_name", "ts"],
+                   "ev_works": ["user_id", "kind", "topic", "ts"]}
+            out["own_log"] = True
+        uc = next(x for x in ("created_at", "joined_at", "first_seen", "ts", "date") if x in sch[U])
         wc = next(x for x in ("created_at", "ts", "date") if x in sch[W])
         kc = next(x for x in ("kind", "work_type", "type") if x in sch[W])
         prev_rf = getattr(c, "row_factory", None)
@@ -171,6 +196,11 @@ def collect(start, end):
             led[r["kind"]] = (r["n"], r["a"] or 0)
         out["ledger"] = led
         out["ledger_since"] = (c.execute("SELECT MIN(ts) FROM ledger").fetchone() or [None])[0]
+        if out.get("own_log"):
+            ts_all = [x for x in (
+                (c.execute("SELECT MIN(ts) FROM ev_users").fetchone() or [None])[0],
+                (c.execute("SELECT MIN(ts) FROM ev_works").fetchone() or [None])[0]) if x]
+            out["log_since"] = min(ts_all) if ts_all else None
     n = led.get
     out["topup_n"], out["topup"] = n("topup", (0, 0))
     out["sales"] = n("sale", (0, 0))[1] + n("solve", (0, 0))[1]
@@ -236,6 +266,8 @@ def format_report(title, start, end, cur, prev=None, pending=None, partial=False
     elif not (cur["topup"] or cur["sales"]):
         L.append("")
         L.append("<i>Pul hisoboti hozirgina yoqildi, ma'lumot keyingi to'lovlardan to'planadi.</i>")
+    if cur.get("own_log"):
+        L.append("<i>Foydalanuvchi/ish ma'lumoti %s dan yuritiladi.</i>" % (str(cur.get("log_since") or "hozirdan")[:10]))
     if partial:
         L.append("<i>Davr hali tugamagan: hozirgacha bo'lgan natija.</i>")
     return "\n".join(L)
@@ -314,6 +346,9 @@ def period_to_date(word, now):
         s = _midnight(today.replace(month=1, day=1))
         ps = _midnight(today.replace(year=today.year - 1, month=1, day=1))
         return "Joriy yil", s, nl, ps, min(ps + (nl - s), s)
+    if word in ("hammasi", "all", "barcha"):
+        s = dt.datetime(2020, 1, 1, tzinfo=TZ)
+        return "Butun vaqt hisoboti", s, nl, s, s
     s = _midnight(today)
     return "Bugungi hisobot", s, nl, s - dt.timedelta(days=1), s - dt.timedelta(days=1) + (nl - s)
 
@@ -389,6 +424,144 @@ async def _loop():
         except Exception:  # noqa: BLE001
             log.exception("Hisobot sikli xatosi")
         await asyncio.sleep(120)
+
+
+# ------------------------------------------------------------------ PDF
+_EMOJI = re.compile("[\U0001F000-\U0001FFFF\u2600-\u27BF\uFE0F\u200d]+")
+
+
+def _plain(t):
+    return _EMOJI.sub("", html.unescape(re.sub(r"<[^>]+>", "", str(t)))).strip()
+
+
+def _pdf_fonts():
+    import glob
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    names = pdfmetrics.getRegisteredFontNames()
+    if "RepReg" in names:
+        return "RepReg", "RepBold"
+    reg = bold = None
+    for path in glob.glob("/usr/share/fonts/**/DejaVuSans.ttf", recursive=True) + \
+            glob.glob("/usr/local/share/fonts/**/DejaVuSans.ttf", recursive=True):
+        reg = path
+        b = path.replace("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
+        bold = b if os.path.exists(b) else path
+        break
+    if not reg:
+        return "Helvetica", "Helvetica-Bold"
+    pdfmetrics.registerFont(TTFont("RepReg", reg))
+    pdfmetrics.registerFont(TTFont("RepBold", bold))
+    return "RepReg", "RepBold"
+
+
+def make_pdf(title, start, end, cur, prev, pending, partial, path):
+    """Hisobotni PDF faylga yozadi. Qaytaradi: path."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    F, FB = _pdf_fonts()
+    prev = prev or {}
+    esc = lambda x: html.escape(_plain(x))  # noqa: E731
+    H1 = ParagraphStyle("h1", fontName=FB, fontSize=20, leading=24, textColor=colors.HexColor("#16325c"))
+    SUB = ParagraphStyle("sub", fontName=F, fontSize=10, leading=14, textColor=colors.HexColor("#667085"))
+    H2 = ParagraphStyle("h2", fontName=FB, fontSize=13, leading=16, textColor=colors.HexColor("#16325c"),
+                        spaceBefore=12, spaceAfter=5)
+    NOTE = ParagraphStyle("n", fontName=F, fontSize=8.5, leading=12, textColor=colors.HexColor("#667085"))
+
+    def delta(a, b):
+        if b is None:
+            return ""
+        d = a - b
+        return ("+%s" % _money(d)) if d > 0 else ("%s" % _money(d)) if d < 0 else "0"
+
+    def table(rows, widths, head=True):
+        t = Table(rows, colWidths=widths)
+        st = [("FONTNAME", (0, 0), (-1, -1), F), ("FONTSIZE", (0, 0), (-1, -1), 10),
+              ("ROWBACKGROUNDS", (0, 1 if head else 0), (-1, -1), [colors.white, colors.HexColor("#f4f7fb")]),
+              ("LINEBELOW", (0, 0), (-1, -1), 0.4, colors.HexColor("#d5dbe5")),
+              ("ALIGN", (1, 0), (-1, -1), "RIGHT"), ("TOPPADDING", (0, 0), (-1, -1), 5),
+              ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]
+        if head:
+            st += [("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#16325c")),
+                   ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTNAME", (0, 0), (-1, 0), FB)]
+        t.setStyle(TableStyle(st))
+        return t
+
+    W = [90 * mm, 42 * mm, 38 * mm]
+    doc = SimpleDocTemplate(path, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
+                            topMargin=18 * mm, bottomMargin=16 * mm, title=_plain(title))
+    S = [Paragraph(esc(title), H1),
+         Paragraph("%s — %s" % (start.astimezone(TZ).strftime("%d.%m.%Y %H:%M"),
+                                end.astimezone(TZ).strftime("%d.%m.%Y %H:%M")), SUB),
+         Paragraph("Tayyorlangan: %s" % dt.datetime.now(TZ).strftime("%d.%m.%Y %H:%M"), SUB),
+         Paragraph("Foydalanuvchilar", H2)]
+    S.append(table([["Ko'rsatkich", "Qiymat", "O'zgarish"],
+                    ["Yangi foydalanuvchilar", _money(cur["new_users"]), delta(cur["new_users"], prev.get("new_users"))],
+                    ["Ish buyurtma qilganlar", _money(cur["active_users"]), ""],
+                    ["Jami a'zolar", _money(cur["total_users"]), ""]], W))
+    S.append(Paragraph("Ishlar: %s" % _money(cur["works"]), H2))
+    rows = [["Turi", "Soni", ""]] + [[esc(_kind_label(k)), _money(n), ""] for k, n in cur["kinds"][:12]]
+    if len(rows) == 1:
+        rows.append(["Bu davrda ish bo'lmagan", "0", ""])
+    rows.append(["Jami", _money(cur["works"]), delta(cur["works"], prev.get("works"))])
+    S.append(table(rows, W))
+    S.append(Paragraph("Pul (so'm)", H2))
+    prow = [["Ko'rsatkich", "Summa", "O'zgarish"],
+            ["Hisob to'ldirildi (%d ta)" % cur["topup_n"], _money(cur["topup"]), ""],
+            ["Xizmatlar bo'yicha tushum (%d ta)" % cur["sales_n"], _money(cur["sales"]), ""]]
+    if cur["refund"]:
+        prow.append(["Qaytarilgan", _money(cur["refund"]), ""])
+    prow.append(["Sof tushum", _money(cur["revenue"]), delta(cur["revenue"], prev.get("revenue"))])
+    if cur["admin_plus"] or cur["admin_minus"]:
+        prow.append(["Admin qo'lda (+ / -)", "%s / %s" % (_money(cur["admin_plus"]), _money(cur["admin_minus"])), ""])
+    S.append(table(prow, W))
+    if cur["top"]:
+        S.append(Paragraph("Eng faol foydalanuvchilar", H2))
+        trows = [["Foydalanuvchi", "Ishlar", ""]]
+        for name, uname, uid, c in cur["top"]:
+            who = (name or "").strip() or (("@" + uname) if uname else str(uid))
+            trows.append([esc(who), str(c), ""])
+        S.append(table(trows, W))
+    S.append(Spacer(1, 8))
+    if pending:
+        S.append(Paragraph("Kutilayotgan to'lovlar: %d ta" % pending, NOTE))
+    since = cur.get("ledger_since")
+    S.append(Paragraph(("Pul hisoboti %s dan yuritiladi." % since[:10]) if since else
+                       "Pul hisoboti hozirgina yoqildi.", NOTE))
+    if cur.get("own_log"):
+        S.append(Paragraph("Foydalanuvchi va ish ma'lumotlari %s dan yuritiladi." %
+                           str(cur.get("log_since") or "hozirdan")[:10], NOTE))
+    if partial:
+        S.append(Paragraph("Davr hali tugamagan: hozirgacha bo'lgan natija.", NOTE))
+    doc.build(S)
+    return path
+
+
+def build_pdf(title, start, end, pstart, pend, partial=False, with_pending=True):
+    import tempfile
+    cur = collect(start, end)
+    prev = collect(pstart, pend) if pend > pstart else {}
+    fd, path = tempfile.mkstemp(prefix="hisobot_", suffix=".pdf")
+    os.close(fd)
+    return make_pdf(title, start, end, cur, prev, _pending_count() if with_pending else None, partial, path)
+
+
+PERIODS = [("kun", "Bugun"), ("kecha", "Kecha"), ("hafta", "Shu hafta"), ("oy", "Shu oy"),
+           ("yil", "Shu yil"), ("hammasi", "Butun vaqt")]
+
+
+def menu_markup():
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    rows = [[InlineKeyboardButton(PERIODS[i][1], callback_data="rep:" + PERIODS[i][0]),
+             InlineKeyboardButton(PERIODS[i + 1][1], callback_data="rep:" + PERIODS[i + 1][0])]
+            for i in range(0, len(PERIODS), 2)]
+    return InlineKeyboardMarkup(rows)
+
+
+MENU_TEXT = "📊 <b>Hisobot</b>\nQaysi davr uchun PDF hisobot kerak?"
 
 
 # ------------------------------------------------------------------ buyruq va o'rnatish
@@ -472,12 +645,110 @@ def install(B, application):
             text = await asyncio.to_thread(build, title, s, e, ps, pe, e > now, True)
         except Exception as exc:  # noqa: BLE001
             log.exception("/hisobot xatosi")
-            text = "⚠️ Hisobot v3 xatosi: %s: %s" % (type(exc).__name__, html.escape(str(exc)[:300]))
+            text = "⚠️ Hisobot v3 xatosi: %s: %s" % (type(exc).__name__, html.escape(str(exc)[:900]))
         for i in range(0, len(text), 3900):
             await update.message.reply_text(text[i:i + 3900], parse_mode="HTML")
         raise ApplicationHandlerStop
 
-    application.add_handler(CommandHandler("hisobot", hisobot), group=-3)
-    application.create_task(_loop())
+    from telegram.ext import CallbackQueryHandler
+
+    async def hisobot_menu(update, context):
+        if update.effective_user.id != B._admin_id():
+            return
+        await update.message.reply_text(MENU_TEXT, parse_mode="HTML", reply_markup=menu_markup())
+        raise ApplicationHandlerStop
+
+    async def rep_cb(update, context):
+        q = update.callback_query
+        if update.effective_user.id != B._admin_id():
+            await q.answer("Bu faqat admin uchun", show_alert=True)
+            raise ApplicationHandlerStop
+        word = (q.data or "rep:menu").split(":", 1)[1]
+        if word == "menu":
+            await q.answer()
+            await q.message.reply_text(MENU_TEXT, parse_mode="HTML", reply_markup=menu_markup())
+            raise ApplicationHandlerStop
+        await q.answer("PDF tayyorlanmoqda...")
+        now = dt.datetime.now(TZ)
+        title, s, e, ps, pe = period_to_date(word, now)
+        path = None
+        try:
+            path = await asyncio.to_thread(build_pdf, title, s, e, ps, pe, e > now, True)
+            name = "Hisobot_%s_%s.pdf" % (word, now.strftime("%Y%m%d_%H%M"))
+            with open(path, "rb") as fh:
+                await context.bot.send_document(chat_id=q.message.chat_id, document=fh, filename=name,
+                                                caption="📊 " + title)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("PDF hisobot xatosi")
+            await q.message.reply_text("⚠️ Hisobot PDF xatosi: %s: %s" % (type(exc).__name__, str(exc)[:600]))
+        finally:
+            if path:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+        raise ApplicationHandlerStop
+
+    async def hisobot_pdf(update, context):
+        """/hisobot [kun|kecha|hafta|oy|yil|hammasi] - argument bo'lsa darrov PDF, bo'lmasa menyu."""
+        if update.effective_user.id != B._admin_id():
+            return
+        if not context.args:
+            return await hisobot_menu(update, context)
+        word = context.args[0].lower()
+        now = dt.datetime.now(TZ)
+        title, s, e, ps, pe = period_to_date(word, now)
+        path = None
+        try:
+            path = await asyncio.to_thread(build_pdf, title, s, e, ps, pe, e > now, True)
+            with open(path, "rb") as fh:
+                await update.message.reply_document(document=fh, filename="Hisobot_%s.pdf" % word,
+                                                    caption="📊 " + title)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("PDF hisobot xatosi")
+            await update.message.reply_text("⚠️ Hisobot PDF xatosi: %s: %s" % (type(exc).__name__, str(exc)[:600]))
+        finally:
+            if path:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+        raise ApplicationHandlerStop
+
+    # o'z jurnalimiz: yangi foydalanuvchi va ishlar (bot bazasi sxemasiga bog'liq emas)
+    try:
+        st = B.storage
+        o_add, o_log = st.add_user, st.log_work
+
+        @functools.wraps(o_add)
+        def w_add(user_id, username=None, full_name=None, *a, **k):
+            res = o_add(user_id, username, full_name, *a, **k)
+            try:
+                if res:
+                    with _state["lock"], _conn() as c:
+                        c.execute("INSERT OR IGNORE INTO ev_users (user_id, username, full_name, ts) VALUES (?,?,?,?)",
+                                  (user_id, username or "", full_name or "", _now_sql()))
+            except Exception:  # noqa: BLE001
+                log.warning("ev_users yozilmadi", exc_info=True)
+            return res
+
+        @functools.wraps(o_log)
+        def w_log(user_id, kind, topic="", *a, **k):
+            res = o_log(user_id, kind, topic, *a, **k)
+            try:
+                with _state["lock"], _conn() as c:
+                    c.execute("INSERT INTO ev_works (ts, user_id, kind, topic) VALUES (?,?,?,?)",
+                              (_now_sql(), user_id, kind, str(topic or "")[:200]))
+            except Exception:  # noqa: BLE001
+                log.warning("ev_works yozilmadi", exc_info=True)
+            return res
+        st.add_user, st.log_work = w_add, w_log
+    except Exception:  # noqa: BLE001
+        log.warning("Jurnal kuzatuvchisini ulab bo'lmadi", exc_info=True)
+
+    application.add_handler(CommandHandler("hisobot", hisobot_pdf), group=-3)
+    application.add_handler(CallbackQueryHandler(rep_cb, pattern="^rep:"), group=-3)
+    if os.environ.get("REPORT_AUTO", "0") == "1":      # avtomatik matnli hisobotlar (standart: o'chiq)
+        application.create_task(_loop())
     _state["installed"] = True
     log.info("Admin hisobotlari yoqildi")

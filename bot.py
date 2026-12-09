@@ -316,6 +316,7 @@ def main_menu(user_id=None):
     ]
     if user_id and int(user_id) == _admin_id():
         rows.append([InlineKeyboardButton("📊 Statistika (admin)", callback_data="stats")])
+        rows.append([InlineKeyboardButton("📄 Hisobot (PDF)", callback_data="rep:menu")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -3060,6 +3061,7 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/start — asosiy menyu\n"
         "/cancel — jarayonni bekor qilish\n"
         "/stats — bot statistikasi (faqat admin)\n"
+        "/hisobot — PDF hisobot (faqat admin)\n"
         "/myid — sizning Telegram ID\n"
         "/rasm_ochir — saqlangan 3x4 rasmni o'chirish\n\n"
         f"Holat: {mode}",
