@@ -2396,15 +2396,6 @@ async def pay_admin_decision(update, context):
         return MENU
     if ok:
         try:
-            import konspekt
-            konspekt.install(application, {
-                "safe_answer": _safe_answer, "bottom_menu": bottom_menu, "payments": payments, "is_free": _is_free,
-                "labels": set(BOTTOM_LABELS.keys()) - {konspekt.LABEL},
-                "log_work": lambda uid, kind, topic, fname: storage.log_work(uid, kind, topic, fname)})
-        except Exception:  # noqa: BLE001
-            log.exception("Qo'l konspektini ulab bo'lmadi")
-
-        try:
             import income
             asyncio.create_task(income.record_approved(context.bot, dict(res)))
         except Exception:  # noqa: BLE001
@@ -4403,6 +4394,15 @@ def main():
             income.install(application, {"admin_id": _admin_id, "payments": payments, "site_url": _site})
         except Exception:  # noqa: BLE001
             log.exception("Daromad hisobini ulab bo'lmadi")
+
+        try:
+            import konspekt
+            konspekt.install(application, {
+                "safe_answer": _safe_answer, "bottom_menu": bottom_menu, "payments": payments, "is_free": _is_free,
+                "labels": set(BOTTOM_LABELS.keys()) - {konspekt.LABEL},
+                "log_work": lambda uid, kind, topic, fname: storage.log_work(uid, kind, topic, fname)})
+        except Exception:  # noqa: BLE001
+            log.exception("Qo'l konspektini ulab bo'lmadi")
 
         try:
             import myfiles
