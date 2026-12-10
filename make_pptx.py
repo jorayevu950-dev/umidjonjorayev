@@ -428,14 +428,37 @@ def _title_slide(prs, th, data, work_title, lang="uz"):
 # ---------------------------------------------------------------------------
 # Asosiy funksiya
 # ---------------------------------------------------------------------------
+def _seed_of(data):
+    """Mavzudan barqaror son: har bir prezentatsiyada maketlar tartibi boshqacha bo'ladi."""
+    t = str(data.get("topic") or "")
+    return sum(ord(c) * (i + 1) for i, c in enumerate(t)) % 97
+
+
 def create_presentation(data, out_dir, stamp="", theme=None):
     """Tayyor tuzilma asosida .pptx yaratadi va fayl yo'lini qaytaradi."""
+    _TL.seed = _seed_of(data)
     _TL.fx_dir = tempfile.mkdtemp(prefix="fx_")
     try:
         return _create_presentation(data, out_dir, stamp, theme)
     finally:
         shutil.rmtree(_TL.fx_dir, ignore_errors=True)
         _TL.fx_dir = None
+
+
+# ---------------------------------------------------------------------------
+# Maket xilma-xilligi: rasm / diagramma / formula paneli chapda, o'ngda, keng yoki ustida bo'lishi mumkin
+# ---------------------------------------------------------------------------
+_PANEL_SEQ = ("R", "WL", "L", "WR")
+_GEO = {   # klassik: panel (x, kenglik), matn (x, kenglik)
+    "R": (7.1, 5.4, 0.95, 5.85), "L": (0.95, 5.4, 6.65, 5.85),
+    "WL": (0.95, 7.0, 8.2, 4.3), "WR": (5.5, 7.0, 0.95, 4.3),
+}
+
+
+def _panel_layout(index, premium=False, has_image=False):
+    seed = getattr(_TL, "seed", 0)
+    seq = _PANEL_SEQ + (("OV",) if (premium and has_image) else ())
+    return seq[(index + seed) % len(seq)]
 
 
 def _create_presentation(data, out_dir, stamp="", theme=None):
@@ -480,31 +503,34 @@ def _create_presentation(data, out_dir, stamp="", theme=None):
         take = _plain(item.get("takeaway") or "").strip()
         if not (8 <= len(take) <= 170):
             take = ""
-        ph = 3.7 if take else 4.55            # o'ng panel (rasm / diagramma / formulalar) balandligi
+        ph = 3.7 if take else 4.55            # panel (rasm / diagramma / formulalar) balandligi
         chart = _valid_chart(item.get("chart"))
         forms = [] if chart else _render_formulas(_formula_list(item), th["text"])
         placed = False
+        lay = _panel_layout(number)
+        px, pw, tx, tw = _GEO[lay]
         if chart:
-            _chart_box(slide, chart, 7.1, 1.7, 5.4, ph, 0, _theme_palette(th), th["text"], th["muted"],
+            _chart_box(slide, chart, px, 1.7, pw, ph, 0, _theme_palette(th), th["text"], th["muted"],
                        th["line"], th["card_bg"], font=th["font"], shadow=False, radius=0.06)
             placed = True
         elif forms:
-            placed = _formula_box(slide, forms, 7.1, 1.7, 5.4, ph, th["card_bg"], shadow=False, radius=0.06)
+            placed = _formula_box(slide, forms, px, 1.7, pw, ph, th["card_bg"], shadow=False, radius=0.06)
         if not placed and item.get("image") and os.path.exists(item.get("image", "")):
-            placed = _picture(slide, th, item["image"], item.get("image_caption", ""), max_h=ph)
+            placed = _picture(slide, th, item["image"], item.get("image_caption", ""), left=px, top=1.7,
+                              max_w=pw, max_h=ph)
         if placed:
             if th["cards"]:
-                _cards(slide, th, bullets[:5], left=0.95, top=1.7, width=5.85,
+                _cards(slide, th, bullets[:5], left=tx, top=1.7, width=tw,
                        height=4.0 if take else 4.9, numbers=False)
             else:
                 base = 18 if len(bullets) <= 4 else 16
-                _bullets(slide, th, bullets, left=0.95, top=1.75, width=5.85,
-                         size=base - (2 if take else 0), gap=10)
+                _bullets(slide, th, bullets, left=tx, top=1.75, width=tw,
+                         size=base - (2 if take else 0) - (2 if tw < 5 else 0), gap=10)
         elif _plain_variant(number, len(bullets[:5])) != 0:
             pal = _theme_palette(th)
             hh = 4.0 if take else 4.95
             v = _plain_variant(number, len(bullets[:5]))
-            fn = {1: _v_columns, 2: _v_timeline}.get(v)
+            fn = {1: _v_columns, 2: _v_timeline, 4: _v_zigzag, 5: _v_grid}.get(v)
             if fn:
                 fn(slide, bullets[:5], 0.95, 1.65, 11.4, hh, pal, th["card_bg"], th["text"], th["font"],
                    False, number)
@@ -1131,40 +1157,60 @@ def _p_body(prs, item, topic, number, index):
     top = 1.6
     H = 4.2 if take else 5.0          # asosiy qism balandligi (pastda lenta uchun joy qoladi)
 
+    lay = _panel_layout(index, premium=True, has_image=(has_img and not (chart or forms)))
     if chart or forms:
-        # Diagramma yoki formulalar bor: bir tomonda matn, ikkinchi tomonda diagramma/formulalar (rasm o'rniga)
-        text_w, ch_w, gap = 6.15, 5.45, 0.23
-        left_side = (index % 2 == 1)
-        tx = 0.75 + (ch_w + gap if left_side else 0)
-        cx = 0.75 if left_side else 0.75 + text_w + gap
+        # Diagramma yoki formulalar bor: matn bir tomonda, diagramma/formulalar ikkinchi tomonda (maket almashib turadi)
+        gap = 0.23
+        lay = "R" if lay == "OV" else lay
+        cw_ = {"R": 5.45, "L": 5.45, "WL": 7.2, "WR": 7.2}[lay]
+        text_w = 11.83 - cw_ - gap
+        panel_left = lay in ("L", "WL")
+        tx = 0.75 + (cw_ + gap if panel_left else 0)
+        cx = 0.75 if panel_left else 0.75 + text_w + gap
         _card(slide, tx, top, text_w, H)
         size = _fit_size(bullets, text_w - 0.9, H - 0.55, 21)
         _rich_text(slide, tx + 0.45, top + 0.25, text_w - 0.9, H - 0.5, bullets, size=size, gap=10,
                    anchor=MSO_ANCHOR.MIDDLE)
         if chart:
-            _chart_card(slide, chart, cx, top, ch_w, H, index)
+            _chart_card(slide, chart, cx, top, cw_, H, index)
         else:
-            _formula_box(slide, forms, cx, top, ch_w, H, "FFFFFF", shadow=True)
+            _formula_box(slide, forms, cx, top, cw_, H, "FFFFFF", shadow=True)
     elif has_img:
-        left_side = (index % 2 == 1)
-        text_w, img_w = 6.9, 4.7
-        tx = 0.75 if not left_side else 12.58 - text_w
-        ix = 0.75 if left_side else 12.58 - img_w
-        _card(slide, tx, top, text_w, H)
-        size = _fit_size(bullets, text_w - 0.9, H - 0.55, 22)
-        _rich_text(slide, tx + 0.45, top + 0.25, text_w - 0.9, H - 0.5, bullets, size=size, gap=12,
-                   anchor=MSO_ANCHOR.MIDDLE)
-        pic = _round_picture(slide, item["image"], ix, top, img_w, H - 0.9)
-        cap = item.get("image_caption", "")
-        if cap and pic is not None and not stats:
-            _textbox(slide, ix, top + H - 0.8, img_w, 0.7, cap if len(cap) <= 110 else cap[:108] + "\u2026",
-                     size=11, color="5B6B82", align=PP_ALIGN.CENTER, font="Calibri")
-        if stats:
-            n = len(stats)
-            bw = min(2.3, (img_w + 0.2) / n)
-            for k, st in enumerate(stats):
-                _bubble(slide, ix + k * (bw - 0.05), top + H - 1.45, bw + 0.15, 1.45, st["value"], st["label"],
-                        P_COLORS[(index + k) % 5])
+        if lay == "OV":
+            # katta rasm, ustida matn kartochkasi (qisman ustma-ust)
+            img_w = 7.9
+            ix = 12.58 - img_w
+            pic = _round_picture(slide, item["image"], ix, top, img_w, H)
+            text_w = 5.7
+            _card(slide, 0.75, top + 0.35, text_w, H - 0.7)
+            size = _fit_size(bullets, text_w - 0.9, H - 1.25, 20)
+            _rich_text(slide, 1.2, top + 0.55, text_w - 0.9, H - 1.1, bullets, size=size, gap=11,
+                       anchor=MSO_ANCHOR.MIDDLE)
+            cap = item.get("image_caption", "")
+            if cap and pic is not None:
+                _textbox(slide, ix + 0.1, top + H + 0.02, img_w - 0.2, 0.3, cap if len(cap) <= 110 else cap[:108] + "\u2026",
+                         size=10, color="5B6B82", align=PP_ALIGN.CENTER, font="Calibri")
+        else:
+            img_w = {"R": 4.7, "L": 4.7, "WL": 6.9, "WR": 6.9}[lay]
+            text_w = 11.83 - img_w - 0.2
+            img_left = lay in ("L", "WL")
+            tx = 12.58 - text_w if img_left else 0.75
+            ix = 0.75 if img_left else 12.58 - img_w
+            _card(slide, tx, top, text_w, H)
+            size = _fit_size(bullets, text_w - 0.9, H - 0.55, 22 if text_w > 5.5 else 19)
+            _rich_text(slide, tx + 0.45, top + 0.25, text_w - 0.9, H - 0.5, bullets, size=size, gap=12,
+                       anchor=MSO_ANCHOR.MIDDLE)
+            pic = _round_picture(slide, item["image"], ix, top, img_w, H - 0.9)
+            cap = item.get("image_caption", "")
+            if cap and pic is not None and not stats:
+                _textbox(slide, ix, top + H - 0.8, img_w, 0.7, cap if len(cap) <= 110 else cap[:108] + "\u2026",
+                         size=11, color="5B6B82", align=PP_ALIGN.CENTER, font="Calibri")
+            if stats:
+                n = len(stats)
+                bw = min(2.3, (img_w + 0.2) / n)
+                for k, st in enumerate(stats):
+                    _bubble(slide, ix + k * (bw - 0.05), top + H - 1.45, bw + 0.15, 1.45, st["value"], st["label"],
+                            P_COLORS[(index + k) % 5])
     elif stats:
         _card(slide, 0.75, top, 7.7, H)
         size = _fit_size(bullets, 6.9, H - 0.55, 22)
@@ -1178,7 +1224,7 @@ def _p_body(prs, item, topic, number, index):
                     st["value"], st["label"], P_COLORS[(index + k) % 5])
     elif _plain_variant(index, len(bullets)) != 0:
         v = _plain_variant(index, len(bullets))
-        fn = {1: _v_columns, 2: _v_timeline}.get(v)
+        fn = {1: _v_columns, 2: _v_timeline, 4: _v_zigzag, 5: _v_grid}.get(v)
         if fn:
             fn(slide, bullets, 0.75, top, 11.83, H, P_COLORS, "FFFFFF", "1B2A41", "Calibri", True, index)
         else:
@@ -1453,11 +1499,65 @@ def _v_panel(slide, bullets, x, y, w, h, pal, card_fill, text, font, shadow=True
 
 
 def _plain_variant(index, n):
-    """Rasmsiz slayd uchun maket turi: 0 - standart, 1 - ustunlar, 2 - vaqt chizig'i, 3 - rangli panel."""
-    if n < 3 or n > 4:
+    """Rasmsiz slayd maketi: 0 standart, 1 ustunlar, 2 vaqt chizig'i, 3 rangli panel, 4 zigzag, 5 to'r (2x2)."""
+    if n < 2:
         return 0
-    order = (0, 1, 3, 2)
-    v = order[index % 4]
-    if n > 4 and v in (1, 2):
-        v = 3
-    return v
+    seed = getattr(_TL, "seed", 0)
+    opts = {2: (3, 4), 3: (1, 2, 3, 4), 4: (1, 2, 3, 4, 5), 5: (3, 4)}.get(n, (3,))
+    return opts[(index + seed) % len(opts)]
+
+
+def _v_zigzag(slide, bullets, x, y, w, h, pal, card_fill, text, font, shadow=True, offset=0):
+    """Zigzag: kartochkalar navbat bilan chapga va o'ngga tekislanadi, raqam tashqi chetda."""
+    n = len(bullets)
+    gap = 0.16
+    rh = (h - gap * (n - 1)) / n
+    cw = w * 0.82
+    for i, b in enumerate(bullets):
+        col = pal[(offset + i) % len(pal)]
+        left = (i % 2 == 0)
+        cx = x if left else x + w - cw
+        cy = y + i * (rh + gap)
+        (_card(slide, cx, cy, cw, rh, card_fill) if shadow else
+         _rect(slide, cx, cy, cw, rh, card_fill, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.08))
+        d = min(0.64, rh - 0.2)
+        nx = cx + 0.22 if left else cx + cw - 0.22 - d
+        _num_circle(slide, nx, cy + (rh - d) / 2, d, col, "%02d" % (i + 1), font, size=14)
+        tx = cx + 0.22 + d + 0.25 if left else cx + 0.3
+        tw = cw - d - 0.8
+        lead, rest = _split_lead(b)
+        full = f"{lead}. {rest}" if lead else rest
+        sz = _fit_pt(full, tw, rh - 0.16, 18, 12)
+        if lead:
+            _rich_text(slide, tx, cy + 0.08, tw, rh - 0.16, [full], size=sz, color=text, lead_color=col,
+                       gap=0, font=font, anchor=MSO_ANCHOR.MIDDLE)
+        else:
+            _textbox(slide, tx, cy + 0.08, tw, rh - 0.16, full, size=sz, color=text,
+                     anchor=MSO_ANCHOR.MIDDLE, font=font)
+        # qarama-qarshi tomonda yengil rangli aksent
+        ax = cx + cw + 0.18 if left else x
+        _rect(slide, ax, cy + rh * 0.3, (x + w - ax - 0.05) if left else (cx - x - 0.18), 0.06, col, alpha_pct=40)
+
+
+def _v_grid(slide, bullets, x, y, w, h, pal, card_fill, text, font, shadow=True, offset=0):
+    """2 ustunli to'r: katta yengil raqam + kalit ibora + izoh."""
+    n = len(bullets)
+    cols = 2 if n > 1 else 1
+    rows = (n + cols - 1) // cols
+    gap = 0.22
+    cw = (w - gap * (cols - 1)) / cols
+    ch = (h - gap * (rows - 1)) / rows
+    for i, b in enumerate(bullets):
+        col = pal[(offset + i) % len(pal)]
+        r_, c_ = divmod(i, cols)
+        wi = w if (n % 2 == 1 and i == n - 1) else cw
+        cx = x + c_ * (cw + gap)
+        cy = y + r_ * (ch + gap)
+        (_card(slide, cx, cy, wi, ch, card_fill) if shadow else
+         _rect(slide, cx, cy, wi, ch, card_fill, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.06))
+        _rect(slide, cx, cy + 0.15, 0.1, ch - 0.3, col)
+        _textbox(slide, cx + 0.3, cy + 0.08, 1.3, 0.8, "%02d" % (i + 1), size=34, bold=True, color=col, font=font,
+                 anchor=MSO_ANCHOR.MIDDLE)
+        lead, rest = _split_lead(b)
+        _lead_rest(slide, cx + 1.55, cy + 0.15, wi - 1.85, ch - 0.3, lead, rest, col, text, font,
+                   lead_max=18, rest_max=15, split=0.32)
