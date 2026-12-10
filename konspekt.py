@@ -30,7 +30,7 @@ def _env(name, default):
 PRICE = _env("KONSPEKT_PRICE", 2000)
 W, H = 1240, 1754                  # A4, 150 dpi
 LINE = 54
-LEFT, RIGHT = 175, 70
+LEFT, RIGHT = 70, 170
 Y0 = 165
 PER_PAGE = (H - 100 - Y0) // LINE + 1
 LANGS = {"uz": "🇺🇿 O'zbekcha", "uzc": "🇺🇿 Ўзбекча (кирилл)", "uzn": "🇺🇿 Yangi alifbo", "ru": "🇷🇺 Русский"}
@@ -38,30 +38,41 @@ LANG_TXT = {"uz": "O'zbek tilida (lotin yozuvi) yoz.", "uzc": "O'zbek tilida (lo
             "uzn": "O'zbek tilida (lotin yozuvi) yoz.", "ru": "Пиши на русском языке."}
 
 # ------------------------------------------------------------------ shriftlar
+import threading
+
+_TL = threading.local()
 _FONT_CACHE = {}
-_COVER = {}
+_CMAPS = {}
 
 
-def _font_path():
-    for p in (os.path.join(HERE, "fonts", "hand.ttf"), os.path.join(HERE, "fonts", "hand.otf"),
-              os.path.join(HERE, "fonts", "ComicRelief-Regular.ttf"),
-              "/usr/share/fonts/truetype/google-fonts/ofl/comicrelief/ComicRelief-Regular.ttf"):
-        if os.path.isfile(p):
-            return p
+def _p(*names):
+    for n in names:
+        for base in (os.path.join(HERE, "fonts"), "/usr/share/fonts/truetype/dejavu",
+                     "/usr/share/fonts/truetype/google-fonts/ofl/comicrelief"):
+            fp = os.path.join(base, n)
+            if os.path.isfile(fp):
+                return fp
     return ""
 
 
-def _fallback_path():
-    for p in (os.path.join(HERE, "fonts", "DejaVuSans.ttf"), "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
-        if os.path.isfile(p):
-            return p
-    return ""
+def _path(kind):
+    """p — asosiy qo'l yozuvi (fonts/hand.ttf bo'lsa shu), c — kirill uchun, f — zaxira (DejaVu)."""
+    if kind == "p":
+        hand = _p("hand.ttf", "hand.otf")
+        if hand:
+            return hand
+        if getattr(_TL, "cyr", False):
+            return _p("ComicRelief-Regular.ttf")
+        return _p("NothingYouCouldDo-Regular.ttf", "ComicRelief-Regular.ttf")
+    if kind == "c":
+        return _p("ComicRelief-Regular.ttf")
+    return _p("DejaVuSans.ttf")
 
 
 def _font(kind, size):
-    key = (kind, int(size))
+    path = _path(kind)
+    key = (path, int(size))
     if key not in _FONT_CACHE:
-        path = _font_path() if kind == "p" else _fallback_path()
         try:
             _FONT_CACHE[key] = ImageFont.truetype(path, int(size)) if path else ImageFont.load_default()
         except Exception:  # noqa: BLE001
@@ -69,17 +80,28 @@ def _font(kind, size):
     return _FONT_CACHE[key]
 
 
-def _has_glyph(ch):
-    if "cmap" not in _COVER:
+def _cmap(kind):
+    path = _path(kind)
+    if path not in _CMAPS:
         try:
             from fontTools.ttLib import TTFont
-            _COVER["cmap"] = set(TTFont(_font_path()).getBestCmap().keys())
+            _CMAPS[path] = set(TTFont(path).getBestCmap().keys())
         except Exception:  # noqa: BLE001
-            _COVER["cmap"] = None
-    cm = _COVER["cmap"]
-    if cm is None:
-        return ch not in "қғҳҚҒҲ→ʻʼ"
-    return ord(ch) in cm
+            _CMAPS[path] = None
+    return _CMAPS[path]
+
+
+def _kind_of(ch):
+    """Harf qaysi shriftda bor: p -> c -> f."""
+    for k in ("p", "c"):
+        cm = _cmap(k)
+        if cm is None:
+            if ch not in "ўқғҳҚҒҲЎҲщъЩ→№ʻʼ" or k == "c":
+                return k
+            continue
+        if ord(ch) in cm:
+            return k
+    return "f"
 
 
 def _norm(text):
@@ -125,7 +147,7 @@ def _paper(kind, rng):
     blue = (176, 200, 228)
     if kind == "katak":
         cell = LINE // 2
-        for x in range(LEFT - 4 - ((LEFT - 4) // cell) * cell, W, cell):
+        for x in range(10, W, cell):
             d.line([(x, 0), (x, H)], fill=blue, width=1)
         for y in range(Y0 % cell, H, cell):
             d.line([(0, y), (W, y)], fill=blue, width=1)
@@ -139,8 +161,8 @@ def _paper(kind, rng):
         while y > 20:
             d.line([(0, y), (W, y)], fill=blue, width=2)
             y -= LINE
-    d.line([(LEFT - 28, 0), (LEFT - 28, H)], fill=(222, 120, 120), width=3)
-    d.line([(LEFT - 20, 0), (LEFT - 20, H)], fill=(222, 120, 120), width=1)
+    d.line([(W - RIGHT + 30, 0), (W - RIGHT + 30, H)], fill=(222, 120, 120), width=3)
+    d.line([(W - RIGHT + 38, 0), (W - RIGHT + 38, H)], fill=(222, 120, 120), width=1)
     arr = np.asarray(img).astype("int16")
     arr += np.random.default_rng(rng.randint(0, 10 ** 6)).integers(-3, 4, size=arr.shape[:2] + (1,))
     return Image.fromarray(arr.clip(0, 255).astype("uint8"))
@@ -149,7 +171,7 @@ def _paper(kind, rng):
 def _width(text, size):
     tot = 0.0
     for ch in text:
-        tot += _font("p" if _has_glyph(ch) else "f", size).getlength(ch)
+        tot += _font(_kind_of(ch), size).getlength(ch)
     return tot
 
 
@@ -168,8 +190,7 @@ def _wrap(text, size, max_w):
 
 
 def _draw_char(page, x, base, ch, size, rng, ink, slant):
-    kind = "p" if _has_glyph(ch) else "f"
-    f = _font(kind, size)
+    f = _font(_kind_of(ch), size)
     w = f.getlength(ch)
     if not ch.strip():
         return w
@@ -183,13 +204,25 @@ def _draw_char(page, x, base, ch, size, rng, ink, slant):
     alpha = rng.uniform(0.82, 1.0)
     m = m.point(lambda v: int(v * alpha))
     page.paste(ink, (int(x - pad), int(base - size + rng.uniform(-1.3, 1.3))), m)
-    return w + rng.uniform(-0.6, 0.9)
+    return w * 0.97 + rng.uniform(-0.7, 0.6)
 
 
-def _draw_line(page, text, x, base, size, rng, ink, slant):
+def _draw_line(page, text, x, base, size, rng, ink, slant, extra=0.0):
     for ch in text:
+        if ch == " " and extra:
+            x += _font("p", size).getlength(" ") + extra
+            continue
         x += _draw_char(page, x, base, ch, size, rng, ink, slant)
     return x
+
+
+def _gap(text, size, target):
+    """Qatorni to'liq kenglikka yoyish uchun so'zlar orasiga qo'shiladigan bo'shliq."""
+    sp = text.count(" ")
+    if sp == 0:
+        return 0.0
+    extra = (target - _width(text, size)) / sp
+    return extra if 0 < extra <= size * 0.9 else 0.0
 
 
 def _squiggle(page, x1, x2, y, rng, ink, width=3):
@@ -202,11 +235,17 @@ def _squiggle(page, x1, x2, y, rng, ink, width=3):
     d.line(pts, fill=ink, width=width, joint="curve")
 
 
-def render(items, pages_cap, paper="chiziq", seed=None):
+def render(items, pages_cap, paper="katak", seed=None, cyr=False):
+    _TL.cyr = bool(cyr)
     rng = random.Random(seed)
-    ink = rng.choice([(28, 48, 138), (22, 40, 120), (36, 58, 150)])
-    base_size = rng.choice([37, 38, 39])
-    slant = rng.choice([0.08, 0.12, 0.16])
+    ink = rng.choice([(26, 44, 140), (20, 36, 124), (34, 52, 152)])
+    own = bool(_p("hand.ttf", "hand.otf"))
+    if cyr:
+        base_size, slant = rng.choice([37, 38, 39]), rng.choice([0.08, 0.12, 0.16])
+    elif own:
+        base_size, slant = rng.choice([42, 44]), rng.choice([0.0, 0.04])
+    else:
+        base_size, slant = rng.choice([46, 48, 50]), rng.choice([0.02, 0.06, 0.1])
     maxw = W - LEFT - RIGHT
     rows = []                                   # (tur, matn, x, o'lcham)
     n = 0
@@ -214,31 +253,35 @@ def render(items, pages_cap, paper="chiziq", seed=None):
         if t != "n":
             n = 0
         if t == "t":
-            rows.append(("t", x, 0, int(base_size * 1.35)))
-            rows.append(("", "", 0, 0))
+            rows.append(("t", x, 0, int(base_size * 1.35), False))
+            rows.append(("", "", 0, 0, False))
         elif t == "h":
-            rows.append(("", "", 0, 0))
+            rows.append(("", "", 0, 0, False))
             for ln in _wrap(x, int(base_size * 1.15), maxw):
-                rows.append(("h", ln, 0, int(base_size * 1.15)))
+                rows.append(("h", ln, 0, int(base_size * 1.15), False))
         elif t == "b":
             ind = _width("– ", base_size)
-            for i, ln in enumerate(_wrap(x, base_size, maxw - 30 - ind)):
-                rows.append(("bp" if i == 0 else "bc", ln, 30, base_size))
+            wl = _wrap(x, base_size, maxw - 30 - ind)
+            for i, ln in enumerate(wl):
+                rows.append(("bp" if i == 0 else "bc", ln, 30, base_size, i < len(wl) - 1))
         elif t == "n":
             n += 1
             lead = "%d) " % n
             ind = _width(lead, base_size)
-            for i, ln in enumerate(_wrap(x, base_size, maxw - 20 - ind)):
-                rows.append(("np" if i == 0 else "nc", ("%s%s" % (lead, ln)) if i == 0 else ln, 20 + (0 if i == 0 else ind), base_size))
+            wl = _wrap(x, base_size, maxw - 20 - ind)
+            for i, ln in enumerate(wl):
+                rows.append(("np" if i == 0 else "nc", ("%s%s" % (lead, ln)) if i == 0 else ln,
+                             20 + (0 if i == 0 else ind), base_size, i < len(wl) - 1))
         else:
-            for ln in _wrap(x, base_size, maxw):
-                rows.append(("p", ln, 0, base_size))
+            wl = _wrap(x, base_size, maxw)
+            for i, ln in enumerate(wl):
+                rows.append(("p", ln, 0, base_size, i < len(wl) - 1))
     pages, page, line = [], None, 0
 
     def new_page():
         return _paper(paper, rng)
 
-    for kind, text, indent, size in rows:
+    for kind, text, indent, size, just in rows:
         if page is None or line >= PER_PAGE:
             if len(pages) >= pages_cap:
                 break
@@ -264,13 +307,15 @@ def render(items, pages_cap, paper="chiziq", seed=None):
             line += 1
         elif kind == "bp":
             _draw_line(page, "–", x0, base, size, rng, ink, slant)
-            _draw_line(page, text, x0 + _width("– ", size), base, size, rng, ink, slant)
+            xi = x0 + _width("– ", size)
+            _draw_line(page, text, xi, base, size, rng, ink, slant, _gap(text, size, W - RIGHT - xi) if just else 0)
             line += 1
         elif kind == "bc":
-            _draw_line(page, text, x0 + _width("– ", size), base, size, rng, ink, slant)
+            xi = x0 + _width("– ", size)
+            _draw_line(page, text, xi, base, size, rng, ink, slant, _gap(text, size, W - RIGHT - xi) if just else 0)
             line += 1
         else:
-            _draw_line(page, text, x0, base, size, rng, ink, slant)
+            _draw_line(page, text, x0, base, size, rng, ink, slant, _gap(text, size, W - RIGHT - x0) if just else 0)
             line += 1
     return pages
 
@@ -283,7 +328,7 @@ def to_pdf(pages):
 
 def build(topic, fan, pages, lang, paper):
     items = make_items(topic, fan, pages, lang)
-    imgs = render(items, pages + 1, paper, seed=random.randint(1, 10 ** 9))
+    imgs = render(items, pages + 1, paper, seed=random.randint(1, 10 ** 9), cyr=lang in ("ru", "uzc"))
     if not imgs:
         raise ValueError("Sahifa chizilmadi")
     return to_pdf(imgs), len(imgs)
@@ -363,7 +408,7 @@ class Flow:
         elif act == "lg":
             st["lang"], st["stage"] = parts[2], "paper"
             await q.message.edit_text("📓 Daftar turi:", reply_markup=_kb(
-                [[("📏 Chiziqli", "kn:pp:chiziq"), ("▦ Katakli", "kn:pp:katak")]]))
+                [[("▦ Katakli", "kn:pp:katak"), ("📏 Chiziqli", "kn:pp:chiziq")]]))
         elif act == "pp":
             st["paper"], st["stage"] = parts[2], "confirm"
             await q.message.edit_text(
