@@ -9,7 +9,7 @@ Tartib (har slayd uchun):
 
 Sozlamalar (Railway Variables, hammasi ixtiyoriy):
   PEXELS_API_KEY, PIXABAY_API_KEY   - stok qidiruv kalitlari (bepul)
-  GEMINI_API_KEY / OPENAI_API_KEY   - AI rasm uchun (bot allaqachon ishlatayotgan kalitlar)
+  XAI_API_KEY / GEMINI_API_KEY / OPENAI_API_KEY   - AI rasm uchun (bot allaqachon ishlatayotgan kalitlar)
   IMAGE_MODE      mix (standart) | stock (faqat stok) | ai (faqat AI)
   IMAGE_AI_MAX    bir ishda eng ko'pi bilan nechta AI rasm (standart 10)  -> xarajatni cheklaydi
   GEMINI_IMAGE_MODEL (standart gemini-2.5-flash-image), OPENAI_IMAGE_MODEL (standart gpt-image-1)
@@ -66,8 +66,10 @@ def mode():
 
 def ai_provider():
     forced = _env("IMAGE_AI_PROVIDER").strip().lower()
-    if forced in ("gemini", "openai", "none"):
+    if forced in ("xai", "gemini", "openai", "none"):
         return "" if forced == "none" else forced
+    if _env("XAI_API_KEY"):
+        return "xai"
     if _env("GEMINI_API_KEY"):
         return "gemini"
     if _env("OPENAI_API_KEY"):
@@ -127,6 +129,25 @@ def _search_unsplash(query, limit=10):
     return out
 
 
+def _search_wikipedia(query, limit=6):
+    """Wikipedia maqolalarining bosh rasmlari (kalit kerak emas): mavzuga eng aniq mos keladi."""
+    url = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode(
+        {"action": "query", "format": "json", "generator": "search", "gsrsearch": query[:100], "gsrnamespace": "0",
+         "gsrlimit": str(limit), "prop": "pageimages", "piprop": "original|name", "pilicense": "any"})
+    data = _http_json(url, {"User-Agent": "OptimusBot/1.0 (student helper)"}, timeout=15)
+    pages = ((data.get("query") or {}).get("pages") or {}).values()
+    out = []
+    for p in sorted(pages, key=lambda x: x.get("index", 99)):
+        o = p.get("original") or {}
+        src = o.get("source") or ""
+        if not src or not re.search(r"\.(jpe?g|png)$", src, re.I):
+            continue
+        out.append({"key": "wp:%s" % p.get("pageid"), "url": src, "alt_url": None,
+                    "title": "%s %s" % (p.get("title", ""), p.get("pageimage", "")),
+                    "w": o.get("width", 0), "h": o.get("height", 0)})
+    return out
+
+
 def _search_pixabay(query, limit=10):
     key = _env("PIXABAY_API_KEY")
     if not key:
@@ -153,6 +174,10 @@ def stock_candidates(query):
         found.extend(SI._candidates(query))      # Wikimedia + Openverse
     except Exception as exc:  # noqa: BLE001
         log.info("Wikimedia/Openverse xato: %s", exc)
+    try:
+        found = [c for c in _search_wikipedia(query) if SI._acceptable(c)] + found   # maqola rasmlari — eng mos, birinchi
+    except Exception as exc:  # noqa: BLE001
+        log.info("Wikipedia xato: %s", exc)
     try:
         found.extend(c for c in _search_unsplash(query) if SI._acceptable(c))   # uchinchi manba
     except Exception as exc:  # noqa: BLE001
@@ -213,6 +238,19 @@ def gen_openai(prompt):
     raise RuntimeError("OpenAI rasm qaytarmadi")
 
 
+def gen_xai(prompt):
+    key = _env("XAI_API_KEY")
+    model = _env("XAI_IMAGE_MODEL", "grok-imagine-image-2.0")
+    body = {"model": model, "prompt": prompt, "n": 1, "response_format": "b64_json"}
+    res = _http_json("https://api.x.ai/v1/images/generations", {"Authorization": "Bearer " + key}, body, timeout=120)
+    item = ((res.get("data") or [None])[0]) or {}
+    if item.get("b64_json"):
+        return base64.b64decode(item["b64_json"])
+    if item.get("url"):
+        return SI._http_get(item["url"])
+    raise RuntimeError("xAI rasm qaytarmadi")
+
+
 LAST_AI_ERROR = [""]
 _AI_BLOCK = {}          # provayder -> shu vaqtgacha o'tkazib yuboriladi (kvota tugagan: 429)
 LAST_STATS = {}
@@ -231,12 +269,12 @@ def generate_ai(prompt, style_kind="photo"):
     if not prov:
         return None
     full = "%s %s" % (str(prompt).strip()[:600], STYLE_ILLU if style_kind == "illustration" else STYLE_PHOTO)
-    order = [prov] + [p for p in ("gemini", "openai") if p != prov and _env(p.upper() + "_API_KEY")]
+    order = [prov] + [p for p in ("xai", "gemini", "openai") if p != prov and _env(p.upper() + "_API_KEY")]
     for p in order:
         if _AI_BLOCK.get(p, 0) > time.time():
             continue
         try:
-            return (gen_gemini if p == "gemini" else gen_openai)(full)
+            return {"xai": gen_xai, "gemini": gen_gemini}.get(p, gen_openai)(full)
         except Exception as exc:  # noqa: BLE001
             LAST_AI_ERROR[0] = "%s: %s" % (p, str(exc)[:300])
             if "429" in str(exc) or "quota" in str(exc).lower():
@@ -401,7 +439,7 @@ def fill_all(data, img_dir, stamp):
             if pick is not None and 0 <= pick < len(group):
                 chosen_c, chosen_p = group[pick]
                 item["image_source"] = {"pb": "Pixabay", "us": "Unsplash", "px": "Pexels", "wm": "Wikimedia Commons",
-                                        "ov": "Openverse"}.get(str(chosen_c.get("key", "")).split(":")[0], "")
+                                        "ov": "Openverse", "wp": "Wikipedia"}.get(str(chosen_c.get("key", "")).split(":")[0], "")
                 SI._rm(final)
                 os.replace(chosen_p, final)
                 for c, p in group:
@@ -480,6 +518,7 @@ def diagnose(img_dir):
             lines.append("❌ %s: %s" % (name, str(exc)[:420]))
 
     check("Pexels", bool(_env("PEXELS_API_KEY")), lambda: " — %d ta natija" % len(_search_pexels("mountain lake", 3)))
+    check("Wikipedia", True, lambda: " — %d ta natija" % len(_search_wikipedia("railway carriage", 3)))
     check("Unsplash", bool(_env("UNSPLASH_ACCESS_KEY")), lambda: " — %d ta natija" % len(_search_unsplash("mountain lake", 3)))
     check("Pixabay", bool(_env("PIXABAY_API_KEY")), lambda: " — %d ta natija" % len(_search_pixabay("mountain lake", 3)))
     check("Wikimedia/Openverse", True, lambda: " — %d ta natija" % len(SI._candidates("mountain lake")))
