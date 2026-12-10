@@ -38,10 +38,11 @@ CODE_TTL = 10 * 60
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
 JOB_KINDS = {"referat": (5, 25), "mustaqil": (10, 30), "amaliy": (5, 20),
-             "tezis": (3, 10), "prezentatsiya": (10, 30)}
+             "tezis": (3, 10), "prezentatsiya": (10, 30), "konspekt": (2, 6)}
 ACTIVE = ("pending", "working", "need_payment")
-MAX_ACTIVE_JOBS = 3
-MAX_JOBS_PER_DAY = 20
+MAX_ACTIVE_JOBS = 25
+MAX_JOBS_PER_DAY = 60
+MAX_BATCH = 20
 PUBLIC_USER = "telegram_id,username,first_name,photo_url,balance"
 
 # Slayd shablonlari botdan olinadi (site_setup.set_themes bilan ulanadi)
@@ -276,6 +277,21 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         signed = re.sub(r"^/?(storage/v1/)?", "", str(signed))
         return 302, {"location": "%s/storage/v1/%s" % (sitebridge.SUPABASE_URL, signed)}
 
+    m = re.fullmatch(r"/myfiles/([0-9a-f]{10})/download", path)
+    if m and method == "GET":
+        import myfiles
+        fid = m.group(1)
+        tg = read_dl(str(qs.get("dl", "")), fid)
+        if not tg:
+            raise ApiError(401, "Havola eskirgan. Sahifadan qayta bosing.")
+        it = myfiles.find(tg, fid)
+        if not it:
+            raise ApiError(404, "Fayl topilmadi")
+        try:
+            return 302, {"location": myfiles.signed_url(it["key"], 120)}
+        except Exception:  # noqa: BLE001
+            raise ApiError(500, "Yuklash havolasini yaratib bo'lmadi")
+
     if path == "/themes" and method == "GET":
         return 200, {"themes": theme_list()}
 
@@ -291,6 +307,19 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         if not rows:
             raise ApiError(404, "Foydalanuvchi topilmadi")
         return 200, {"user": public_user(rows[0]), "is_admin": is_admin}
+
+    if path == "/my-files" and method == "GET":
+        import myfiles
+        items = myfiles.list_files(tg) if myfiles.enabled() else []
+        return 200, {"files": [{"id": i["id"], "name": i["name"], "title": i.get("title") or i["name"],
+                                "size": i.get("size"), "ts": i.get("ts")} for i in items[:200]]}
+
+    m = re.fullmatch(r"/myfiles/([0-9a-f]{10})/download-link", path)
+    if m and method == "POST":
+        import myfiles
+        if not myfiles.find(tg, m.group(1)):
+            raise ApiError(404, "Fayl topilmadi")
+        return 200, {"url": "/api/myfiles/%s/download?dl=%s" % (m.group(1), make_dl(m.group(1), tg))}
 
     if path == "/my-works" and method == "GET":
         works = sb("optimus_works", "GET", "?telegram_id=eq.%d&select=id,kind,topic,size,status,created_at"
@@ -400,9 +429,22 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         if kind not in JOB_KINDS:
             raise ApiError(400, "Noto'g'ri xizmat turi")
         lo, hi = JOB_KINDS[kind]
-        topic = str(b.get("topic") or "").strip()
-        if not 3 <= len(topic) <= 2000:
-            raise ApiError(400, "Mavzu 3 dan 2000 belgigacha bo'lishi kerak")
+        topics = b.get("topics")
+        if isinstance(topics, list):
+            topics = [str(t).strip() for t in topics if str(t).strip()]
+        else:
+            topics = [str(b.get("topic") or "").strip()]
+        seen, uniq = set(), []
+        for t in topics:
+            if t.lower() not in seen:
+                seen.add(t.lower())
+                uniq.append(t)
+        topics = uniq[:MAX_BATCH]
+        if not topics:
+            raise ApiError(400, "Mavzuni yozing")
+        for t in topics:
+            if not 3 <= len(t) <= 2000:
+                raise ApiError(400, "Har bir mavzu 3 dan 2000 belgigacha bo'lishi kerak")
         try:
             size = int(float(b.get("size")))
         except (TypeError, ValueError):
@@ -410,21 +452,33 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         size = max(lo, min(hi, size))
         lang = b.get("lang") if b.get("lang") in ("uz", "ru") else "uz"
         meta = {k: (str(b.get(k) or "")[:100] or None) for k in ("student_name", "group_name", "subject")}
+        if kind == "konspekt":
+            meta["paper"] = "katak" if b.get("paper") == "katak" else "chiziq"
         theme = str(b.get("theme") or "")
-        if kind == "prezentatsiya" and theme:
-            if theme not in {t["key"] for t in theme_list()}:
-                raise ApiError(400, "Noto'g'ri slayd dizayni")
-            meta["theme"] = theme
+        keys = [t["key"] for t in theme_list()]
+        if kind == "prezentatsiya" and theme and theme not in keys:
+            raise ApiError(400, "Noto'g'ri slayd dizayni")
         active = sb("optimus_jobs", "GET", "?telegram_id=eq.%d&status=in.(%s)&select=id" % (tg, ",".join(ACTIVE)))
-        if len(active or []) >= MAX_ACTIVE_JOBS:
+        if len(active or []) + len(topics) > MAX_ACTIVE_JOBS:
             raise ApiError(429, "Bir vaqtda %d tadan ortiq tugallanmagan buyurtma bo'lmasin. "
                                 "Avval oldingilari tugasin." % MAX_ACTIVE_JOBS)
         today = sb("optimus_jobs", "GET", "?telegram_id=eq.%d&created_at=gte.%s&select=id" % (tg, q(_iso(-86400))))
-        if len(today or []) >= MAX_JOBS_PER_DAY:
+        if len(today or []) + len(topics) > MAX_JOBS_PER_DAY:
             raise ApiError(429, "Kunlik buyurtma chegarasi tugadi. Ertaga urinib ko'ring.")
-        created = sb("optimus_jobs", "POST", "", {"telegram_id": tg, "kind": kind, "topic": topic, "size": size,
-                                                  "lang": lang, "meta": meta, "status": "pending"})
-        return 200, {"job": (created or [None])[0]}
+        cycle = []
+        if kind == "prezentatsiya" and keys:
+            rest_ = [k for k in keys if k != theme]
+            secrets.SystemRandom().shuffle(rest_)
+            cycle = ([theme] if theme else []) + rest_
+        made = []
+        for i, t in enumerate(topics):
+            m_ = dict(meta)
+            if cycle:
+                m_["theme"] = cycle[i % len(cycle)]
+            created = sb("optimus_jobs", "POST", "", {"telegram_id": tg, "kind": kind, "topic": t, "size": size,
+                                                      "lang": lang, "meta": m_, "status": "pending"})
+            made.append((created or [None])[0])
+        return 200, {"job": made[0], "jobs": made, "count": len(made)}
 
     if path == "/jobs" and method == "GET":
         jobs = sb("optimus_jobs", "GET", "?telegram_id=eq.%d&select=id,kind,topic,size,status,price,error,"

@@ -14,6 +14,7 @@ Ishga tushirish:  python bot.py
 import asyncio
 import datetime
 import html
+import random
 import io
 import json
 import logging
@@ -93,7 +94,7 @@ log = logging.getLogger(__name__)
 
 # Kunlik limit va bir martada qabul qilinadigan mavzular soni (config.py / Railway'dagi eski qiymatni bosib o'tadi)
 config.DAILY_LIMIT = 15
-config.BATCH_MAX = 15
+config.BATCH_MAX = int(os.environ.get('BATCH_MAX') or 20)
 
 storage = Storage(config.DB_PATH)
 
@@ -203,6 +204,8 @@ BOTTOM_LABELS = {
     "📝 Savol va test": "quiz",
     "🔵 🧮 Misol yechish": "solve",
     "🔵 🎓 Kurs ishi / loyiha": "kurs",
+    "✍️ Qo'l konspekti": "konspekt",
+    "📦 Buyurtmalarim": "orders",
     "🧰 Qo'shimcha xizmatlar": "extra",
     "🌐 Sayt": "site",
     "📱 Ilova (Android)": "app",
@@ -563,12 +566,11 @@ async def work_lang_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def _kind_prompt(kind):
-    multi = ""
-    if kind != "prezentatsiya":
-        multi = (
-            "\n\n\U0001f4da <b>Bir nechta mavzu bo'lsa</b> - har birini yangi qatorga yozib, "
-            f"hammasini BITTA xabarda yuboring (ko'pi bilan {getattr(config, 'BATCH_MAX', 15)} ta). Barcha ishlar bitta ZIP fayl bo'lib keladi."
-        )
+    multi = (
+        "\n\n\U0001f4da <b>Bir nechta mavzu bo'lsa</b> - har birini yangi qatorga yozib, "
+        f"hammasini BITTA xabarda yuboring (ko'pi bilan {getattr(config, 'BATCH_MAX', 20)} ta). "
+        "5 tadan ko'p bo'lsa natijani ZIP yoki alohida-alohida yuborishni o'zingiz tanlaysiz."
+    )
     return (
         f"<b>{KIND_TITLES.get(kind, kind)}</b> tanlandi.\n\n"
         f"Endi ish mavzusini yozing.\n{KIND_HINTS.get(kind, '')}{multi}\n\n"
@@ -818,6 +820,9 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return MENU
 
+    if action in ("konspekt", "orders"):
+        return MENU                      # alohida modullar (konspekt.py / myfiles.py) qayta ishlaydi
+
     context.user_data.clear()
     context.user_data["kind"] = action
     if await _ask_work_lang(update.message, action):
@@ -836,15 +841,10 @@ async def get_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Ko'p qatorli xabar = bir nechta mavzu (faqat hujjatlar uchun)
     if "\n" in topic:
         is_admin = _is_free(update.effective_user.id)
-        limit = int(getattr(config, "BATCH_MAX_ADMIN", 30) if is_admin else getattr(config, "BATCH_MAX", 10))
+        limit = int(getattr(config, "BATCH_MAX_ADMIN", 30) if is_admin else getattr(config, "BATCH_MAX", 20))
         topics, skipped, extra = batch.parse_topics(topic, limit=limit)
-        if kind0 == "prezentatsiya" and len(topics) >= 2:
-            await update.message.reply_text(
-                "Ko'p mavzu rejimi hujjatlar uchun (mustaqil ish, referat va h.k.).\n"
-                "Prezentatsiya mavzularini bittadan yuboring."
-            )
-            return TOPIC
-        if kind0 != "prezentatsiya" and len(topics) >= 2:
+        if len(topics) >= 2:
+            context.user_data.pop("batch_mode", None)
             context.user_data["topics"] = topics
             context.user_data["topic"] = topics[0]
             context.user_data["source"] = ""
@@ -856,8 +856,9 @@ async def get_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 notes += f"\n\u2139\ufe0f {skipped} ta qator (juda qisqa yoki takror) o'tkazib yuborildi."
             await update.message.reply_text(
                 f"\U0001f4da <b>{len(topics)} ta mavzu qabul qilindi:</b>\n{lines}{notes}\n\n"
-                "Hammasi uchun bir xil sozlamalar (fan, hajm, titul) qo'llanadi. "
-                "Natija bitta ZIP fayl bo'ladi.",
+                "Hammasi uchun bir xil sozlamalar (fan, hajm, titul) qo'llanadi."
+                + (" Slaydlarning dizayni har xil bo'lib turadi." if kind0 == "prezentatsiya" else "")
+                + (" Natijani qanday yuborishni keyin so'rayman." if len(topics) > 5 else " Har bir ish alohida fayl bo'lib keladi."),
                 parse_mode=ParseMode.HTML,
             )
             await _ask_fan(update.message)
@@ -1967,10 +1968,39 @@ def _make_plan_sync(topic, kind, size):
     return _offline_plan(), False
 
 
+def _batch_delivery_kb():
+    return InlineKeyboardMarkup([[InlineKeyboardButton("\U0001f4e6 Bitta ZIP fayl", callback_data="bd:zip"),
+                                  InlineKeyboardButton("\U0001f4c4 Alohida-alohida", callback_data="bd:sep")]])
+
+
+async def batch_delivery_cb(update, context):
+    q = update.callback_query
+    await _safe_answer(q)
+    context.user_data["batch_mode"] = q.data.split(":", 1)[1]
+    try:
+        await q.message.edit_text("\U0001f4e6 Natija: <b>%s</b> \u2705" % (
+            "bitta ZIP fayl" if context.user_data["batch_mode"] == "zip" else "alohida-alohida fayllar"),
+            parse_mode=ParseMode.HTML)
+    except Exception:  # noqa: BLE001
+        pass
+    await _batch_ask_images(q.message, context)
+    raise ApplicationHandlerStop
+
+
 async def _batch_ask_images(message, context):
     """Ko'p mavzu: reja har bir mavzu uchun avtomatik tuziladi - faqat rasm sonini so'raymiz."""
     topics = context.user_data.get("topics") or []
     size = int(context.user_data.get("size") or 10)
+    if len(topics) > 5 and not context.user_data.get("batch_mode"):
+        await message.reply_text(
+            f"\U0001f4da <b>{len(topics)} ta ish</b> tayyorlanadi.\n\n"
+            "Natijani qanday yuboray?\n"
+            "\U0001f4e6 <b>Bitta ZIP</b> — hammasi bitta faylda\n"
+            "\U0001f4c4 <b>Alohida-alohida</b> — har bir ish alohida fayl bo'lib, tayyor bo'lishi bilan keladi",
+            reply_markup=_batch_delivery_kb(), parse_mode=ParseMode.HTML)
+        return PLAN
+    if len(topics) <= 5:
+        context.user_data["batch_mode"] = "sep"
     await message.reply_text(
         f"\u2705 <b>{len(topics)} ta mavzu</b> tayyor, har biri taxminan {size} bet.\n"
         "Reja har bir mavzu uchun avtomatik tuziladi.\n\n"
@@ -2365,6 +2395,15 @@ async def pay_admin_decision(update, context):
         await query.message.reply_text("ℹ️ #%d allaqachon ko'rilgan." % tid)
         return MENU
     if ok:
+        try:
+            import konspekt
+            konspekt.install(application, {
+                "safe_answer": _safe_answer, "bottom_menu": bottom_menu, "payments": payments, "is_free": _is_free,
+                "labels": set(BOTTOM_LABELS.keys()) - {konspekt.LABEL},
+                "log_work": lambda uid, kind, topic, fname: storage.log_work(uid, kind, topic, fname)})
+        except Exception:  # noqa: BLE001
+            log.exception("Qo'l konspektini ulab bo'lmadi")
+
         try:
             import income
             asyncio.create_task(income.record_approved(context.bot, dict(res)))
@@ -3027,6 +3066,23 @@ async def _generate(update, context, plan, use_images, via_message=None, img_tar
         img_target=img_target, **kwargs))
 
 
+async def _send_doc_retry(bot, chat_id, path, caption):
+    """Faylni yuboradi; Telegram «ko'p yuborildi» (RetryAfter) desa kutib qayta urinadi."""
+    from telegram.error import RetryAfter
+    for attempt in range(4):
+        try:
+            with open(path, "rb") as f:
+                await bot.send_document(chat_id=chat_id, document=InputFile(f, filename=os.path.basename(path)),
+                                        caption=caption, read_timeout=120, write_timeout=300)
+            return True
+        except RetryAfter as exc:
+            await asyncio.sleep(float(getattr(exc, "retry_after", 3)) + 1)
+        except Exception:  # noqa: BLE001
+            log.warning("Fayl yuborilmadi (%d-urinish)", attempt + 1, exc_info=True)
+            await asyncio.sleep(2)
+    return False
+
+
 async def _generate_batch_inner(update, context, use_images, img_n, via_message=None):
     """Bir nechta mavzu: parallel tayyorlaydi va hammasini bitta ZIP qilib yuboradi."""
     user = update.effective_user
@@ -3069,14 +3125,25 @@ async def _generate_batch_inner(update, context, use_images, img_n, via_message=
 
     n = len(topics)
     label = KIND_TITLES.get(kind, kind)
+    mode_sep = (context.user_data.get("batch_mode") or ("sep" if n <= 5 else "zip")) == "sep"
+    _where = ("Har bir ish tayyor bo'lishi bilan alohida fayl bo'lib yuboriladi."
+              if mode_sep else "Hammasi tayyor bo'lgach bitta ZIP fayl bo'lib yuboriladi.")
     status = await context.bot.send_message(
         chat_id=chat_id,
         text=(
             f"\u23f3 <b>{n} ta ish tayyorlanmoqda...</b>\n"
-            "Hammasi tayyor bo'lgach bitta ZIP fayl bo'lib yuboriladi (taxminan 2-5 daqiqa)."
+            f"{_where} (taxminan 2-8 daqiqa)"
         ),
         parse_mode=ParseMode.HTML,
     )
+    _themes = []
+    if kind == "prezentatsiya":
+        _keys = list(make_pptx.THEMES.keys())
+        _first = context.user_data.get("theme") if context.user_data.get("theme") in _keys else (_keys[0] if _keys else None)
+        _rest = [k for k in _keys if k != _first]
+        random.shuffle(_rest)
+        _cycle = ([_first] if _first else []) + _rest
+        _themes = [_cycle[i % len(_cycle)] for i in range(n)] if _cycle else []
 
     base_stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S") + "_%d" % (user.id % 100000)
     stamps = [f"{base_stamp}_{i + 1:02d}" for i in range(n)]
@@ -3103,6 +3170,15 @@ async def _generate_batch_inner(update, context, use_images, img_n, via_message=
                         imageguard.ensure_doc_images, data, img_n, config.IMG_DIR, stamps[i]), timeout=80)
                 except Exception:  # noqa: BLE001
                     log.warning("Ommaviy: rasmlarni to'ldirib bo'lmadi", exc_info=True)
+            if kind == "prezentatsiya":
+                if _themes:
+                    data["theme"] = _themes[i]
+                if use_images:
+                    try:
+                        await asyncio.wait_for(asyncio.to_thread(
+                            slide_photos.fill_all, data, config.IMG_DIR, stamps[i]), timeout=150)
+                    except Exception:  # noqa: BLE001
+                        log.warning("Ommaviy: slayd rasmlari qo'shilmadi", exc_info=True)
             path = await asyncio.wait_for(asyncio.to_thread(_save_file, data, kind), timeout=90)
             _tt = (info or {}).get("titul")
             if _tt:
@@ -3112,6 +3188,14 @@ async def _generate_batch_inner(update, context, use_images, img_n, via_message=
                     log.warning("Ommaviy: titulni qo'shib bo'lmadi", exc_info=True)
             if _script:
                 await asyncio.to_thread(uzscript.convert_file, path, _script)
+            if mode_sep:
+                sent = await _send_doc_retry(
+                    context.bot, chat_id, path,
+                    "\u2705 %d/%d \u2014 %s" % (i + 1, n, topic[:150]))
+                if not sent:
+                    return {"ok": False, "error": "Faylni yuborib bo'lmadi. Qayta urinib ko'ring."}
+                _DELIVERED[user.id] = min(n, _DELIVERED.get(user.id, 0) + 1)
+                return {"ok": True, "path": path, "sent": True}
             return {"ok": True, "path": path}
         except asyncio.CancelledError:
             ai_engine.cancel_current()
@@ -3127,7 +3211,7 @@ async def _generate_batch_inner(update, context, use_images, img_n, via_message=
                 f"\u2705 tayyor: {s['ok']}   \U0001f504 yozilmoqda: {s['run']}   "
                 f"\u23f8 navbatda: {s['wait']}   \u274c xato: {s['fail']}\n"
                 f"\U0001f552 {batch.fmt_elapsed(s['elapsed'])}\n\n"
-                "<i>Hammasi tugagach bitta ZIP fayl yuboriladi.</i>",
+                + ("<i>Har biri tayyor bo'lishi bilan yuboriladi.</i>" if mode_sep else "<i>Hammasi tugagach bitta ZIP fayl yuboriladi.</i>"),
                 parse_mode=ParseMode.HTML,
             )
         except Exception:  # noqa: BLE001
@@ -3139,7 +3223,10 @@ async def _generate_batch_inner(update, context, use_images, img_n, via_message=
         )
         ok_items = [(i, r) for i, r in enumerate(results) if r and r.get("ok")]
 
-        if ok_items:
+        if ok_items and mode_sep:
+            for i, r in ok_items:
+                storage.log_work(user.id, kind, topics[i], os.path.basename(r["path"]))
+        if ok_items and not mode_sep:
             files = [
                 (f"{i + 1:02d}_{batch.safe_name(topics[i])}{os.path.splitext(r['path'])[1]}", r["path"])
                 for i, r in ok_items
@@ -4317,6 +4404,12 @@ def main():
         except Exception:  # noqa: BLE001
             log.exception("Daromad hisobini ulab bo'lmadi")
 
+        try:
+            import myfiles
+            myfiles.install(application, {"safe_answer": _safe_answer})
+        except Exception:  # noqa: BLE001
+            log.exception("Buyurtmalarim bo'limini ulab bo'lmadi")
+
     app = (
         ApplicationBuilder().token(config.BOT_TOKEN).concurrent_updates(16)
         .request(HTTPXRequest(connection_pool_size=48, connect_timeout=20, read_timeout=40, write_timeout=40, pool_timeout=20))
@@ -4491,6 +4584,7 @@ def main():
     )
 
     app.add_handler(CallbackQueryHandler(pay_dispatch, pattern="^pay:"), group=-2)
+    app.add_handler(CallbackQueryHandler(batch_delivery_cb, pattern="^bd:"), group=-2)
     app.add_handler(CommandHandler(["balans", "narxlar", "tolovlar", "tasdiq", "rad", "buyurtmalar", "qaytar",
                                     "plus", "minus", "cheksiz", "cheksiz_ochir", "cheksizlar"],
                                    pay_dispatch), group=-2)

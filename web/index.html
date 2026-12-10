@@ -163,6 +163,9 @@ footer .f{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;ali
     <h2>📁 Mening ishlarim</h2>
     <p class="sub">Botda ham, saytda ham qilgan ishlaringiz shu yerda saqlanadi.</p>
     <div id="worksList"></div>
+    <h3 style="font-size:17px;margin:18px 0 8px">📦 Buyurtmalarim (barcha tayyor fayllar)</h3>
+    <p class="muted" style="margin:0 0 8px">Bot, sayt va ilovada tayyor bo'lgan hamma fayllar shu yerda doimiy saqlanadi.</p>
+    <div id="filesList"></div>
   </div>
 </section>
 
@@ -198,16 +201,23 @@ footer .f{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;ali
           <option value="amaliy">🔧 Amaliy ish</option>
           <option value="tezis">✍️ Tezis</option>
           <option value="prezentatsiya">📊 Prezentatsiya</option>
+          <option value="konspekt">✍️ Qo'l konspekti (2 000 so'm)</option>
         </select>
       </label>
       <label style="font-weight:700;font-size:14px">Fan
         <input id="orderSubject" type="text" placeholder="Masalan: Matematika, Fizika, Tarix" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
       </label>
       <label style="font-weight:700;font-size:14px"><span id="topicLabel">Mavzu</span>
-        <textarea id="orderTopic" rows="3" placeholder="Mavzuni yozing..." style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px"></textarea>
+        <textarea id="orderTopic" rows="4" placeholder="Mavzuni yozing. Bir nechta bo'lsa — har birini yangi qatorga (20 tagacha)." style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px"></textarea>
       </label>
       <label id="sizeRow" style="font-weight:700;font-size:14px">Hajm (bet / slayd) — <span id="sizeHint" class="muted"></span>
         <input id="orderSize" type="number" value="10" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
+      </label>
+      <label id="paperRow" class="hidden" style="font-weight:700;font-size:14px">Daftar turi
+        <select id="orderPaper" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
+          <option value="chiziq">📏 Chiziqli</option>
+          <option value="katak">▦ Katakli</option>
+        </select>
       </label>
       <div id="themeRow" class="hidden">
         <div style="font-weight:700;font-size:14px">🎨 Slayd dizayni <span class="muted" id="themeName"></span></div>
@@ -342,6 +352,18 @@ function showLoggedIn(user, isAdmin){
   document.getElementById("balansSec").classList.remove("hidden");
   loadPay();
   if(isAdmin){ document.getElementById("admin").classList.remove("hidden"); loadAdminSummary(); }
+}
+async function loadFiles(){
+  var el = document.getElementById("filesList");
+  if(!el) return;
+  try{
+    var d = await api("/my-files");
+    var f = d.files || [];
+    el.innerHTML = f.length ? "<div class='tablewrap'><table><tr><th>Sana</th><th>Nomi</th><th>Hajm</th><th></th></tr>" + f.map(function(x){
+      var kb = x.size ? (x.size > 1048576 ? (x.size/1048576).toFixed(1) + " MB" : Math.round(x.size/1024) + " KB") : "—";
+      return "<tr><td>" + (x.ts ? new Date(x.ts*1000).toLocaleDateString("uz-UZ") : "—") + "</td><td>" + esc((x.title || x.name).slice(0, 70)) + "<br><span class='muted'>" + esc(x.name) + "</span></td><td>" + kb + "</td><td><button type='button' class='go mfdl' data-id='" + esc(x.id) + "'>Yuklab olish ↓</button></td></tr>";
+    }).join("") + "</table></div>" : "<p class='muted'>Hozircha saqlangan fayl yo'q. Tayyor bo'lgan ishlaringiz shu yerda paydo bo'ladi.</p>";
+  }catch(e){ el.innerHTML = "<p class='muted'>Ro'yxatni yuklab bo'lmadi.</p>"; }
 }
 var worksTimer = null;
 async function loadWorks(){
@@ -503,7 +525,7 @@ function finishLogin(s){
   session = s.token; try{ localStorage.setItem("optimus_session", session); }catch(e){}
   try{ sessionStorage.removeItem("optimus_login"); }catch(e){}
   showLoggedIn(s.user, s.is_admin);
-  loadWorks();
+  loadWorks(); loadFiles();
   if(s.is_admin) loadAdmin("users");
   document.getElementById("myPanel").scrollIntoView({behavior:"smooth"});
 }
@@ -585,13 +607,15 @@ var ORDER_KINDS = {
   mustaqil: {label:"Mustaqil ish", min:10, max:30, topicLabel:"Mavzu", paid:true},
   amaliy: {label:"Amaliy ish", min:5, max:20, topicLabel:"Mavzu"},
   tezis: {label:"Tezis", min:3, max:10, topicLabel:"Mavzu"},
-  prezentatsiya: {label:"Prezentatsiya", min:10, max:30, topicLabel:"Mavzu", paid:true}
+  prezentatsiya: {label:"Prezentatsiya", min:10, max:30, topicLabel:"Mavzu", paid:true},
+  konspekt: {label:"Qo'l konspekti", min:2, max:6, topicLabel:"Mavzu", flat:2000}
 };
 function paidPrice(n){ n = Number(n) || 0; return n < 10 ? 0 : n <= 11 ? 3000 : n <= 17 ? 4000 : n <= 24 ? 5000 : n <= 30 ? 6000 : 0; }
 function updateSizeHint(){
   var k = document.getElementById("orderKind").value, cfg = ORDER_KINDS[k] || ORDER_KINDS.referat;
   var hint = cfg.min + "–" + cfg.max;
-  if(cfg.paid){ var pr = paidPrice(document.getElementById("orderSize").value); hint += pr ? " · narx: " + fmtMoney(pr) + " (bot balansidan)" : ""; }
+  if(cfg.flat){ hint += " bet · narx: " + fmtMoney(cfg.flat) + " (hajmdan qat'i nazar)"; }
+  else if(cfg.paid){ var pr = paidPrice(document.getElementById("orderSize").value); hint += pr ? " · narx: " + fmtMoney(pr) + " (bot balansidan)" : ""; }
   document.getElementById("sizeHint").textContent = hint;
 }
 var themeKey = "", themesLoaded = false;
@@ -627,6 +651,7 @@ function syncOrderKind(){
   var tr = document.getElementById("themeRow");
   if(tr){ if(k === "prezentatsiya"){ tr.classList.remove("hidden"); loadThemes(); } else tr.classList.add("hidden"); }
   var cfg = ORDER_KINDS[k] || ORDER_KINDS.referat;
+  var pr_ = document.getElementById("paperRow"); if(pr_){ if(k === "konspekt") pr_.classList.remove("hidden"); else pr_.classList.add("hidden"); }
   document.getElementById("topicLabel").textContent = cfg.topicLabel;
   var sizeRow = document.getElementById("sizeRow");
   sizeRow.classList.remove("hidden");
@@ -651,21 +676,24 @@ document.getElementById("orderSubmit").addEventListener("click", async function(
     return;
   }
   var kind = document.getElementById("orderKind").value;
-  var topic = document.getElementById("orderTopic").value.trim();
-  if(topic.length < 3){ document.getElementById("orderMsg").textContent = "Mavzuni yozing (kamida 3 belgi)."; return; }
+  var raw = document.getElementById("orderTopic").value;
+  var topics = raw.split(/\n+/).map(function(x){ return x.replace(/^\s*\d+[\.\)]\s*/, "").trim(); }).filter(function(x){ return x.length > 0; });
+  if(!topics.length || topics.some(function(x){ return x.length < 3; })){ document.getElementById("orderMsg").textContent = "Mavzuni yozing (har biri kamida 3 belgi)."; return; }
+  if(topics.length > 20){ document.getElementById("orderMsg").textContent = "Bir vaqtda 20 tagacha mavzu mumkin (hozir " + topics.length + " ta)."; return; }
   try{
     document.getElementById("orderMsg").textContent = "Yuborilmoqda...";
-    await api("/jobs", {method:"POST", body:{
-      kind: kind, topic: topic,
+    var res = await api("/jobs", {method:"POST", body:{
+      kind: kind, topics: topics,
       size: Number(document.getElementById("orderSize").value || 0),
       lang: document.getElementById("orderLang").value,
       subject: document.getElementById("orderSubject").value.trim(),
       student_name: document.getElementById("orderName").value.trim(),
       group_name: document.getElementById("orderGroup").value.trim(),
+      paper: kind === "konspekt" ? document.getElementById("orderPaper").value : "",
       theme: kind === "prezentatsiya" ? themeKey : ""
     }});
     document.getElementById("orderTopic").value = "";
-    document.getElementById("orderMsg").textContent = "✅ Buyurtma qabul qilindi! Ish pullik bo\'lsa, summa botdagi balansingizdan yechiladi. Balans yetmasa, bot sizga yozadi. Tayyor fayl shu yerda chiqadi.";
+    document.getElementById("orderMsg").textContent = "✅ " + (res.count > 1 ? res.count + " ta buyurtma qabul qilindi (har biri alohida fayl)." : "Buyurtma qabul qilindi!") + " Summa balansingizdan yechiladi. Balans yetmasa, «Balansni to\'ldirish» bo\'limidan to\'ldiring. Tayyor fayllar «Mening ishlarim» va «Buyurtmalarim» da chiqadi.";
     loadWorks();
     document.getElementById("myPanel").scrollIntoView({behavior:"smooth"});
   }catch(e){ document.getElementById("orderMsg").textContent = "Xato: " + e.message; }
@@ -676,6 +704,9 @@ document.addEventListener("click", async function(ev){
   if(t.classList.contains("dlbtn")){
     try{ var d = await api("/jobs/" + encodeURIComponent(t.dataset.id) + "/download-link", {method:"POST", body:{}}); window.location.href = d.url; }
     catch(e){ alert(e.message); }
+  } else if(t.classList.contains("mfdl")){
+    try{ var d2 = await api("/myfiles/" + encodeURIComponent(t.dataset.id) + "/download-link", {method:"POST", body:{}}); window.location.href = d2.url; }
+    catch(e){ alert(e.message); }
   } else if(t.classList.contains("retrybtn")){
     try{ await api("/jobs/" + encodeURIComponent(t.dataset.id) + "/retry", {method:"POST", body:{}}); loadWorks(); }
     catch(e){ alert(e.message); }
@@ -685,7 +716,7 @@ document.addEventListener("click", async function(ev){
   if(session){
     api("/me").then(function(d){
       showLoggedIn(d.user, d.is_admin);
-      loadWorks();
+      loadWorks(); loadFiles();
       if(d.is_admin) loadAdmin("users");
     }).catch(function(){ session = ""; try{ localStorage.removeItem("optimus_session"); }catch(e){} });
   }

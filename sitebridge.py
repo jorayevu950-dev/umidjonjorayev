@@ -39,7 +39,7 @@ _cfg = {"generate": None, "is_free": None, "paid_kinds": (), "price_for": None,
 _inflight = set()
 _lock = threading.Lock()
 
-DOC_KINDS = {"referat", "mustaqil", "amaliy", "tezis", "maqola"}
+DOC_KINDS = {"referat", "mustaqil", "amaliy", "tezis", "maqola", "konspekt"}
 SLIDE_KINDS = {"prezentatsiya"}
 
 
@@ -219,6 +219,8 @@ def _info(meta):
         out["fan"] = meta["subject"]
     if meta.get("theme"):
         out["theme"] = str(meta["theme"])
+    if meta.get("paper"):
+        out["paper"] = str(meta["paper"])
     return out
 
 
@@ -261,13 +263,16 @@ async def _process(job):
         await asyncio.to_thread(_set, jid, status="failed", finished_at=_now(),
                                 error="Bu xizmat saytda mavjud emas. Botdan foydalaning.")
         return
-    paid = bot_kind in set(_cfg.get("paid_kinds") or ())
+    is_kons = bot_kind == "konspekt"
+    paid = is_kons or bot_kind in set(_cfg.get("paid_kinds") or ())
     free = bool(_cfg["is_free"](uid)) if _cfg.get("is_free") else False
     try:
         size = int(job.get("size") or 0)
     except (TypeError, ValueError):
         size = 0
-    if paid:
+    if is_kons:
+        size = max(2, min(6, size or 3))
+    elif paid:
         size = max(10, min(30, size or 10))      # botdagi pullik ishlar 10–30
     order = ""
     price = 0
@@ -275,7 +280,7 @@ async def _process(job):
     path = None
     try:
         if paid and not free:
-            price = int(_cfg["price_for"](size))
+            price = int(_cfg["konspekt_price"]) if is_kons and _cfg.get("konspekt_price") else int(_cfg["price_for"](size))
             order = _cfg["reserve"](uid, price, 1)
             if order is None:
                 try:
@@ -297,7 +302,8 @@ async def _process(job):
         path, _note = await asyncio.wait_for(
             asyncio.to_thread(_cfg["generate"], bot_kind, topic, info, size, lang), JOB_TIMEOUT)
         name = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(path))[:80] or "ish"
-        ctype = ("application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        ctype = ("application/pdf" if name.lower().endswith(".pdf") else
+                 "application/vnd.openxmlformats-officedocument.presentationml.presentation"
                  if name.lower().endswith(".pptx") else
                  "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
         with open(path, "rb") as f:

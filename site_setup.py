@@ -45,6 +45,14 @@ def install(B, application):
 
     # ------------------------------------------------------------------ fayl yaratish (Telegramsiz)
     def generate(kind, topic, info, size, lang):
+        if kind == "konspekt":
+            import konspekt
+            pdf, _n = konspekt.build(topic, (info or {}).get("fan") or "Fan", int(size or 3), lang or "uz",
+                                     (info or {}).get("paper") or "chiziq")
+            pth = os.path.join(B.config.OUT_DIR, "konspekt_%s.pdf" % datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
+            with open(pth, "wb") as fh:
+                fh.write(pdf)
+            return pth, ""
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S") + "_site%d" % (int(time.time() * 1000) % 100000)
         B.ai_engine.progress_new()
         B.ai_engine.progress_reset("reja va bo'limlar tuzilmoqda")
@@ -118,7 +126,8 @@ def install(B, application):
         generate=generate, is_free=B._is_free, paid_kinds=tuple(B.payments.PAID_KINDS),
         price_for=B.payments.price_for, reserve=B.payments.reserve, settle=B.payments.settle,
         get_balance=B.payments.get_balance, active_orders=getattr(B, "_ACTIVE_ORDERS", None),
-        send_file=send_file, send_text=send_text, notify_admin=notify_admin, log_work=log_work)
+        send_file=send_file, send_text=send_text, notify_admin=notify_admin, log_work=log_work,
+        konspekt_price=__import__("konspekt").PRICE)
 
     # ------------------------------------------------------------------ saytga kirish tasdiqlash
     async def login_start(update, context):
