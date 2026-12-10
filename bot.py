@@ -206,6 +206,7 @@ BOTTOM_LABELS = {
     "🔵 🎓 Kurs ishi / loyiha": "kurs",
     "✍️ Qo'l konspekti": "konspekt",
     "📦 Buyurtmalarim": "orders",
+    "🔄 Fayl konvertor": "convert",
     "🧰 Qo'shimcha xizmatlar": "extra",
     "🌐 Sayt": "site",
     "📱 Ilova (Android)": "app",
@@ -232,6 +233,7 @@ EXTRA_LABELS = (
     "📁 Mening ishlarim",
     "ℹ️ Yordam",
     "📋 Obyektivka",
+    "🔄 Fayl konvertor",
     "⬅️ Orqaga",
 )
 
@@ -820,7 +822,7 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return MENU
 
-    if action in ("konspekt", "orders"):
+    if action in ("konspekt", "orders", "convert"):
         return MENU                      # alohida modullar (konspekt.py / myfiles.py) qayta ishlaydi
 
     context.user_data.clear()
@@ -4403,6 +4405,20 @@ def main():
                 "log_work": lambda uid, kind, topic, fname: storage.log_work(uid, kind, topic, fname)})
         except Exception:  # noqa: BLE001
             log.exception("Qo'l konspektini ulab bo'lmadi")
+
+        try:
+            import broadcast
+            broadcast.install(application, {"admin_id": _admin_id})
+        except Exception:  # noqa: BLE001
+            log.exception("Ommaviy xabar bo'limini ulab bo'lmadi")
+
+        try:
+            import convert
+            convert.install(application, {
+                "safe_answer": _safe_answer, "bottom_menu": bottom_menu, "payments": payments, "is_free": _is_free,
+                "admin_id": _admin_id, "labels": set(BOTTOM_LABELS.keys()) - {convert.LABEL}})
+        except Exception:  # noqa: BLE001
+            log.exception("Fayl konvertorni ulab bo'lmadi")
 
         try:
             import myfiles
