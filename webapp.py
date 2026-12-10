@@ -12,6 +12,7 @@ Railway Variables (hammasi ixtiyoriy, bot allaqachon bilganlarini o'zi oladi):
    SITE_PUBLIC_URL - sayt manzili, masalan https://optimus.up.railway.app (bo'lmasa so'rovdan olinadi)
    PORT            - Railway o'zi beradi
 """
+import base64
 import hashlib
 import hmac
 import json
@@ -38,7 +39,10 @@ CODE_TTL = 10 * 60
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
 JOB_KINDS = {"referat": (5, 25), "mustaqil": (10, 30), "amaliy": (5, 20),
-             "tezis": (3, 10), "prezentatsiya": (10, 30), "konspekt": (2, 6)}
+             "tezis": (3, 10), "prezentatsiya": (10, 30), "konspekt": (2, 6),
+             "misol": (1, 1), "kurs": (1, 1), "test": (5, 40)}
+SINGLE_KINDS = ("misol", "kurs")
+SOLVE_CODES = ("oliymat", "matqar", "nazmex", "fizika", "inform", "other")
 ACTIVE = ("pending", "working", "need_payment")
 MAX_ACTIVE_JOBS = 25
 MAX_JOBS_PER_DAY = 60
@@ -385,7 +389,6 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         return 200, {"payments": rows or []}
 
     if path == "/topup" and method == "POST":
-        import base64
         b = jbody(limit=8_000_000)
         try:
             amount = int(float(b.get("amount")))
@@ -424,7 +427,7 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         return 200, {"ok": True, "id": tid}
 
     if path == "/jobs" and method == "POST":
-        b = jbody()
+        b = jbody(limit=8_000_000)
         kind = str(b.get("kind") or "")
         if kind not in JOB_KINDS:
             raise ApiError(400, "Noto'g'ri xizmat turi")
@@ -439,7 +442,7 @@ def handle_api(method, path, query, headers, body_bytes, ip):
             if t.lower() not in seen:
                 seen.add(t.lower())
                 uniq.append(t)
-        topics = uniq[:MAX_BATCH]
+        topics = uniq[:1] if kind in SINGLE_KINDS else uniq[:MAX_BATCH]
         if not topics:
             raise ApiError(400, "Mavzuni yozing")
         for t in topics:
@@ -454,6 +457,49 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         meta = {k: (str(b.get(k) or "")[:100] or None) for k in ("student_name", "group_name", "subject")}
         if kind == "konspekt":
             meta["paper"] = "katak" if b.get("paper") == "katak" else "chiziq"
+        if kind == "test":
+            meta["mode"] = "ochiq" if b.get("mode") == "ochiq" else "test"
+        if kind == "misol":
+            code = str(b.get("solve_code") or "")
+            if code not in SOLVE_CODES:
+                raise ApiError(400, "Fanni tanlang")
+            if code == "other" and not meta.get("subject"):
+                raise ApiError(400, "Fan nomini yozing")
+            prob = str(b.get("problem") or "").strip()[:4000]
+            meta.update(solve_code=code, problem=prob or None, tool=str(b.get("tool") or "auto")[:20],
+                        sample=str(b.get("sample") or "").strip()[:4000] or None)
+            photo = b.get("photo")
+            if photo:
+                try:
+                    raw = base64.b64decode(str(photo), validate=False)
+                except Exception:  # noqa: BLE001
+                    raise ApiError(400, "Rasm o'qilmadi")
+                if len(raw) > MAX_UPLOAD:
+                    raise ApiError(413, "Rasm 5 MB dan oshmasin")
+                if raw[:3] == b"\xff\xd8\xff":
+                    mime, ext = "image/jpeg", "jpg"
+                elif raw[:8] == b"\x89PNG\r\n\x1a\n":
+                    mime, ext = "image/png", "png"
+                else:
+                    raise ApiError(400, "Rasm JPG yoki PNG bo'lsin")
+                up = CFG.get("upload_fn")
+                if not up:
+                    raise ApiError(503, "Rasm yuklash hozircha ishlamaydi")
+                key = "in/%d/%s.%s" % (tg, secrets.token_hex(8), ext)
+                up(key, raw, mime)
+                meta["photo_key"] = key
+            if not prob and not meta.get("photo_key"):
+                raise ApiError(400, "Masalani yozing yoki rasmini yuklang")
+        if kind == "kurs":
+            fan = str(b.get("subject") or "").strip()
+            sample = str(b.get("sample") or "").strip()[:6000]
+            if len(fan) < 2:
+                raise ApiError(400, "Fan nomini yozing")
+            if len(sample) < 20:
+                raise ApiError(400, "Namuna matnini yuboring (kamida 20 belgi)")
+            meta.update(kurs_kind="loyiha" if b.get("kurs_kind") == "loyiha" else "ish",
+                        area=b.get("area") if b.get("area") in ("calc", "it", "theory") else "calc",
+                        task=str(b.get("task") or "").strip()[:8000] or None, sample=sample)
         theme = str(b.get("theme") or "")
         keys = [t["key"] for t in theme_list()]
         if kind == "prezentatsiya" and theme and theme not in keys:
@@ -597,7 +643,7 @@ class Handler(BaseHTTPRequestHandler):
             body = b""
             if method == "POST":
                 n = int(hdrs.get("content-length") or 0)
-                if n > (8_000_000 if path == "/api/topup" else 20000):
+                if n > (8_000_000 if path in ("/api/topup", "/api/jobs") else 20000):
                     return self._json(413, {"error": "So'rov juda katta"})
                 body = self.rfile.read(n) if n else b""
             ip = client_ip(hdrs, self.client_address[0])

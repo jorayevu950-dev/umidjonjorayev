@@ -202,6 +202,9 @@ footer .f{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;ali
           <option value="tezis">✍️ Tezis</option>
           <option value="prezentatsiya">📊 Prezentatsiya</option>
           <option value="konspekt">✍️ Qo'l konspekti (2 000 so'm)</option>
+          <option value="misol">🧮 Misol / masala yechish</option>
+          <option value="kurs">🎓 Kurs ishi / loyiha</option>
+          <option value="test">📝 Savol va test</option>
         </select>
       </label>
       <label style="font-weight:700;font-size:14px">Fan
@@ -213,6 +216,59 @@ footer .f{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;ali
       <label id="sizeRow" style="font-weight:700;font-size:14px">Hajm (bet / slayd) — <span id="sizeHint" class="muted"></span>
         <input id="orderSize" type="number" value="10" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
       </label>
+      <div id="solveRows" class="hidden"><div style="display:grid;gap:12px">
+        <label style="font-weight:700;font-size:14px">Fan
+          <select id="solveCode" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
+            <option value="oliymat">Oliy matematika (8 000 – 13 000 so'm)</option>
+            <option value="matqar">Materiallar qarshiligi (13 000 – 18 000 so'm)</option>
+            <option value="nazmex">Nazariy mexanika (13 000 – 18 000 so'm)</option>
+            <option value="fizika">Fizika (8 000 so'm)</option>
+            <option value="inform">Informatika (dastur) </option>
+            <option value="other">Boshqa fan (8 000 so'm) — fan nomini yuqoridagi «Fan» maydoniga yozing</option>
+          </select>
+        </label>
+        <label style="font-weight:700;font-size:14px">Masala matni <span class="muted">(yoki rasmini yuklang)</span>
+          <textarea id="solveProblem" rows="4" placeholder="Masalani yozing" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px"></textarea>
+        </label>
+        <label style="font-weight:700;font-size:14px">Masala rasmi <span class="muted">(ixtiyoriy, JPG/PNG)</span>
+          <input id="solvePhoto" type="file" accept="image/*" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
+        </label>
+        <label style="font-weight:700;font-size:14px">Namuna yechim <span class="muted">(ixtiyoriy)</span>
+          <textarea id="solveSample" rows="3" placeholder="O'qituvchi namunasi bo'lsa, shu yerga yozing" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px"></textarea>
+        </label>
+        <p class="muted">Narx qiyinchilikka qarab aniqlanadi va yechilgandan keyin balansdan yechiladi. Javob PDF (nazariy mexanikada Word) bo'lib chiqadi.</p>
+      </div></div>
+      <div id="kursRows" class="hidden"><div style="display:grid;gap:12px">
+        <label style="font-weight:700;font-size:14px">Turi
+          <select id="kursKind" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
+            <option value="ish">Kurs ishi (60 000 so'm)</option>
+            <option value="loyiha">Kurs loyihasi (90 000 so'm)</option>
+          </select>
+        </label>
+        <label style="font-weight:700;font-size:14px">Amaliy qism
+          <select id="kursArea" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
+            <option value="calc">Hisob-kitobli</option>
+            <option value="it">Dasturlash (IT)</option>
+            <option value="theory">Nazariy (huquq, iqtisod...)</option>
+          </select>
+        </label>
+        <label style="font-weight:700;font-size:14px">Topshiriq (zadaniya) <span class="muted">(ixtiyoriy, matn)</span>
+          <textarea id="kursTask" rows="3" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px"></textarea>
+        </label>
+        <label style="font-weight:700;font-size:14px">Namuna <span class="muted">(majburiy: shu fandagi tayyor ish matni, kamida 20 belgi)</span>
+          <textarea id="kursSample" rows="4" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px"></textarea>
+        </label>
+        <p class="muted">Tayyorlash 8–15 daqiqa. Natija Word fayl (IT bo'lsa ZIP). Chizmali (DXF) kurs ishi hozircha faqat botda.</p>
+      </div></div>
+      <div id="testRows" class="hidden"><div style="display:grid;gap:12px">
+        <label style="font-weight:700;font-size:14px">Turi
+          <select id="testMode" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
+            <option value="test">Test (A, B, C, D variantlar)</option>
+            <option value="ochiq">Ochiq savollar (javob bilan)</option>
+          </select>
+        </label>
+        <p class="muted">Savollar soni — pastdagi «Hajm» maydonida (5–40). Javoblar fayl oxirida.</p>
+      </div></div>
       <label id="paperRow" class="hidden" style="font-weight:700;font-size:14px">Daftar turi
         <select id="orderPaper" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
           <option value="chiziq">📏 Chiziqli</option>
@@ -608,12 +664,15 @@ var ORDER_KINDS = {
   amaliy: {label:"Amaliy ish", min:5, max:20, topicLabel:"Mavzu"},
   tezis: {label:"Tezis", min:3, max:10, topicLabel:"Mavzu"},
   prezentatsiya: {label:"Prezentatsiya", min:10, max:30, topicLabel:"Mavzu", paid:true},
-  konspekt: {label:"Qo'l konspekti", min:2, max:6, topicLabel:"Mavzu", flat:2000}
+  konspekt: {label:"Qo'l konspekti", min:2, max:6, topicLabel:"Mavzu", flat:2000},
+  misol: {label:"Misol yechish", min:1, max:1, topicLabel:"Mavzu (masalan: Cho'zilish-siqilish)", nosize:true, single:true},
+  kurs: {label:"Kurs ishi", min:1, max:1, topicLabel:"Mavzu", nosize:true, single:true},
+  test: {label:"Savol va test", min:5, max:40, topicLabel:"Mavzu", unit:"savol"}
 };
 function paidPrice(n){ n = Number(n) || 0; return n < 10 ? 0 : n <= 11 ? 3000 : n <= 17 ? 4000 : n <= 24 ? 5000 : n <= 30 ? 6000 : 0; }
 function updateSizeHint(){
   var k = document.getElementById("orderKind").value, cfg = ORDER_KINDS[k] || ORDER_KINDS.referat;
-  var hint = cfg.min + "–" + cfg.max;
+  var hint = cfg.min + "–" + cfg.max + (cfg.unit ? " " + cfg.unit : "");
   if(cfg.flat){ hint += " bet · narx: " + fmtMoney(cfg.flat) + " (hajmdan qat'i nazar)"; }
   else if(cfg.paid){ var pr = paidPrice(document.getElementById("orderSize").value); hint += pr ? " · narx: " + fmtMoney(pr) + " (bot balansidan)" : ""; }
   document.getElementById("sizeHint").textContent = hint;
@@ -654,11 +713,33 @@ function syncOrderKind(){
   var pr_ = document.getElementById("paperRow"); if(pr_){ if(k === "konspekt") pr_.classList.remove("hidden"); else pr_.classList.add("hidden"); }
   document.getElementById("topicLabel").textContent = cfg.topicLabel;
   var sizeRow = document.getElementById("sizeRow");
-  sizeRow.classList.remove("hidden");
+  if(cfg.nosize) sizeRow.classList.add("hidden"); else sizeRow.classList.remove("hidden");
+  [["solveRows","misol"],["kursRows","kurs"],["testRows","test"]].forEach(function(p){
+    var el = document.getElementById(p[0]); if(el){ if(k === p[1]) el.classList.remove("hidden"); else el.classList.add("hidden"); }
+  });
+  var tp = document.getElementById("orderTopic"); tp.rows = cfg.single ? 2 : 4;
   var sz = document.getElementById("orderSize");
   sz.min = cfg.min; sz.max = cfg.max;
   if(!sz.value || Number(sz.value) < cfg.min || Number(sz.value) > cfg.max) sz.value = cfg.min;
   updateSizeHint();
+}
+function readPhoto(file){
+  return new Promise(function(resolve, reject){
+    var fr = new FileReader();
+    fr.onerror = function(){ reject(new Error("Rasm o'qilmadi")); };
+    fr.onload = function(){
+      var img = new Image();
+      img.onerror = function(){ reject(new Error("Rasm formati noto'g'ri (JPG yoki PNG)")); };
+      img.onload = function(){
+        var m = 1800, r = Math.min(1, m / Math.max(img.width, img.height));
+        var c = document.createElement("canvas"); c.width = Math.round(img.width * r); c.height = Math.round(img.height * r);
+        var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL("image/jpeg", 0.88).split(",")[1]);
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
 }
 document.getElementById("orderSize").addEventListener("input", function(){ updateSizeHint(); });
 document.getElementById("orderKind").addEventListener("change", syncOrderKind);
@@ -679,10 +760,30 @@ document.getElementById("orderSubmit").addEventListener("click", async function(
   var raw = document.getElementById("orderTopic").value;
   var topics = raw.split(/\n+/).map(function(x){ return x.replace(/^\s*\d+[\.\)]\s*/, "").trim(); }).filter(function(x){ return x.length > 0; });
   if(!topics.length || topics.some(function(x){ return x.length < 3; })){ document.getElementById("orderMsg").textContent = "Mavzuni yozing (har biri kamida 3 belgi)."; return; }
+  var scfg = ORDER_KINDS[kind] || {};
+  if(scfg.single && topics.length > 1){ document.getElementById("orderMsg").textContent = "Bu xizmatda bir buyurtmaga bitta mavzu."; return; }
   if(topics.length > 20){ document.getElementById("orderMsg").textContent = "Bir vaqtda 20 tagacha mavzu mumkin (hozir " + topics.length + " ta)."; return; }
   try{
     document.getElementById("orderMsg").textContent = "Yuborilmoqda...";
-    var res = await api("/jobs", {method:"POST", body:{
+    var extra = {};
+    if(kind === "misol"){
+      extra.solve_code = document.getElementById("solveCode").value;
+      extra.problem = document.getElementById("solveProblem").value.trim();
+      extra.sample = document.getElementById("solveSample").value.trim();
+      var pf = document.getElementById("solvePhoto").files[0];
+      if(pf) extra.photo = await readPhoto(pf);
+      if(!extra.problem && !extra.photo){ document.getElementById("orderMsg").textContent = "Masalani yozing yoki rasmini yuklang."; return; }
+    } else if(kind === "kurs"){
+      extra.kurs_kind = document.getElementById("kursKind").value;
+      extra.area = document.getElementById("kursArea").value;
+      extra.task = document.getElementById("kursTask").value.trim();
+      extra.sample = document.getElementById("kursSample").value.trim();
+      if(document.getElementById("orderSubject").value.trim().length < 2){ document.getElementById("orderMsg").textContent = "Fan nomini yozing."; return; }
+      if(extra.sample.length < 20){ document.getElementById("orderMsg").textContent = "Namuna matnini yozing (kamida 20 belgi)."; return; }
+    } else if(kind === "test"){
+      extra.mode = document.getElementById("testMode").value;
+    }
+    var res = await api("/jobs", {method:"POST", body:Object.assign({
       kind: kind, topics: topics,
       size: Number(document.getElementById("orderSize").value || 0),
       lang: document.getElementById("orderLang").value,
@@ -691,7 +792,7 @@ document.getElementById("orderSubmit").addEventListener("click", async function(
       group_name: document.getElementById("orderGroup").value.trim(),
       paper: kind === "konspekt" ? document.getElementById("orderPaper").value : "",
       theme: kind === "prezentatsiya" ? themeKey : ""
-    }});
+    }, extra)});
     document.getElementById("orderTopic").value = "";
     document.getElementById("orderMsg").textContent = "✅ " + (res.count > 1 ? res.count + " ta buyurtma qabul qilindi (har biri alohida fayl)." : "Buyurtma qabul qilindi!") + " Summa balansingizdan yechiladi. Balans yetmasa, «Balansni to\'ldirish» bo\'limidan to\'ldiring. Tayyor fayllar «Mening ishlarim» va «Buyurtmalarim» da chiqadi.";
     loadWorks();

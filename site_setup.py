@@ -120,6 +120,161 @@ def install(B, application):
                         "default": key == B.make_pptx.DEFAULT_THEME})
         return out
 
+
+    # ------------------------------------------------------------------ misol / kurs ishi / test (sayt)
+    import threading as _th
+    _KURS_LOCK = _th.Lock()          # kurs.py umumiy holatdan foydalanadi: bir vaqtda bitta ish
+
+    def _stor_get(key):
+        import myfiles
+        return myfiles.download(key)
+
+    def _read_photo_text(raw):
+        text = ""
+        try:
+            import visionread
+            text = (visionread.read_text(raw) or "").strip()
+        except Exception:  # noqa: BLE001
+            text = ""
+        if len(text) < 5:
+            try:
+                text = (B.tools.image_to_text(raw) or "").strip()
+            except Exception:  # noqa: BLE001
+                text = ""
+        return text
+
+    def quote(kind, topic, info, lang):
+        """(narx, holat). Misolda narx qiyinchilikka bog'liq, shuning uchun avval yechiladi."""
+        m = (info or {}).get("_meta") or {}
+        if kind == "test":
+            return 0, None
+        if kind == "kurs":
+            import kurs
+            return int(kurs.price({"kind": m.get("kurs_kind") or "ish", "draw": False})), None
+        code = m.get("solve_code") or "oliymat"
+        subject = (m.get("subject") or "Boshqa fan") if code == "other" else B.SUBJECT_NAMES.get(code, "Matematika")
+        photo = _stor_get(m["photo_key"]) if m.get("photo_key") else None
+        problem = (m.get("problem") or "").strip()
+        if photo and len(problem) < 5:
+            problem = _read_photo_text(photo)
+        if len(problem) < 5:
+            raise ValueError("Masala matni o'qilmadi")
+        if code == "inform":
+            res = B.informatika.solve(m.get("tool") or "auto", problem, topic, lang)
+        else:
+            res = B.ai_engine.ai_solve(subject, (("Mavzu: " + topic + "\n") if topic else "") + problem,
+                                       (m.get("sample") or ""), lang)
+        if code == "matqar":
+            try:
+                bm = B.beams.analyze(problem, photo)
+            except Exception:  # noqa: BLE001
+                bm = None
+            if bm:
+                res["beam"] = bm
+                res["steps"] = bm["steps"]
+                res["final"] = bm["final"]
+                res["table"] = bm["rows"]
+        price = B.solve_price(code, res.get("difficulty") or "o'rtacha")
+        return int(price), {"res": res, "photo": photo, "problem": problem, "subject": subject, "code": code}
+
+    def _out(name):
+        return os.path.join(B.config.OUT_DIR, "%s_%s" % (datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f"), name))
+
+    def gen_misol(topic, info, lang):
+        stt = info["_state"]
+        ui = "ru" if lang == "ru" else None
+        if stt["code"] == "nazmex":
+            import nazmex
+            nz = nazmex.solve(stt["problem"], topic, "rus tilida" if lang == "ru" else "o'zbek tilida")
+            data = nazmex.build_docx(nz, stt["photo"], None, "ru" if lang == "ru" else "uz")
+            pth = _out("nazariy_mexanika_yechim.docx")
+        else:
+            data = B._solve_pdf(stt["subject"], topic, stt["photo"], stt["res"], ui)
+            pth = _out("misol_yechimi.pdf")
+        with open(pth, "wb") as fh:
+            fh.write(data)
+        return pth
+
+    def gen_kurs(topic, info, lang):
+        import kurs
+        m = info.get("_meta") or {}
+        st = {"kind": m.get("kurs_kind") or "ish", "fan": (info.get("fan") or m.get("subject") or ""),
+              "area": m.get("area") or "calc", "draw": False, "ui": "ru" if lang == "ru" else "uz"}
+        with _KURS_LOCK:
+            res = kurs.generate(m.get("task") or "", m.get("sample") or "", topic, st)
+        if res.get("files"):
+            import io
+            import zipfile
+            zb = io.BytesIO()
+            with zipfile.ZipFile(zb, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("kurs_ishi.docx", res["docx"])
+                for nm, content in res["files"]:
+                    z.writestr(nm, content)
+            pth, data = _out("kurs_ishi.zip"), zb.getvalue()
+        else:
+            pth, data = _out("kurs_ishi.docx"), res["docx"]
+        with open(pth, "wb") as fh:
+            fh.write(data)
+        return pth
+
+    def gen_test(topic, info, size, lang):
+        import docx
+        from docx.shared import Pt
+        m = info.get("_meta") or {}
+        ochiq = m.get("mode") == "ochiq"
+        n = max(5, min(40, int(size or 10)))
+        fan = info.get("fan") or ""
+        L = "rus tilida" if lang == "ru" else "o'zbek tilida"
+        if ochiq:
+            shape = '{"items":[{"q":"savol","a":"qisqa aniq javob"}]}'
+            what = "%d ta ochiq savol va har biriga qisqa javob" % n
+        else:
+            shape = '{"items":[{"q":"savol","o":["variant 1","variant 2","variant 3","variant 4"],"a":0}]}'
+            what = ("%d ta test savoli: har birida 4 ta variant, bittasi to'g'ri; a — to'g'ri variantning raqami (0 dan 3 gacha). "
+                    "To'g'ri javoblar joylashuvi aralash bo'lsin" % n)
+        p = ("Talabalar uchun %s tuz.\nFan: %s\nMavzu: %s\nTil: %s.\nSavollar aniq, bir ma'noli, fanga mos bo'lsin; "
+             "takror bo'lmasin.\nJSON: %s" % (what, fan or "umumiy", topic, L, shape))
+        d = B.ai_engine._json_call(p, max_tokens=min(12000, 1500 + n * 260), temperature=0.4)
+        items = [it for it in ((d or {}).get("items") or []) if isinstance(it, dict) and str(it.get("q") or "").strip()]
+        if len(items) < 3:
+            raise B.ai_engine.AIError("Savollar tuzilmadi")
+        doc = docx.Document()
+        doc.styles["Normal"].font.name = "Times New Roman"
+        doc.styles["Normal"].font.size = Pt(12)
+        doc.add_heading(("Savollar: " if ochiq else "Test: ") + topic[:150], level=1)
+        if fan:
+            doc.add_paragraph("Fan: " + fan)
+        for i, it in enumerate(items, 1):
+            doc.add_paragraph("%d. %s" % (i, str(it["q"]).strip()))
+            if not ochiq:
+                for j, o in enumerate((it.get("o") or [])[:4]):
+                    doc.add_paragraph("%s) %s" % ("ABCD"[j], str(o).strip()))
+        doc.add_page_break()
+        doc.add_heading("Javoblar", level=1)
+        for i, it in enumerate(items, 1):
+            if ochiq:
+                doc.add_paragraph("%d. %s" % (i, str(it.get("a") or "").strip()))
+            else:
+                try:
+                    ai = int(it.get("a"))
+                except (TypeError, ValueError):
+                    ai = 0
+                doc.add_paragraph("%d. %s" % (i, "ABCD"[max(0, min(3, ai))]))
+        pth = _out("test.docx")
+        doc.save(pth)
+        return pth
+
+    _gen_doc = generate
+
+    def generate(kind, topic, info, size, lang):      # noqa: F811
+        if kind == "misol":
+            return gen_misol(topic, info, lang), ""
+        if kind == "kurs":
+            return gen_kurs(topic, info, lang), ""
+        if kind == "test":
+            return gen_test(topic, info, size, lang), ""
+        return _gen_doc(kind, topic, {k: v for k, v in (info or {}).items() if not str(k).startswith("_")}, size, lang)
+
     webapp.set_themes(theme_list, B._PREVIEW_DIR)
 
     sitebridge.configure(
@@ -127,7 +282,7 @@ def install(B, application):
         price_for=B.payments.price_for, reserve=B.payments.reserve, settle=B.payments.settle,
         get_balance=B.payments.get_balance, active_orders=getattr(B, "_ACTIVE_ORDERS", None),
         send_file=send_file, send_text=send_text, notify_admin=notify_admin, log_work=log_work,
-        konspekt_price=__import__("konspekt").PRICE)
+        konspekt_price=__import__("konspekt").PRICE, quote=quote)
 
     # ------------------------------------------------------------------ saytga kirish tasdiqlash
     async def login_start(update, context):
@@ -340,7 +495,7 @@ def install(B, application):
         import income
         return income.summary_dict()
 
-    webapp.CFG.update(topup_fn=site_topup, decide_fn=site_decide, payinfo_fn=pay_info, income_fn=income_summary)
+    webapp.CFG.update(upload_fn=sitebridge.upload, topup_fn=site_topup, decide_fn=site_decide, payinfo_fn=pay_info, income_fn=income_summary)
 
     application.create_task(sitebridge.worker())
     try:

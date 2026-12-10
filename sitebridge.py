@@ -40,6 +40,8 @@ _inflight = set()
 _lock = threading.Lock()
 
 DOC_KINDS = {"referat", "mustaqil", "amaliy", "tezis", "maqola", "konspekt"}
+CUSTOM_KINDS = {"misol", "kurs", "test"}      # narxi/hajmi oldindan hisoblanadigan xizmatlar (quote)
+KIND_TIMEOUT = {"kurs": 1800, "misol": 420, "test": 300}
 SLIDE_KINDS = {"prezentatsiya"}
 
 
@@ -221,6 +223,7 @@ def _info(meta):
         out["theme"] = str(meta["theme"])
     if meta.get("paper"):
         out["paper"] = str(meta["paper"])
+    out["_meta"] = meta
     return out
 
 
@@ -259,18 +262,21 @@ async def _process(job):
     lang = job.get("lang") if job.get("lang") in ("uz", "ru") else "uz"
     info = _info(job.get("meta"))
     bot_kind = kind
-    if kind not in DOC_KINDS and kind not in SLIDE_KINDS:
+    if kind not in DOC_KINDS and kind not in SLIDE_KINDS and kind not in CUSTOM_KINDS:
         await asyncio.to_thread(_set, jid, status="failed", finished_at=_now(),
                                 error="Bu xizmat saytda mavjud emas. Botdan foydalaning.")
         return
     is_kons = bot_kind == "konspekt"
-    paid = is_kons or bot_kind in set(_cfg.get("paid_kinds") or ())
+    is_custom = bot_kind in CUSTOM_KINDS
+    paid = is_kons or is_custom or bot_kind in set(_cfg.get("paid_kinds") or ())
     free = bool(_cfg["is_free"](uid)) if _cfg.get("is_free") else False
     try:
         size = int(job.get("size") or 0)
     except (TypeError, ValueError):
         size = 0
-    if is_kons:
+    if is_custom:
+        size = max(1, size or 1)
+    elif is_kons:
         size = max(2, min(6, size or 3))
     elif paid:
         size = max(10, min(30, size or 10))      # botdagi pullik ishlar 10–30
@@ -279,8 +285,18 @@ async def _process(job):
     delivered = 0
     path = None
     try:
+        if is_custom:
+            if not _cfg.get("quote"):
+                raise RuntimeError("quote hook yo'q")
+            price_c, state = await asyncio.wait_for(
+                asyncio.to_thread(_cfg["quote"], bot_kind, topic, info, lang), KIND_TIMEOUT.get(bot_kind, 420))
+            info["_state"] = state
+            paid = int(price_c or 0) > 0
         if paid and not free:
-            price = int(_cfg["konspekt_price"]) if is_kons and _cfg.get("konspekt_price") else int(_cfg["price_for"](size))
+            if is_custom:
+                price = int(price_c)
+            else:
+                price = int(_cfg["konspekt_price"]) if is_kons and _cfg.get("konspekt_price") else int(_cfg["price_for"](size))
             order = _cfg["reserve"](uid, price, 1)
             if order is None:
                 try:
@@ -300,9 +316,11 @@ async def _process(job):
         await asyncio.to_thread(_set, jid, price=price, order_id=order or None, size=size)
 
         path, _note = await asyncio.wait_for(
-            asyncio.to_thread(_cfg["generate"], bot_kind, topic, info, size, lang), JOB_TIMEOUT)
+            asyncio.to_thread(_cfg["generate"], bot_kind, topic, info, size, lang),
+            KIND_TIMEOUT.get(bot_kind, JOB_TIMEOUT))
         name = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(path))[:80] or "ish"
-        ctype = ("application/pdf" if name.lower().endswith(".pdf") else
+        ctype = ("application/zip" if name.lower().endswith(".zip") else
+                 "application/pdf" if name.lower().endswith(".pdf") else
                  "application/vnd.openxmlformats-officedocument.presentationml.presentation"
                  if name.lower().endswith(".pptx") else
                  "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
