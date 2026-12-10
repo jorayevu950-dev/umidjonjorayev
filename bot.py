@@ -4413,6 +4413,13 @@ def main():
             log.exception("Ommaviy xabar bo'limini ulab bo'lmadi")
 
         try:
+            import imgdoc
+            imgdoc.install(application, {
+                "payments": payments, "is_free": _is_free, "labels": set(BOTTOM_LABELS.keys()) - {imgdoc.LABEL}})
+        except Exception:  # noqa: BLE001
+            log.exception("Rasmdan Word bo'limini ulab bo'lmadi")
+
+        try:
             import convert
             convert.install(application, {
                 "safe_answer": _safe_answer, "bottom_menu": bottom_menu, "payments": payments, "is_free": _is_free,
