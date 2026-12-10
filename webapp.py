@@ -33,7 +33,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 INDEX_PATH = os.path.join(HERE, "web", "index.html")
 
 TOKEN_TTL = 7 * 24 * 3600
-ADMIN_MAX_AGE = 12 * 3600
+ADMIN_MAX_AGE = 3 * 24 * 3600
 CODE_TTL = 10 * 60
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
@@ -60,7 +60,9 @@ def theme_list():
         return []
 
 
-CFG = {"secret": "", "admin_id": 0, "bot_username": "samostayatelnayabot", "public_url": ""}
+CFG = {"secret": "", "admin_id": 0, "bot_username": "samostayatelnayabot", "public_url": "",
+       "topup_fn": None, "decide_fn": None, "payinfo_fn": None, "income_fn": None}
+MAX_UPLOAD = 5 * 1024 * 1024
 
 SECURITY = {
     "X-Content-Type-Options": "nosniff",
@@ -191,10 +193,10 @@ def _parse_ts(s):
 # ---------------------------------------------------------------- API mantiqi
 def handle_api(method, path, query, headers, body_bytes, ip):
     """-> (status, dict) yoki (302, {"location": url})"""
-    def jbody():
+    def jbody(limit=20000):
         if not body_bytes:
             return {}
-        if len(body_bytes) > 20000:
+        if len(body_bytes) > limit:
             raise ApiError(413, "So'rov juda katta")
         try:
             v = json.loads(body_bytes.decode("utf-8"))
@@ -299,14 +301,98 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         if not is_admin:
             raise ApiError(403, "Faqat admin")
         if age > ADMIN_MAX_AGE:
-            raise ApiError(401, "Admin uchun qayta kiring")
+            raise ApiError(401, "Admin uchun qayta kiring (sessiya eskirgan)")
+
+        def rows_of(table, cols="*", limit=500):
+            for qq in ("?select=%s&order=created_at.desc&limit=%d" % (cols, limit),
+                       "?select=%s&limit=%d" % (cols, limit)):
+                try:
+                    return sb(table, "GET", qq) or []
+                except RuntimeError as exc:
+                    last = str(exc)[:160]
+            log.warning("Admin: %s o'qilmadi: %s", table, last)
+            raise ApiError(502, "«%s» jadvalini o'qib bo'lmadi: %s" % (table, last))
+
+        if path == "/admin/summary" and method == "GET":
+            out = {"users": len(rows_of("optimus_users", "telegram_id", 10000)),
+                   "works": len(rows_of("optimus_works", "id", 10000)),
+                   "jobs": len(rows_of("optimus_jobs", "id", 10000))}
+            pay = rows_of("optimus_payments", "amount,status", 10000)
+            ok = [p for p in pay if p.get("status") in ("approved", "paid")]
+            out.update(paid=len(ok), paid_sum=sum(int(p.get("amount") or 0) for p in ok),
+                       pending=sum(1 for p in pay if p.get("status") == "pending"))
+            return 200, out
+        if path == "/admin/income" and method == "GET":
+            fn = CFG.get("income_fn")
+            if not fn:
+                raise ApiError(503, "Daromad hisobi ulanmagan")
+            return 200, fn()
+        m2 = re.fullmatch(r"/admin/payments/(\d{1,12})/(approve|reject)", path)
+        if m2 and method == "POST":
+            fn = CFG.get("decide_fn")
+            if not fn:
+                raise ApiError(503, "Tasdiqlash hozircha ishlamaydi")
+            ok_, msg_ = fn(int(m2.group(1)), m2.group(2) == "approve")
+            if not ok_:
+                raise ApiError(409, msg_)
+            return 200, {"ok": True, "message": msg_}
         lists = {"/admin/users": ("optimus_users", "users"), "/admin/works": ("optimus_works", "works"),
                  "/admin/payments": ("optimus_payments", "payments"), "/admin/jobs": ("optimus_jobs", "jobs")}
         hit = lists.get(path)
         if not hit or method != "GET":
             raise ApiError(404, "Topilmadi")
-        rows = sb(hit[0], "GET", "?select=*&order=created_at.desc&limit=200")
-        return 200, {hit[1]: rows or []}
+        return 200, {hit[1]: rows_of(hit[0], "*", 300)}
+
+    # ---- to'lov: ma'lumot, chek yuklash, tarix
+    if path == "/pay-info" and method == "GET":
+        fn = CFG.get("payinfo_fn")
+        if not fn:
+            raise ApiError(503, "To'lov ma'lumoti hozircha yo'q")
+        return 200, fn()
+
+    if path == "/my-payments" and method == "GET":
+        rows = sb("optimus_payments", "GET", "?telegram_id=eq.%d&select=ext_id,amount,status,method,created_at"
+                  "&order=created_at.desc&limit=30" % tg)
+        return 200, {"payments": rows or []}
+
+    if path == "/topup" and method == "POST":
+        import base64
+        b = jbody(limit=8_000_000)
+        try:
+            amount = int(float(b.get("amount")))
+        except (TypeError, ValueError):
+            raise ApiError(400, "Summani raqam bilan yozing")
+        info = (CFG.get("payinfo_fn") or (lambda: {}))()
+        lo, hi = int(info.get("min") or 3000), int(info.get("max") or 1000000)
+        if not lo <= amount <= hi:
+            raise ApiError(400, "Summa %d — %d so'm oralig'ida bo'lsin" % (lo, hi))
+        try:
+            raw = base64.b64decode(str(b.get("data") or ""), validate=False)
+        except Exception:  # noqa: BLE001
+            raise ApiError(400, "Fayl o'qilmadi")
+        if not raw:
+            raise ApiError(400, "Chekni (rasm yoki PDF) yuklang")
+        if len(raw) > MAX_UPLOAD:
+            raise ApiError(413, "Fayl 5 MB dan oshmasin")
+        if raw[:4] == b"%PDF":
+            mime = "application/pdf"
+        elif raw[:3] == b"\xff\xd8\xff":
+            mime = "image/jpeg"
+        elif raw[:8] == b"\x89PNG\r\n\x1a\n":
+            mime = "image/png"
+        else:
+            raise ApiError(400, "Chek JPG, PNG yoki PDF bo'lsin")
+        fn = CFG.get("topup_fn")
+        if not fn:
+            raise ApiError(503, "To'lov qabul qilish hozircha ishlamaydi")
+        pend = sb("optimus_payments", "GET", "?telegram_id=eq.%d&status=eq.pending&select=id" % tg)
+        if len(pend or []) >= 3:
+            raise ApiError(429, "Sizda 3 ta tasdiqlanmagan chek bor. Admin tasdiqlashini kuting.")
+        try:
+            tid = fn(tg, amount, raw, mime)
+        except ValueError as exc:
+            raise ApiError(409, str(exc))
+        return 200, {"ok": True, "id": tid}
 
     if path == "/jobs" and method == "POST":
         b = jbody()
@@ -457,7 +543,7 @@ class Handler(BaseHTTPRequestHandler):
             body = b""
             if method == "POST":
                 n = int(hdrs.get("content-length") or 0)
-                if n > 20000:
+                if n > (8_000_000 if path == "/api/topup" else 20000):
                     return self._json(413, {"error": "So'rov juda katta"})
                 body = self.rfile.read(n) if n else b""
             ip = client_ip(hdrs, self.client_address[0])

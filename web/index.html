@@ -166,10 +166,30 @@ footer .f{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;ali
   </div>
 </section>
 
+<section id="balansSec" class="hidden">
+  <div class="panel">
+    <h2>💳 Balansni to'ldirish</h2>
+    <p class="sub">Kartaga pul o'tkazing, chekni (skrinshot yoki PDF) shu yerga yuklang. Admin tasdiqlagach balansingizga tushadi — bot bilan sayt balansi bitta.</p>
+    <div id="payCard" style="background:#f6f3ff;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-weight:700;white-space:pre-line"></div>
+    <div id="payTiers" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
+    <div style="display:grid;gap:12px;max-width:640px">
+      <label style="font-weight:700;font-size:14px">Summa (so'm)
+        <input id="payAmount" type="number" inputmode="numeric" placeholder="Masalan: 20000" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
+      </label>
+      <label style="font-weight:700;font-size:14px">Chek (JPG, PNG yoki PDF, 5 MB gacha)
+        <input id="payFile" type="file" accept="image/jpeg,image/png,application/pdf" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
+      </label>
+      <button class="btn" id="paySubmit" type="button">Chekni yuborish</button>
+    </div>
+    <p class="muted" id="payMsg"></p>
+    <div id="payHist"></div>
+  </div>
+</section>
+
 <section id="buyurtma">
   <div class="panel" id="orderPanel">
     <h2>📝 Buyurtma berish</h2>
-    <p class="sub">Buyurtma bot balansingizdan to'lanadi (bot ichida «💰 Balansim» orqali to'ldiring). To'ldirib yuboring, tayyor fayl shu yerda chiqadi.</p>
+    <p class="sub">Buyurtma balansingizdan to'lanadi (yuqoridagi «Balansni to'ldirish» yoki botdagi «💳 Balans va to'lov» orqali to'ldiring). To'ldirib yuboring, tayyor fayl shu yerda chiqadi.</p>
     <div style="display:grid;gap:12px;max-width:640px">
       <label style="font-weight:700;font-size:14px">Xizmat turi
         <select id="orderKind" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
@@ -219,6 +239,7 @@ footer .f{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;ali
       <div><b id="kpiUsers">—</b><span>foydalanuvchilar</span></div>
       <div><b id="kpiWorks">—</b><span>ishlar</span></div>
       <div><b id="kpiPaid">—</b><span>to'lovlar (tasdiqlangan)</span></div>
+      <div><b id="kpiPend">—</b><span>kutilayotgan chek</span></div>
       <div><b id="kpiSum">—</b><span>jami summa</span></div>
     </div>
     <div class="tabs">
@@ -226,6 +247,7 @@ footer .f{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;ali
       <button class="tab" data-tab="works">📁 Ishlar</button>
       <button class="tab" data-tab="payments">💳 To'lovlar</button>
       <button class="tab" data-tab="jobs">🧾 Buyurtmalar</button>
+      <button class="tab" data-tab="income">💰 Daromad</button>
     </div>
     <div class="tablewrap"><div id="adminTable"></div></div>
   </div>
@@ -273,7 +295,7 @@ footer .f{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;ali
 <section>
   <h2>Ko'p so'raladigan savollar</h2>
   <div class="faq"><b>Fayl qanday formatda keladi?</b><span>Referat va yozma ishlar — .docx, prezentatsiya va slaydlar — .pptx formatida.</span></div>
-  <div class="faq"><b>To'lov qanday bo'ladi?</b><span>Botda balansni to'ldirasan va chekni (skrinshot yoki PDF) yuborasan. Admin tasdiqlagach balansga tushadi.</span></div>
+  <div class="faq"><b>To'lov qanday bo'ladi?</b><span>Botda yoki shu saytdagi «Balansni to'ldirish» bo'limida kartaga o'tkazib, chekni (skrinshot yoki PDF) yuborasan. Admin tasdiqlagach balansga tushadi.</span></div>
   <div class="faq"><b>Mavzuni o'zgartirib bo'ladimi?</b><span>Ha — buyurtma berayotganda mavzu, fan va hajmni o'zing belgilaysan.</span></div>
   <div class="faq"><b>Buyurtmani qayerdan kuzataman?</b><span>Saytdagi "Mening ishlarim" bo'limidan — tayyor faylni shu yerdan yuklab olasiz.</span></div>
 </section>
@@ -317,7 +339,9 @@ function showLoggedIn(user, isAdmin){
   chip.classList.remove("hidden");
   document.getElementById("userName").textContent = (user.first_name || ("@" + (user.username || ""))) + " · 💰 " + fmtMoney(user.balance);
   if(user.photo_url) document.getElementById("userPhoto").src = user.photo_url;
-  if(isAdmin) document.getElementById("admin").classList.remove("hidden");
+  document.getElementById("balansSec").classList.remove("hidden");
+  loadPay();
+  if(isAdmin){ document.getElementById("admin").classList.remove("hidden"); loadAdminSummary(); }
 }
 var worksTimer = null;
 async function loadWorks(){
@@ -355,41 +379,120 @@ async function loadWorks(){
     }
   }catch(e){ el.innerHTML = "<p class='muted'>Ishlarni yuklab bo'lmadi. Keyinroq urinib ko'ring.</p>"; }
 }
+function adminErr(e){
+  var m = String(e && e.message || e);
+  var extra = /qayta kiring|Kirish kerak|eskirgan/i.test(m) ? " <button type='button' class='go' id='reloginBtn'>Qayta kirish</button>" : "";
+  document.getElementById("adminTable").innerHTML = "<p class='muted'>Yuklab bo'lmadi: " + esc(m) + extra + "</p>";
+  var b = document.getElementById("reloginBtn");
+  if(b) b.addEventListener("click", function(){ session = ""; try{ localStorage.removeItem("optimus_session"); }catch(e){} location.reload(); });
+}
+async function loadAdminSummary(){
+  try{
+    var d = await api("/admin/summary");
+    document.getElementById("kpiUsers").textContent = d.users;
+    document.getElementById("kpiWorks").textContent = d.works;
+    document.getElementById("kpiPaid").textContent = d.paid;
+    document.getElementById("kpiPend").textContent = d.pending;
+    document.getElementById("kpiSum").textContent = fmtMoney(d.paid_sum);
+  }catch(e){ adminErr(e); }
+}
+function jobStatus(j){
+  return j.status === "done" ? "<span class='pill ok'>Tayyor</span>" : j.status === "working" ? "<span class='pill wait'>Yasalmoqda</span>" : j.status === "failed" ? "<span class='pill bad'>Xato</span>" : j.status === "need_payment" ? "<span class='pill bad'>To'lov kerak</span>" : "<span class='pill wait'>Navbatda</span>";
+}
 async function loadAdmin(tab){
   tab = tab || "users";
   document.querySelectorAll(".tab").forEach(function(b){ b.classList.toggle("active", b.dataset.tab === tab); });
+  var el = document.getElementById("adminTable");
+  el.innerHTML = "<p class='muted'>Yuklanmoqda...</p>";
   try{
     var d = await api("/admin/" + tab);
-    var el = document.getElementById("adminTable");
     if(tab === "users"){
-      document.getElementById("kpiUsers").textContent = (d.users||[]).length;
       el.innerHTML = "<table><tr><th>ID</th><th>Ism</th><th>Username</th><th>Oxirgi kirish</th><th>Ro'yxatdan o'tgan</th></tr>" + (d.users||[]).map(function(u){
         return "<tr><td>" + u.telegram_id + "</td><td>" + esc(u.first_name||"—") + "</td><td>" + (u.username ? "@"+esc(u.username) : "—") + "</td><td>" + fmtDate(u.last_seen) + "</td><td>" + fmtDate(u.created_at) + "</td></tr>";
       }).join("") + "</table>";
     } else if(tab === "works"){
-      document.getElementById("kpiWorks").textContent = (d.works||[]).length;
       el.innerHTML = "<table><tr><th>Foydalanuvchi</th><th>Tur</th><th>Mavzu</th><th>Hajm</th><th>Holat</th><th>Sana</th></tr>" + (d.works||[]).map(function(w){
         return "<tr><td>" + w.telegram_id + "</td><td>" + esc(w.kind||"—") + "</td><td>" + esc(w.topic||"—") + "</td><td>" + esc(w.size||"—") + "</td><td>" + esc(w.status||"—") + "</td><td>" + fmtDate(w.created_at) + "</td></tr>";
       }).join("") + "</table>";
     } else if(tab === "jobs"){
       el.innerHTML = "<table><tr><th>Foydalanuvchi</th><th>Tur</th><th>Mavzu</th><th>Hajm</th><th>Holat</th><th>Fayl</th><th>Sana</th></tr>" + (d.jobs||[]).map(function(j){
         var lbl = (ORDER_KINDS[j.kind] || {}).label || j.kind || "—";
-        var st = j.status === "done" ? "<span class='pill ok'>Tayyor</span>" : j.status === "working" ? "<span class='pill wait'>Yasalmoqda</span>" : j.status === "failed" ? "<span class='pill bad'>Xato</span>" : j.status === "need_payment" ? "<span class='pill bad'>To'lov kerak</span>" : "<span class='pill wait'>Navbatda</span>";
         var file = j.file_name ? "<button type='button' class='go dlbtn' data-id='" + esc(j.id) + "'>Yuklab olish ↓</button>" : "—";
-        return "<tr><td>" + j.telegram_id + "</td><td>" + esc(lbl) + "</td><td>" + esc((j.topic || "—").slice(0, 60)) + "</td><td>" + esc(String(j.size == null ? "—" : j.size)) + "</td><td>" + st + "</td><td>" + file + "</td><td>" + fmtDate(j.created_at) + "</td></tr>";
+        return "<tr><td>" + j.telegram_id + "</td><td>" + esc(lbl) + "</td><td>" + esc((j.topic || "—").slice(0, 60)) + "</td><td>" + esc(String(j.size == null ? "—" : j.size)) + "</td><td>" + jobStatus(j) + "</td><td>" + file + "</td><td>" + fmtDate(j.created_at) + "</td></tr>";
       }).join("") + "</table>";
+    } else if(tab === "income"){
+      var MN = ["Yanvar","Fevral","Mart","Aprel","May","Iyun","Iyul","Avgust","Sentabr","Oktabr","Noyabr","Dekabr"];
+      var h = "<div class='kpi' style='margin-bottom:14px'><div><b>" + fmtMoney(d.total) + "</b><span>jami daromad (" + d.count + " ta chek)</span></div><div><b>" + fmtMoney(d.month) + "</b><span>shu oy</span></div><div><b>" + fmtMoney(d.today) + "</b><span>bugun</span></div><div><b>" + d.review + "</b><span>tekshirish kerak</span></div></div>";
+      h += "<table><tr><th>Oy</th><th>Summa</th><th>Cheklar</th></tr>" + (d.months||[]).map(function(m){
+        var nm = MN[parseInt(m.month.slice(5,7),10)-1] + " " + m.month.slice(0,4);
+        return "<tr><td>" + esc(nm) + "</td><td>" + fmtMoney(m.sum) + "</td><td>" + m.count + "</td></tr>";
+      }).join("") + "</table>";
+      var fl = (d.recent||[]).filter(function(r){ return r.flag; });
+      if(fl.length) h += "<h3 style='font-size:16px;margin:16px 0 6px'>⚠️ Tekshirish kerak</h3><table><tr><th>#</th><th>Sana</th><th>Summa</th><th>Izoh</th></tr>" + fl.map(function(r){ return "<tr><td>" + r.id + "</td><td>" + esc(r.paid_at) + "</td><td>" + fmtMoney(r.amount) + "</td><td>" + esc(r.flag) + (r.counted ? "" : " (sanalmagan)") + "</td></tr>"; }).join("") + "</table>";
+      h += "<p class='muted' style='margin-top:10px'>Cheklarni o'qitish va o'chirish botdagi «🛡 Admin hisob-kitob» menyusida.</p>";
+      el.innerHTML = h;
     } else {
-      var paid = (d.payments||[]).filter(function(p){ return p.status === "approved" || p.status === "paid"; });
-      var sum = paid.reduce(function(a,p){ return a + Number(p.amount||0); }, 0);
-      document.getElementById("kpiPaid").textContent = paid.length;
-      document.getElementById("kpiSum").textContent = fmtMoney(sum);
-      el.innerHTML = "<table><tr><th>Foydalanuvchi</th><th>Summa</th><th>Usul</th><th>Holat</th><th>Sana</th></tr>" + (d.payments||[]).map(function(p){
-        var badge = (p.status === "approved" || p.status === "paid") ? "<span class='pill ok'>Tasdiqlangan</span>" : p.status === "rejected" ? "<span class='pill bad'>Rad etilgan</span>" : "<span class='pill wait'>Kutilmoqda</span>";
-        return "<tr><td>" + p.telegram_id + "</td><td>" + fmtMoney(p.amount) + "</td><td>" + esc(p.method||"—") + "</td><td>" + badge + "</td><td>" + fmtDate(p.created_at) + "</td></tr>";
-      }).join("") + "</table>";
+      el.innerHTML = "<table><tr><th>Foydalanuvchi</th><th>Summa</th><th>Usul</th><th>Holat</th><th>Sana</th><th>Amal</th></tr>" + (d.payments||[]).map(function(p){
+        var okp = (p.status === "approved" || p.status === "paid");
+        var badge = okp ? "<span class='pill ok'>Tasdiqlangan</span>" : p.status === "rejected" ? "<span class='pill bad'>Rad etilgan</span>" : "<span class='pill wait'>Kutilmoqda</span>";
+        var act = (p.status === "pending" && /^\d+$/.test(String(p.ext_id||""))) ? "<button type='button' class='go payact' data-ext='" + esc(p.ext_id) + "' data-act='approve'>✅ Tasdiqlash</button> <button type='button' class='go payact' data-ext='" + esc(p.ext_id) + "' data-act='reject'>❌ Rad</button>" : "—";
+        return "<tr><td>" + p.telegram_id + "</td><td>" + fmtMoney(p.amount) + "</td><td>" + esc(p.method||"—") + "</td><td>" + badge + "</td><td>" + fmtDate(p.created_at) + "</td><td>" + act + "</td></tr>";
+      }).join("") + "</table><p class='muted' style='margin-top:8px'>Chek rasmini ko'rish uchun botdagi «🛡 Admin hisob-kitob → Kutilayotgan to'lovlar» ni oching.</p>";
     }
-  }catch(e){ document.getElementById("adminTable").innerHTML = "<p class='muted'>Yuklab bo'lmadi: " + esc(e.message) + "</p>"; }
+  }catch(e){ adminErr(e); }
 }
+document.getElementById("adminTable").addEventListener("click", async function(ev){
+  var b = ev.target.closest && ev.target.closest(".payact");
+  if(!b) return;
+  b.disabled = true;
+  try{
+    await api("/admin/payments/" + b.dataset.ext + "/" + b.dataset.act, {method:"POST", body:{}});
+    loadAdminSummary(); loadAdmin("payments");
+  }catch(e){ alert(e.message); b.disabled = false; }
+});
+var PAY_MIN = 3000, PAY_MAX = 1000000;
+async function loadPay(){
+  try{
+    var inf = await api("/pay-info");
+    PAY_MIN = inf.min || PAY_MIN; PAY_MAX = inf.max || PAY_MAX;
+    document.getElementById("payCard").textContent = inf.text || "To'lov kartasi sozlanmagan — adminga yozing.";
+    document.getElementById("payTiers").innerHTML = (inf.tiers||[]).map(function(t){ return "<button type='button' class='go paytier' data-v='" + t + "' style='background:#fff;border:2px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer'>" + fmtMoney(t) + "</button>"; }).join("");
+  }catch(e){ document.getElementById("payCard").textContent = "To'lov ma'lumotini yuklab bo'lmadi: " + e.message; }
+  try{
+    var d = await api("/my-payments");
+    var rows = d.payments || [];
+    document.getElementById("payHist").innerHTML = rows.length ? "<h3 style='font-size:16px;margin:16px 0 6px'>To'lovlarim</h3><div class='tablewrap'><table><tr><th>Summa</th><th>Holat</th><th>Sana</th></tr>" + rows.map(function(p){
+      var okp = (p.status === "approved" || p.status === "paid");
+      return "<tr><td>" + fmtMoney(p.amount) + "</td><td>" + (okp ? "<span class='pill ok'>Tasdiqlangan</span>" : p.status === "rejected" ? "<span class='pill bad'>Rad etilgan</span>" : "<span class='pill wait'>Kutilmoqda</span>") + "</td><td>" + fmtDate(p.created_at) + "</td></tr>";
+    }).join("") + "</table></div>" : "";
+  }catch(e){}
+}
+document.getElementById("payTiers").addEventListener("click", function(ev){
+  var b = ev.target.closest && ev.target.closest(".paytier");
+  if(b) document.getElementById("payAmount").value = b.dataset.v;
+});
+document.getElementById("paySubmit").addEventListener("click", function(){
+  var msg = document.getElementById("payMsg"), btn = document.getElementById("paySubmit");
+  var amount = parseInt(document.getElementById("payAmount").value, 10);
+  var f = document.getElementById("payFile").files[0];
+  if(!(amount >= PAY_MIN && amount <= PAY_MAX)){ msg.textContent = "Summa " + PAY_MIN + " — " + PAY_MAX + " so'm oralig'ida bo'lsin."; return; }
+  if(!f){ msg.textContent = "Chekni (rasm yoki PDF) tanlang."; return; }
+  if(f.size > 5 * 1024 * 1024){ msg.textContent = "Fayl 5 MB dan oshmasin."; return; }
+  btn.disabled = true; msg.textContent = "Yuborilmoqda...";
+  var rd = new FileReader();
+  rd.onload = async function(){
+    try{
+      var b64 = String(rd.result).split(",")[1] || "";
+      var r = await api("/topup", {method:"POST", body:{amount: amount, data: b64}});
+      msg.textContent = "✅ Chek qabul qilindi (#" + r.id + "). Admin tasdiqlagach balansingizga tushadi.";
+      document.getElementById("payFile").value = ""; document.getElementById("payAmount").value = "";
+      loadPay();
+    }catch(e){ msg.textContent = "❌ " + e.message; }
+    btn.disabled = false;
+  };
+  rd.onerror = function(){ msg.textContent = "Faylni o'qib bo'lmadi."; btn.disabled = false; };
+  rd.readAsDataURL(f);
+});
 document.querySelectorAll(".tab").forEach(function(b){ b.addEventListener("click", function(){ loadAdmin(b.dataset.tab); }); });
 document.getElementById("logoutBtn").addEventListener("click", function(){
   session = ""; try{ localStorage.removeItem("optimus_session"); }catch(e){} location.reload();

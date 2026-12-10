@@ -2364,6 +2364,12 @@ async def pay_admin_decision(update, context):
     if res is None:
         await query.message.reply_text("ℹ️ #%d allaqachon ko'rilgan." % tid)
         return MENU
+    if ok:
+        try:
+            import income
+            asyncio.create_task(income.record_approved(context.bot, dict(res)))
+        except Exception:  # noqa: BLE001
+            log.exception("Daromadga qo'shilmadi")
     mark = "✅ Tasdiqlandi" if ok else "❌ Rad etildi"
     try:
         if query.message.caption is not None:
@@ -2459,6 +2465,12 @@ async def confirm_cmd(update, context):
     if row is None:
         await update.message.reply_text("Chek avval ko‘rilgan yoki topilmadi.")
         return
+    if approve:
+        try:
+            import income
+            asyncio.create_task(income.record_approved(context.bot, dict(row)))
+        except Exception:  # noqa: BLE001
+            log.exception("Daromadga qo'shilmadi")
     await update.message.reply_text("✅ Tasdiqlandi." if approve else "❌ Rad etildi.")
     try:
         await context.bot.send_message(chat_id=uid, text=(
@@ -4295,6 +4307,15 @@ def main():
             })
         except Exception:  # noqa: BLE001
             log.exception("Kurs ishi bo'limini ulab bo'lmadi")
+
+        try:
+            import income
+            _dom = os.environ.get("RAILWAY_PUBLIC_DOMAIN") or ""
+            _site = (os.environ.get("SITE_PUBLIC_URL") or ("https://" + _dom if _dom else "")
+                     or "https://umidjonjorayev-production.up.railway.app")
+            income.install(application, {"admin_id": _admin_id, "payments": payments, "site_url": _site})
+        except Exception:  # noqa: BLE001
+            log.exception("Daromad hisobini ulab bo'lmadi")
 
     app = (
         ApplicationBuilder().token(config.BOT_TOKEN).concurrent_updates(16)

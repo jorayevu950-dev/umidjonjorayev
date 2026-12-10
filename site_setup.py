@@ -238,6 +238,101 @@ def install(B, application):
 
     P.create_topup, P.decide_topup = create_topup2, decide_topup2
 
+    # ------------------------------------------------------------------ saytda to'lov va admin tasdiqlash
+    loop = asyncio.get_running_loop()
+
+    def run_async(coro, timeout=90):
+        return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout)
+
+    async def _topup_async(uid, amount, raw, mime):
+        import html as _h
+        import io as _io
+        bot = ref["app"].bot
+        aid = B._admin_id()
+        if not aid:
+            raise ValueError("Admin sozlanmagan. Keyinroq urinib ko'ring.")
+        kind = "photo" if mime.startswith("image") else "document"
+        cap = "\U0001f4b0 Saytdan to'lov cheki — ID %d, %s so'm (qayta ishlanmoqda...)" % (uid, B._money(amount))
+        if kind == "photo":
+            msg = await bot.send_photo(chat_id=aid, photo=_io.BytesIO(raw), caption=cap)
+            file_id, uniq = msg.photo[-1].file_id, msg.photo[-1].file_unique_id
+        else:
+            msg = await bot.send_document(chat_id=aid, document=InputFile(_io.BytesIO(raw), filename="chek.pdf"),
+                                          caption=cap)
+            file_id, uniq = msg.document.file_id, msg.document.file_unique_id
+        try:
+            tid = P.create_topup(uid, amount, file_id, kind, uniq)
+        except ValueError:
+            try:
+                await bot.delete_message(chat_id=aid, message_id=msg.message_id)
+            except Exception:  # noqa: BLE001
+                pass
+            raise
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton("✅ Tasdiqlash", callback_data="pay:ok:%d" % tid),
+                                    InlineKeyboardButton("❌ Rad etish", callback_data="pay:no:%d" % tid)]])
+        text = ("\U0001f4b0 <b>Yangi to'lov cheki (sayt)</b>\n\nFoydalanuvchi ID: <code>%d</code>\n"
+                "Summa: <b>%s so'm</b>\nBalansda: %s so'm\nSo'rov: #%d"
+                % (uid, B._money(amount), B._money(P.get_balance(uid)), tid))
+        try:
+            await bot.edit_message_caption(chat_id=aid, message_id=msg.message_id, caption=text,
+                                           reply_markup=kb, parse_mode=ParseMode.HTML)
+        except Exception:  # noqa: BLE001
+            await bot.send_message(chat_id=aid, text=text, reply_markup=kb, parse_mode=ParseMode.HTML)
+        try:
+            await bot.send_message(chat_id=uid, text="✅ Saytdan yuborgan chekingiz qabul qilindi (#%d, %s so'm). "
+                                   "Admin tasdiqlagach balansingiz to'ladi." % (tid, B._money(amount)))
+        except Exception:  # noqa: BLE001
+            pass
+        return tid
+
+    def site_topup(uid, amount, raw, mime):
+        return run_async(_topup_async(int(uid), int(amount), raw, mime))
+
+    async def _decide_async(tid, approve):
+        bot = ref["app"].bot
+        req = await asyncio.to_thread(P.get_topup, tid)
+        if not req:
+            return False, "Bunday to'lov topilmadi"
+        res = await asyncio.to_thread(P.decide_topup, tid, B._admin_id(), approve)
+        if res is None:
+            return False, "Bu to'lov avval ko'rilgan"
+        try:
+            if approve:
+                bal = P.get_balance(res["user_id"])
+                await bot.send_message(chat_id=res["user_id"], text=(
+                    "✅ To'lov tasdiqlandi: %s so'm. Balansingiz: %s so'm." % (B._money(res["amount"]), B._money(bal))))
+            else:
+                await bot.send_message(chat_id=res["user_id"], text="❌ To'lov rad etildi (#%d). Savol bo'lsa adminga yozing." % tid)
+        except Exception:  # noqa: BLE001
+            pass
+        if approve:
+            try:
+                import income
+                asyncio.create_task(income.record_approved(bot, dict(res)))
+            except Exception:  # noqa: BLE001
+                log.warning("Daromadga qo'shilmadi", exc_info=True)
+        return True, "Tasdiqlandi" if approve else "Rad etildi"
+
+    def site_decide(tid, approve):
+        return run_async(_decide_async(int(tid), bool(approve)))
+
+    def pay_info():
+        card, owner = P.card_info()
+        lines = []
+        if card:
+            lines.append("Karta: %s" % card)
+        if owner:
+            lines.append("Egasi: %s" % owner)
+        return {"card": card or "", "owner": owner or "", "text": "\n".join(lines),
+                "min": int(P.TOPUP_MIN), "max": int(P.TOPUP_MAX),
+                "tiers": [int(x) for x in getattr(B, "PAY_TIERS", [10000, 20000, 50000, 100000])]}
+
+    def income_summary():
+        import income
+        return income.summary_dict()
+
+    webapp.CFG.update(topup_fn=site_topup, decide_fn=site_decide, payinfo_fn=pay_info, income_fn=income_summary)
+
     application.create_task(sitebridge.worker())
     try:
         webapp.start(admin_id=B._admin_id(), bot_token=getattr(B.config, "BOT_TOKEN", ""),
