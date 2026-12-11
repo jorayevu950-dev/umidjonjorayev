@@ -443,16 +443,8 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return MENU
 
     if query.data == "my":
-        rows = storage.user_works(update.effective_user.id)
-        if not rows:
-            text = "Siz hali ish yaratmagansiz."
-        else:
-            lines = ["<b>So'nggi ishlaringiz:</b>", ""]
-            for r in rows:
-                kind = KIND_TITLES.get(r["kind"], r["kind"])
-                lines.append(f"• {kind} — {r['topic']} <i>({r['created_at'][:10]})</i>")
-            text = "\n".join(lines)
-        await query.message.reply_text(text, reply_markup=main_menu(), parse_mode=ParseMode.HTML)
+        text, kb = _my_works_view(update.effective_user.id, context.user_data)
+        await query.message.reply_text(text, reply_markup=kb or main_menu(), parse_mode=ParseMode.HTML)
         return MENU
 
     if query.data == "extra_menu":
@@ -807,19 +799,9 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return MENU
 
     if action == "my":
-        rows = storage.user_works(update.effective_user.id)
-        if not rows:
-            text_out = "Siz hali ish yaratmagansiz."
-        else:
-            lines = ["<b>So'nggi ishlaringiz:</b>", ""]
-            for r in rows:
-                lines.append(
-                    f"• {KIND_TITLES.get(r['kind'], r['kind'])} — {r['topic']} "
-                    f"<i>({r['created_at'][:10]})</i>"
-                )
-            text_out = "\n".join(lines)
+        text_out, kb = _my_works_view(update.effective_user.id, context.user_data)
         await update.message.reply_text(
-            text_out, reply_markup=bottom_menu(), parse_mode=ParseMode.HTML
+            text_out, reply_markup=kb or bottom_menu(), parse_mode=ParseMode.HTML
         )
         return MENU
 
@@ -2716,6 +2698,73 @@ def _fit_pages(data, kind, lang, size, no_title):
     return got
 
 
+def _row_file(r):
+    """storage.user_works qatoridan fayl nomini topadi (ustun nomi har xil bo'lishi mumkin)."""
+    try:
+        keys = list(r.keys())
+    except Exception:  # noqa: BLE001
+        keys = list(r) if isinstance(r, dict) else []
+    for k in keys:
+        if k.lower() in ("fname", "filename", "file_name", "file", "path"):
+            v = r[k]
+            if v:
+                return os.path.basename(str(v))
+    return ""
+
+
+def _my_works_view(uid, user_data):
+    """(matn, tugmalar): so'nggi ishlar ro'yxati + yuklab olish tugmalari."""
+    rows = storage.user_works(uid)
+    if not rows:
+        return "Siz hali ish yaratmagansiz.", None
+    lines = ["<b>So'nggi ishlaringiz:</b>", ""]
+    names, btns = [], []
+    for r in rows:
+        fn = _row_file(r)
+        mark = ""
+        if fn and os.path.exists(os.path.join(config.OUT_DIR, fn)) and len(names) < 10:
+            names.append(fn)
+            mark = " 📥<b>%d</b>" % len(names)
+            btns.append(InlineKeyboardButton("📥 %d" % len(names), callback_data="mw:%d" % (len(names) - 1)))
+        lines.append(f"• {KIND_TITLES.get(r['kind'], r['kind'])} — {r['topic']} <i>({r['created_at'][:10]})</i>{mark}")
+    user_data["mw_files"] = names
+    kb = []
+    for i in range(0, len(btns), 5):
+        kb.append(btns[i:i + 5])
+    if names:
+        lines += ["", "📥 belgili ishlarni pastdagi raqam tugmasi bilan qayta yuklab olasiz."]
+    kb.append([InlineKeyboardButton("📦 Barcha saqlangan fayllarim", callback_data="mf:p:0")])
+    lines += ["", "ℹ️ Endi tayyor bo'lgan har bir ish «📦 Buyurtmalarim» da doimiy saqlanadi va yuklab olinadi. "
+                  "Eski ishlar serverda saqlanmagan bo'lishi mumkin — kerak bo'lsa qayta buyurtma bering."]
+    return "\n".join(lines), InlineKeyboardMarkup(kb)
+
+
+async def my_work_cb(update, context):
+    q = update.callback_query
+    try:
+        await q.answer()
+    except Exception:  # noqa: BLE001
+        pass
+    names = context.user_data.get("mw_files") or []
+    try:
+        fn = names[int(q.data.split(":")[1])]
+    except Exception:  # noqa: BLE001
+        await q.message.reply_text("Ro'yxat eskirgan. «📁 Mening ishlarim» ni qayta oching.")
+        raise ApplicationHandlerStop
+    path = os.path.join(config.OUT_DIR, fn)
+    if not os.path.exists(path):
+        await q.message.reply_text("Bu fayl serverdan o'chirilgan. Iltimos, ishni qayta buyurtma bering.")
+    else:
+        try:
+            with open(path, "rb") as fh:
+                await context.bot.send_document(update.effective_chat.id, fh, filename=fn)
+        except Exception:  # noqa: BLE001
+            log.warning("Ishni qayta yuborib bo'lmadi", exc_info=True)
+            await q.message.reply_text("❌ Faylni yuborib bo'lmadi.")
+    raise ApplicationHandlerStop
+
+
+
 def _save_file(data, kind):
     """Tayyor tuzilmadan .docx yoki .pptx yaratadi."""
     if kind == "prezentatsiya":
@@ -2727,7 +2776,13 @@ def _save_file(data, kind):
             log.info("Hujjat rasmlari: %d ta qoldi, %d ta olib tashlandi (takror/mos emas)", k, d)
     except Exception:  # noqa: BLE001
         log.warning("Rasm tekshiruvi ishlamadi", exc_info=True)
-    return create_document(data, config.OUT_DIR)
+    path = create_document(data, config.OUT_DIR)
+    try:
+        import docfix
+        docfix.fix_file(path)        # mundarija/reja shakli, rus/ingliz ishlarda qolgan o'zbekcha so'zlar
+    except Exception:  # noqa: BLE001
+        log.warning("docfix ulanmadi", exc_info=True)
+    return path
 
 
 def _count_words(data):
@@ -4412,6 +4467,8 @@ def main():
             broadcast.install(application, {"admin_id": _admin_id})
         except Exception:  # noqa: BLE001
             log.exception("Ommaviy xabar bo'limini ulab bo'lmadi")
+
+        application.add_handler(CallbackQueryHandler(my_work_cb, pattern="^mw:"), group=-4)
 
         try:
             import testbank
