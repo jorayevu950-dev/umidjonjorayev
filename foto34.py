@@ -19,6 +19,49 @@ except Exception as _exc:  # noqa: BLE001  (cv2/numpy o'rnatilmagan bo'lishi mum
     E = None
     ENGINE_ERR = str(_exc)
 
+_REPAIR = {"running": False, "done": False, "log": ""}
+
+
+def _run(cmd):
+    import subprocess
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=420)
+    return r.returncode, (r.stdout + r.stderr)[-300:]
+
+
+def repair_cv2():
+    """Serverda libxcb yo'q bo'lsa: to'liq opencv o'rniga headless variantini o'rnatadi (apt kerak emas)."""
+    global E, ENGINE_ERR
+    import importlib
+    import sys
+    if _REPAIR["running"] or E is not None:
+        return
+    _REPAIR["running"] = True
+    try:
+        py = [sys.executable, "-m", "pip"]
+        if _run(py + ["--version"])[0] != 0:
+            import shutil
+            if shutil.which("uv"):
+                py = ["uv", "pip", "--python", sys.executable]
+            else:
+                _run([sys.executable, "-m", "ensurepip", "--upgrade"])
+        uninstall = (py + ["uninstall", "-y"]) if py[0] != "uv" else (py + ["uninstall"])
+        _run(uninstall + ["opencv-python", "opencv-contrib-python", "opencv-python-headless"])
+        code, out = _run(py + ["install", "--no-deps", "--force-reinstall", "opencv-python-headless"])
+        _REPAIR["log"] = out
+        log.warning("cv2 qayta o'rnatildi (kod %s): %s", code, out[-150:])
+        for m in [k for k in sys.modules if k == "cv2" or k.startswith("cv2.") or k == "foto34eng"]:
+            sys.modules.pop(m, None)
+        import foto34eng as eng
+        importlib.reload(eng)
+        E, ENGINE_ERR = eng, None
+        log.warning("3x4 xizmati ishga tushdi")
+    except Exception as exc:  # noqa: BLE001
+        ENGINE_ERR = str(exc)
+        log.warning("cv2 ni tuzatib bo'lmadi: %s", exc)
+    finally:
+        _REPAIR["running"] = False
+        _REPAIR["done"] = True
+
 log = logging.getLogger("foto34")
 LABEL = "📸 3x4 rasm"
 DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kostyum")
@@ -124,6 +167,8 @@ def build(raw, g, n, bg):
 
 # ------------------------------------------------------------------ bot
 def install(app, helpers):
+    if E is None and ENGINE_ERR and ("libxcb" in ENGINE_ERR or "libGL" in ENGINE_ERR or "cv2" in ENGINE_ERR):
+        threading.Thread(target=repair_cv2, daemon=True).start()
     from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as K, InputFile
     from telegram.constants import ParseMode
     from telegram.ext import ApplicationHandlerStop, CallbackQueryHandler, MessageHandler, filters
@@ -162,6 +207,9 @@ def install(app, helpers):
                   [B("❌ Bekor", callback_data="f34:no")]])
 
     async def start(update, context):
+        if E is None and _REPAIR["running"]:
+            await update.effective_message.reply_text("📸 Xizmat sozlanmoqda, 2-3 daqiqadan keyin qayta urinib ko'ring.")
+            return
         if E is None:
             log.error("3x4 ishlamayapti: %s", ENGINE_ERR)
             adm = ""
