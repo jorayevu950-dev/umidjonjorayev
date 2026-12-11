@@ -324,7 +324,7 @@ def install(app, helpers):
             else:
                 new = uzscript.convert(lab, ui)
             _REV[new] = lab
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, _incoming), group=-6)
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, _incoming), group=-12)
     app.add_handler(CommandHandler("start", _on_start), group=-5)
     app.add_handler(CommandHandler("til", _on_til), group=-5)
     app.add_handler(CallbackQueryHandler(_on_pick, pattern="^ui:"), group=-5)

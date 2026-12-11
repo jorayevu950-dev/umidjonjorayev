@@ -201,6 +201,7 @@ BOTTOM_LABELS = {
     "💳 Balans va to'lov": "paymenu",
     "🔵 📊 Prezentatsiya": "prezentatsiya",
     "🔵 📝 Mustaqil ish": "mustaqil",
+    "🧠 Tayyor testlar": "testbank",
     "📝 Savol va test": "quiz",
     "🔵 🧮 Misol yechish": "solve",
     "🔵 🎓 Kurs ishi / loyiha": "kurs",
@@ -822,7 +823,7 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return MENU
 
-    if action in ("konspekt", "orders", "convert"):
+    if action in ("konspekt", "orders", "convert", "testbank"):
         return MENU                      # alohida modullar (konspekt.py / myfiles.py) qayta ishlaydi
 
     context.user_data.clear()
@@ -4413,6 +4414,12 @@ def main():
             log.exception("Ommaviy xabar bo'limini ulab bo'lmadi")
 
         try:
+            import testbank
+            testbank.install(application, {"admin_id": _admin_id})
+        except Exception:  # noqa: BLE001
+            log.exception("Tayyor testlarni ulab bo'lmadi")
+
+        try:
             import imgdoc
             imgdoc.install(application, {
                 "payments": payments, "is_free": _is_free, "labels": set(BOTTOM_LABELS.keys()) - {imgdoc.LABEL}})
@@ -4633,7 +4640,7 @@ def main():
 
     print("Versiya: " + VERSION)
     print("Bot ishga tushdi. To'xtatish uchun Ctrl+C")
-    app.run_polling(drop_pending_updates=True, allowed_updates=["message", "callback_query"])
+    app.run_polling(drop_pending_updates=True, allowed_updates=["message", "callback_query", "poll_answer", "my_chat_member"])
 
 
 if __name__ == "__main__":
