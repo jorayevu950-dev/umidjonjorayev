@@ -7,3 +7,6 @@ rapidocr-onnxruntime
 reportlab
 psycopg2-binary
 matplotlib
+numpy
+opencv-python-headless
+pdf2docx
