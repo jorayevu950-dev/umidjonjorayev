@@ -4509,7 +4509,7 @@ def main():
         try:
             import foto34
             foto34.install(application, {
-                "safe_answer": _safe_answer, "payments": payments, "is_free": _is_free,
+                "safe_answer": _safe_answer, "payments": payments, "is_free": _is_free, "admin_id": _admin_id,
                 "labels": set(BOTTOM_LABELS.keys()) - {foto34.LABEL}})
         except Exception:  # noqa: BLE001
             log.exception("3x4 rasm bo'limini ulab bo'lmadi")
