@@ -858,9 +858,6 @@ async def get_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "Mavzu juda qisqa. Iltimos, mavzuni to'liqroq yozing (kamida 5 belgi)."
         )
         return TOPIC
-    if len(topic) > 200:
-        await update.message.reply_text("Mavzu juda uzun. 200 belgidan oshmasin.")
-        return TOPIC
 
     context.user_data["topic"] = topic
     kind = context.user_data.get("kind", "referat")

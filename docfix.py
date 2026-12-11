@@ -155,6 +155,128 @@ def fix_foreign(paras, lang):
     return n
 
 
+# ------------------------------------------------------------------ o'zbekcha qolgan matnlarni tarjima qilish
+UZ_MARK = re.compile(r"(?:\b(?:va|bilan|uchun|hamda|esa|yoki|bo'yicha|amaliy|jihatlar|tahlil|usullari|turlari|"
+                     r"xulosa|natijalar|tizim|qurilma|ishda|ishning|maqsadi|qo'llash|tavsiya|sifatida|kelgusida)\b"
+                     r"|[a-z]+(?:lar|ning|dagi|larning|lari|ish|ishi|ligi|lik)\b|o['\u02bb\u2019]|g['\u02bb\u2019]|\bsh\b)", re.I)
+LAT = re.compile(r"[A-Za-z]")
+CYR = re.compile(r"[\u0400-\u04FF]")
+PREFIX = re.compile(r"^\s*((?:ГЛАВА|CHAPTER)\s+[IVXLC]+\.\s*|\d+(?:\.\d+)*\.?\s+|(?:Рисунок|Таблица|Figure|Table)\s+\d+\.\s*|"
+                    r"(?:НА ТЕМУ|ТЕМА|Тема|ON THE TOPIC|Topic)\s*:\s*)", re.I)
+
+
+IMG_SUFFIX = re.compile(r"\((?:бесплатная база изображений|free image bank)\)\s*$", re.I)
+
+
+def _is_uz_paragraph(t):
+    s = t.strip()
+    if len(s) < 6:
+        return False
+    lat, cyr = len(LAT.findall(s)), len(CYR.findall(s))
+    if lat < 5 or lat < 2.2 * cyr:
+        return False
+    return len(UZ_MARK.findall(s)) >= 1 or lat > 30
+
+
+def _llm_translate(items, target):
+    """items: [str]. Qaytadi: [str] (xatoda None)."""
+    import json
+    import ai_engine
+    import config
+    name = "rus" if target == "ru" else "ingliz"
+    out = []
+    for i in range(0, len(items), 25):
+        chunk = items[i:i + 25]
+        prompt = ("Quyidagi JSON ro'yxatidagi har bir matnni %s tiliga TARJIMA qil (ilmiy-texnik uslub). Qoidalar: "
+                  "raqamlar, formulalar, lotin belgilari (RLC, Furye/Laplas kabi atamalar rus tilida: Фурье, Лаплас), "
+                  "qavs va tinish belgilari o'z joyida qolsin; BOSH HARFLAR bilan yozilgan matn BOSH HARFLAR bilan qolsin; "
+                  "izoh qo'shma. Faqat JSON ro'yxat qaytar: [\"..\", ..] — xuddi shuncha element, xuddi shu tartibda.\n\n%s"
+                  % (name, json.dumps(chunk, ensure_ascii=False)))
+        res = None
+        models = ai_engine._models_of(getattr(config, "ANTHROPIC_MODEL", ""), [config.ANTHROPIC_MODEL])
+        for model in models:
+            for _ in range(2):
+                try:
+                    raw = ai_engine._anthropic_raw(model, [{"type": "text", "text": prompt}], 6000,
+                                                   "Sen professional tarjimonsan. Faqat JSON qaytar.", 120)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("Tarjima xatosi: %s", str(exc)[:150])
+                    continue
+                t = re.sub(r"^```(?:json)?|```$", "", (raw or "").strip(), flags=re.M).strip()
+                a, b = t.find("["), t.rfind("]")
+                try:
+                    arr = json.loads(t[a:b + 1])
+                except ValueError:
+                    continue
+                if isinstance(arr, list) and len(arr) == len(chunk) and all(isinstance(x, str) for x in arr):
+                    res = arr
+                    break
+            if res:
+                break
+        if not res:
+            return None
+        out.extend(res)
+    return out
+
+
+def _replace_text(p, new):
+    ts = _ts(p)
+    if not ts:
+        return
+    ts[0].text = new
+    ts[0].set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    for t in ts[1:]:
+        t.text = ""
+
+
+NASHR = ((r"(\d+)-nashr\.?", r"\1-е изд."), (r"\bToshkent\b", "Ташкент"), (r"\bnashriyoti?\b", "изд-во"))
+
+
+def translate_foreign(paras, lang, translator=None):
+    """Rus/ingliz ishdagi o'zbekcha (lotin) paragraflarni tarjima qiladi. Adabiyotlar ro'yxati (xalqaro nomlar) tegilmaydi."""
+    translator = translator or _llm_translate
+    in_refs = False
+    todo = []                       # (par, prefix, body)
+    nrefs = 0
+    for p in paras:
+        t = ptext(p).strip()
+        if not t:
+            continue
+        if _style_name(p).lower().startswith("heading") or t.isupper():
+            in_refs = bool(REF_RE.search(t)) and len(t) < 80
+        if in_refs:
+            if lang == "ru" and re.search(r"nashr|Toshkent", t):
+                if sub_text(p, NASHR[0][0], NASHR[0][1]):
+                    nrefs += 1
+                sub_text(p, NASHR[1][0], NASHR[1][1])
+            continue
+        m = PREFIX.match(t)
+        pre = m.group(0) if m else ""
+        body = t[len(pre):].strip()
+        ms = IMG_SUFFIX.search(body)
+        suf = ""
+        if ms:
+            suf = " " + ms.group(0)
+            body = body[:ms.start()].strip()
+        if _is_uz_paragraph(body):
+            todo.append((p, pre, body, suf))
+    if not todo:
+        return nrefs
+    tr = translator([x[2] for x in todo], lang)
+    if not tr:
+        return nrefs
+    n = 0
+    for (p, pre, body, suf), new in zip(todo, tr):
+        new = new.strip()
+        if not new or _is_uz_paragraph(new):
+            continue
+        if body.isupper():
+            new = new.upper()
+        _replace_text(p, (pre if pre else "") + new + suf)
+        n += 1
+    return n + nrefs
+
+
 def fix_plan(paras):
     n = 0
     for idx, p in enumerate(paras):
@@ -257,6 +379,10 @@ def fix_document(doc):
     stat = {"lang": lang, "foreign": 0, "plan": 0, "toc": 0}
     if lang in ("ru", "en"):
         stat["foreign"] = fix_foreign(paras, lang)
+        try:
+            stat["foreign"] += translate_foreign(paras, lang)
+        except Exception:  # noqa: BLE001
+            log.warning("Tarjima ishlamadi", exc_info=True)
     stat["plan"] = fix_plan(paras)
     stat["toc"] = fix_toc(paras)
     return stat

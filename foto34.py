@@ -10,10 +10,14 @@ import os
 import re
 import threading
 
-import cv2
 from PIL import Image, ImageDraw, ImageFont
 
-import foto34eng as E
+try:
+    import foto34eng as E
+    ENGINE_ERR = None
+except Exception as _exc:  # noqa: BLE001  (cv2/numpy o'rnatilmagan bo'lishi mumkin)
+    E = None
+    ENGINE_ERR = str(_exc)
 
 log = logging.getLogger("foto34")
 LABEL = "📸 3x4 rasm"
@@ -83,6 +87,7 @@ def preview_sheet(g):
 
 
 def vision_box(bgr):
+    import cv2
     import ai_engine
     import config
     import visionread
@@ -157,6 +162,14 @@ def install(app, helpers):
                   [B("❌ Bekor", callback_data="f34:no")]])
 
     async def start(update, context):
+        if E is None:
+            log.error("3x4 ishlamayapti: %s", ENGINE_ERR)
+            adm = ""
+            aid = H.get("admin_id")
+            if aid and int(update.effective_user.id) == int(aid() or 0):
+                adm = "\n\n🛠 Admin: requirements.txt ga <code>opencv-python-headless</code> va <code>numpy</code> qo'shing.\nXato: %s" % html.escape(str(ENGINE_ERR)[:150])
+            await update.effective_message.reply_text("📸 Bu xizmat hozircha sozlanmagan. Keyinroq urinib ko'ring." + adm, parse_mode=ParseMode.HTML)
+            return
         context.user_data["f34"] = {"stage": "g"}
         await update.effective_message.reply_text(
             "📸 <b>3x4 rasm</b>\n\nRasmingizdagi <b>yuz o'zgarmaydi</b> — faqat kiyim kostyumga almashtiriladi, fon oq yoki ko'k bo'ladi.\n\n"
