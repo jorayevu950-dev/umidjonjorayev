@@ -12,8 +12,8 @@ from PIL import Image, ImageOps
 log = logging.getLogger("foto34")
 
 CW, CH = 600, 800                 # tayyor 3x4 rasm (piksel), nisbat 3:4
-HEAD_FRAC = float(os.environ.get("FOTO_BOSH", "0.60"))   # tepa-iyak balandligi / rasm balandligi
-TOP_FRAC = 0.085                  # soch tepasidan rasm tepasigacha
+HEAD_FRAC = float(os.environ.get("FOTO_BOSH", "0.65"))   # tepa-iyak balandligi / rasm balandligi
+TOP_FRAC = 0.06                  # soch tepasidan rasm tepasigacha
 BG = {"oq": (255, 255, 255), "kok": (74, 127, 208)}
 
 
@@ -232,9 +232,39 @@ def costume_geometry(rgba):
 
 
 # ------------------------------------------------------------------ yig'ish
+def _chin_row(bgr, face):
+    """Iyak qatori: teri rangi yuz markazida qayerda tugashiga qarab (yoqa/kiyim boshlangan joy), ko'rinadigan bo'yin bo'lsa quti pastidan."""
+    fx, fy, fw, fh = face
+    H, W = bgr.shape[:2]
+    box_chin = fy + 0.93 * fh
+    try:
+        y1, y2 = int(fy + 0.40 * fh), int(fy + 0.70 * fh)
+        x1, x2 = int(fx + 0.22 * fw), int(fx + 0.78 * fw)
+        ycc = cv2.cvtColor(bgr, cv2.COLOR_BGR2YCrCb).astype(np.float32)
+        ref = ycc[y1:y2, x1:x2].reshape(-1, 3)
+        cr, cb = np.median(ref[:, 1]), np.median(ref[:, 2])
+        cx = int(fx + fw / 2)
+        bx1, bx2 = int(cx - 0.12 * fw), int(cx + 0.12 * fw)
+        gap_ok = int(0.12 * fh)
+        last, gap = int(fy + 0.55 * fh), 0
+        for y in range(int(fy + 0.55 * fh), min(H, int(fy + 1.45 * fh))):
+            band = ycc[y, bx1:bx2]
+            d = np.sqrt((band[:, 1] - cr) ** 2 + (band[:, 2] - cb) ** 2)
+            if (d < 18).mean() >= 0.55:
+                last, gap = y, 0
+            else:
+                gap += 1
+                if gap > gap_ok:
+                    break
+        chin = min(box_chin, float(last)) if last < box_chin else box_chin
+    except Exception:  # noqa: BLE001
+        chin = box_chin
+    return max(chin, fy + 0.72 * fh)
+
+
 def _neck_width(mask, face, rows):
     fx, fy, fw, fh = face
-    y = int(min(mask.shape[0] - 1, fy + fh * 1.0 + 0.12 * fh))
+    y = int(min(mask.shape[0] - 1, fy + fh * 0.93 + 0.12 * fh))
     cx = int(fx + fw / 2)
     row = mask[y] > 0.5
     if not row[min(cx, len(row) - 1)]:
@@ -255,7 +285,7 @@ def compose(bgr, face, mask, costume_rgba, bg="oq"):
     fx, fy, fw, fh = face
     H0, W0 = bgr.shape[:2]
     cxf = fx + fw / 2.0
-    chin = fy + fh * 1.0
+    chin = _chin_row(bgr, face)
     # soch tepasi
     colx0, colx1 = int(max(0, cxf - 0.5 * fw)), int(min(W0, cxf + 0.5 * fw))
     ys = np.where((mask[:int(fy + 0.5 * fh), colx0:colx1] > 0.5).any(axis=1))[0]
@@ -275,7 +305,7 @@ def compose(bgr, face, mask, costume_rgba, bg="oq"):
     s_c = max(0.5, nw * 1.12 / max(40, geo["ow"]))
     # kostyum pastgacha yetib borishi uchun
     chin_out = TOP_FRAC * CH + HEAD_FRAC * CH
-    y0_out = chin_out + 0.05 * HEAD_FRAC * CH
+    y0_out = chin_out - 0.005 * HEAD_FRAC * CH
     need = (CH - y0_out) / max(1, (Hc - geo["y0"]))
     s_c = max(s_c, need)
     s_c = min(s_c, 2.6)
@@ -321,22 +351,26 @@ def compose(bgr, face, mask, costume_rgba, bg="oq"):
     # bo'yin chizig'idan pastini kesish + yon cheklov
     cut = int(y0_out + 0.03 * HEAD_FRAC * CH)
     yy = np.arange(CH, dtype=np.float32)[:, None]
-    chin_row = int(chin_out)
-    fade = np.clip((cut + 4 - yy) / 4.0, 0, 1)
+    chin_row = int(chin_out + 0.03 * HEAD_FRAC * CH)
+    fade = np.clip((cut + 12 - yy) / 14.0, 0, 1)
     mk = mk * fade
     band = 0.62 * nw
     xx = np.arange(CW, dtype=np.float32)[None, :]
     inband = np.clip((band - np.abs(xx - CW / 2.0)) / 6.0 + 0.5, 0, 1)
     below = (yy > chin_row + 2)
+    # oq yoqa/ko'ylak (yorqin, teri rangida emas) iyak ostida: iyak egri chizig'i tabiiy qolishi uchun faqat shu olib tashlanadi
+    collar = np.clip((dist - 12.0) / 6.0, 0, 1) * np.clip((ycc_h[:, :, 0] - 140.0) / 30.0, 0, 1)
+    collar = cv2.GaussianBlur(collar.astype(np.float32), (0, 0), 1.2)
+    row_gate = (fy + 0.84 * fh - sy0) * sc
+    mk = np.where(yy > row_gate, mk * (1.0 - collar), mk)
     mk = np.where(below, mk * inband * skin_like, mk)
+    # iyak yonidagi kiyim (yoqa, kurtka): pastki yuz qatorlarida markaziy qismdan tashqari faqat teri rangidagi piksellar qoladi
+    jaw_row = (fy + 0.80 * fh - sy0) * sc
+    side = (yy > jaw_row) & (np.abs(xx - CW / 2.0) > 0.30 * fw * k) & (~below)
+    mk = np.where(side, mk * skin_like, mk)
 
     # --- teri to'ldirish (yoqa teshigi)
-    skin = skin_face * 0.92
-    r0, r1 = max(0, cut - 14), max(1, cut - 3)
-    pt = head[r0:r1, int(CW / 2 - 0.25 * nw):int(CW / 2 + 0.25 * nw)]
-    pmk = mk[r0:r1, int(CW / 2 - 0.25 * nw):int(CW / 2 + 0.25 * nw)] > 0.9
-    if pmk.sum() > 80:
-        skin = pt[pmk].reshape(-1, 3).mean(axis=0)[::-1].astype(np.float32)
+    skin = skin_face * 0.97
     fill = np.zeros((CH, CW), np.float32)
     for y in range(geo["y0"], geo["yb"] + 1):
         r = geo["runs"][y]
@@ -349,12 +383,16 @@ def compose(bgr, face, mask, costume_rgba, bg="oq"):
         fill[max(0, yo - 1):min(CH, yo + 2), max(0, a):max(0, min(CW, b + 1))] = 1.0
     # teshikdan yuqoridagi oraliq: yoqa teshigining yuqori kengligida
     r0_ = geo["runs"][geo["y0"]]
-    xl = int(round(r0_[0] * s_c + ox)); xr = int(round(r0_[1] * s_c + ox))
-    ytop = int(chin_out - 0.02 * HEAD_FRAC * CH)
-    fill[max(0, ytop):max(0, min(CH, int(round(geo["y0"] * s_c + oy)) + 2)), max(0, xl):max(0, xr + 1)] = 1.0
-    fill = cv2.GaussianBlur(fill, (0, 0), 1.5)
+    xl = r0_[0] * s_c + ox; xr = r0_[1] * s_c + ox
+    ytop = chin_out - 0.03 * HEAD_FRAC * CH
+    yb_ = geo["y0"] * s_c + oy + 2
+    tw = min(0.80 * nw, xr - xl)
+    poly = np.array([[CW / 2.0 - tw / 2, ytop], [CW / 2.0 + tw / 2, ytop], [xr, yb_], [xl, yb_]], np.int32)
+    cv2.fillPoly(fill, [poly], 1.0)
+    fill = cv2.GaussianBlur(fill, (0, 0), 3.0)
+    fill = fill * np.clip((yy - (chin_out - 0.05 * HEAD_FRAC * CH)) / (0.07 * HEAD_FRAC * CH), 0, 1)
     sh = np.clip((yy - chin_out) / (0.14 * HEAD_FRAC * CH), 0, 1)
-    grad = 0.74 + 0.26 * (sh * sh * (3 - 2 * sh))
+    grad = 0.84 + 0.16 * (sh * sh * (3 - 2 * sh))
     skin_img = (np.ones((CH, CW, 3), np.float32) * skin[None, None, :]) * grad[:, :, None]
     base = np.asarray(canvas, np.float32)
     base = base * (1 - fill[:, :, None]) + skin_img * fill[:, :, None]

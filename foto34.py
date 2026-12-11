@@ -74,14 +74,12 @@ def _env(name, default):
     return int(raw) if raw else default
 
 
-P1 = _env("FOTO_NARX", 2000)          # 1 varaq (10x15 sm)
-PB = _env("FOTO_NARX_KO", 1600)       # ko'p olinganda har bir varaq
-FROM = _env("FOTO_KO_DAN", 8)         # shu sondan boshlab arzon narx
-QTY = (1, 2, 3, 4, 5, 8, 10)
+P1 = _env("FOTO_NARX", 2000)          # 1 dona 3x4 narxi
+QTY = (1, 2, 3, 4, 5, 6, 7, 8)       # bitta 10x15 sm qog'ozdagi rasm soni
 
 
 def price(n):
-    return n * (PB if n >= FROM else P1)
+    return n * P1
 
 
 def money(n):
@@ -202,7 +200,7 @@ def install(app, helpers):
     def kb_qty():
         rows, cur = [], []
         for q in QTY:
-            cur.append(B("%d varaq · %s" % (q, money(price(q))), callback_data="f34:q:%d" % q))
+            cur.append(B("%d dona · %s" % (q, money(price(q))), callback_data="f34:q:%d" % q))
             if len(cur) == 2:
                 rows.append(cur)
                 cur = []
@@ -231,8 +229,8 @@ def install(app, helpers):
         context.user_data["f34"] = {"stage": "g"}
         await update.effective_message.reply_text(
             "📸 <b>3x4 rasm</b>\n\nRasmingizdagi <b>yuz o'zgarmaydi</b> — faqat kiyim kostyumga almashtiriladi, fon oq yoki ko'k bo'ladi.\n\n"
-            "💰 Narx (10x15 sm varaq, har varaqda 8 ta 3x4):\n• 1 varaq — <b>%s</b> so'm\n• 2 varaq — <b>%s</b> so'm\n• %d va undan ko'p — har varaq <b>%s</b> so'm\n\n"
-            "Kostyum turini tanlang:" % (money(P1), money(price(2)), FROM, money(PB)),
+            "💰 Narx: 1 dona 3x4 rasm — <b>%s</b> so'm (10x15 sm qog'ozga 1 dan 8 tagacha joylanadi, 8 dona — <b>%s</b> so'm).\n\n"
+            "Kostyum turini tanlang:" % (money(P1), money(price(8))),
             reply_markup=kb_gender(), parse_mode=ParseMode.HTML)
 
     async def run_photo(context, chat_id, st, status):
@@ -302,15 +300,15 @@ def install(app, helpers):
             charged = True
         try:
             im = st["img"]
-            sh = await asyncio.to_thread(E.sheet, im, 8)
+            sh = await asyncio.to_thread(E.sheet, im, n)
             single = await asyncio.to_thread(E.to_jpeg, im.resize((E.CW, E.CH), Image.LANCZOS), 200)
-            pdf = await asyncio.to_thread(E.sheets_pdf, sh, n)
+            pdf = await asyncio.to_thread(E.sheets_pdf, sh, 1)
             sjpg = await asyncio.to_thread(E.to_jpeg, sh, 300)
             await context.bot.send_document(chat_id, InputFile(io.BytesIO(single), filename="3x4_rasm.jpg"), caption="✅ 3x4 rasm (600×800)")
-            await context.bot.send_document(chat_id, InputFile(io.BytesIO(sjpg), filename="10x15_varaq.jpg"),
-                                            caption="🖨 10x15 sm varaq (8 ta 3x4), 300 dpi")
-            await context.bot.send_document(chat_id, InputFile(io.BytesIO(pdf), filename="10x15_%d_varaq.pdf" % n),
-                                            caption="📄 Chop etish uchun PDF: %d varaq" % n)
+            await context.bot.send_document(chat_id, InputFile(io.BytesIO(sjpg), filename="10x15_%d_dona.jpg" % n),
+                                            caption="🖨 10x15 sm qog'oz: %d ta 3x4 rasm, 300 dpi" % n)
+            await context.bot.send_document(chat_id, InputFile(io.BytesIO(pdf), filename="10x15_%d_dona.pdf" % n),
+                                            caption="📄 Chop etish uchun PDF (10x15 sm, 1 sahifa)")
             return True
         except Exception:  # noqa: BLE001
             log.warning("3x4 yuborishda xato", exc_info=True)
@@ -361,14 +359,14 @@ def install(app, helpers):
                 await run_photo(context, chat_id, st, status)
             else:
                 st["stage"] = "q"
-                await q.message.edit_caption(caption="Nechta 10x15 varaq kerak? (har varaqda 8 ta 3x4)", reply_markup=kb_qty())
+                await q.message.edit_caption(caption="Nechta 3x4 rasm kerak? 10x15 sm qog'ozga 1 dan 8 tagacha joylanadi:", reply_markup=kb_qty())
         elif act == "bb":
             await q.message.edit_caption(caption="Fonni tanlang:", reply_markup=kb_bg())
         elif act == "q" and st.get("stage") == "q":
             n = int(parts[2])
             if n in QTY:
                 st.update(n=n, stage="photo")
-                await q.message.edit_caption(caption="Tanlandi: kostyum №%d, %s fon, %d varaq — %s so'm." % (
+                await q.message.edit_caption(caption="Tanlandi: kostyum №%d, %s fon, %d dona — %s so'm." % (
                     st["c"], "oq" if st["bg"] == "oq" else "ko'k", n, money(price(n))), reply_markup=None)
                 await context.bot.send_message(
                     chat_id, "📷 Endi rasmingizni yuboring.\n\nTalab: yuz aniq, yorug'da, old tomondan, bitta odam. "
