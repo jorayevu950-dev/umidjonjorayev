@@ -432,6 +432,11 @@ def install(B, application):
             except Exception:  # noqa: BLE001
                 pass
             raise
+        try:
+            import chekkanal
+            asyncio.create_task(chekkanal.post(bot, uid, tid, amount, file_id, kind, "sayt"))
+        except Exception:  # noqa: BLE001
+            pass
         kb = InlineKeyboardMarkup([[InlineKeyboardButton("✅ Tasdiqlash", callback_data="pay:ok:%d" % tid),
                                     InlineKeyboardButton("❌ Rad etish", callback_data="pay:no:%d" % tid)]])
         text = ("\U0001f4b0 <b>Yangi to'lov cheki (sayt)</b>\n\nFoydalanuvchi ID: <code>%d</code>\n"
@@ -467,6 +472,11 @@ def install(B, application):
                     "✅ To'lov tasdiqlandi: %s so'm. Balansingiz: %s so'm." % (B._money(res["amount"]), B._money(bal))))
             else:
                 await bot.send_message(chat_id=res["user_id"], text="❌ To'lov rad etildi (#%d). Savol bo'lsa adminga yozing." % tid)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            import chekkanal
+            asyncio.create_task(chekkanal.mark(bot, tid, bool(approve)))
         except Exception:  # noqa: BLE001
             pass
         if approve:

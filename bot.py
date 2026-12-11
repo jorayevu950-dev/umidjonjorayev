@@ -2361,6 +2361,11 @@ async def pay_receipt_gate(update, context):
         "Admin tekshirib tasdiqlaydi — tasdiqlangach xabar keladi."
         % (tid, _money(amount)), parse_mode=ParseMode.HTML)
     await _notify_admin_topup(context, update.effective_user, tid, amount, file_id, kind)
+    try:
+        import chekkanal
+        asyncio.create_task(chekkanal.post(context.bot, uid, tid, amount, file_id, kind, "bot", update.effective_user))
+    except Exception:  # noqa: BLE001
+        log.warning("Chek kanalga yuborilmadi", exc_info=True)
     raise ApplicationHandlerStop
 
 
@@ -2385,6 +2390,11 @@ async def pay_admin_decision(update, context):
             asyncio.create_task(income.record_approved(context.bot, dict(res)))
         except Exception:  # noqa: BLE001
             log.exception("Daromadga qo'shilmadi")
+    try:
+        import chekkanal
+        asyncio.create_task(chekkanal.mark(context.bot, tid, ok))
+    except Exception:  # noqa: BLE001
+        pass
     mark = "✅ Tasdiqlandi" if ok else "❌ Rad etildi"
     try:
         if query.message.caption is not None:
@@ -4469,6 +4479,12 @@ def main():
             log.exception("Ommaviy xabar bo'limini ulab bo'lmadi")
 
         application.add_handler(CallbackQueryHandler(my_work_cb, pattern="^mw:"), group=-4)
+
+        try:
+            import chekkanal
+            chekkanal.install(application, {"admin_id": _admin_id})
+        except Exception:  # noqa: BLE001
+            log.exception("Chek kanalini ulab bo'lmadi")
 
         try:
             import testbank
