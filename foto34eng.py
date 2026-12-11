@@ -79,7 +79,7 @@ def warm():
             return None
         try:
             from rembg import new_session
-            _SESS["s"] = new_session(os.environ.get("FOTO_MODEL", "u2net_human_seg"))
+            _SESS["s"] = new_session(os.environ.get("FOTO_MODEL", "u2netp"))
             _SESS["state"] = "ready"
             log.warning("3x4: rembg modeli tayyor")
         except Exception:  # noqa: BLE001
@@ -327,11 +327,18 @@ def load_image(raw):
 
 
 def make_photo(raw, costume_path, bg="oq", vision_fn=None):
+    import time
+    t0 = time.time()
     bgr = load_image(raw)
+    log.warning("3x4: rasm o'qildi %s (%.1fs)", bgr.shape[:2], time.time() - t0)
     face = find_face(bgr, vision_fn)
+    log.warning("3x4: yuz topildi %s (%.1fs)", face, time.time() - t0)
     mask = person_mask(bgr, face)
+    log.warning("3x4: maska tayyor (%.1fs, rembg=%s)", time.time() - t0, _SESS["state"])
     cos = Image.open(costume_path).convert("RGBA")
-    return compose(bgr, face, mask, cos, bg)
+    out = compose(bgr, face, mask, cos, bg)
+    log.warning("3x4: tayyor (%.1fs)", time.time() - t0)
+    return out
 
 
 # ------------------------------------------------------------------ varaq 10x15
