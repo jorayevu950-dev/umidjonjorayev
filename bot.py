@@ -208,6 +208,7 @@ BOTTOM_LABELS = {
     "✍️ Qo'l konspekti": "konspekt",
     "📦 Buyurtmalarim": "orders",
     "🔄 Fayl konvertor": "convert",
+    "📸 3x4 rasm": "foto34",
     "🧰 Qo'shimcha xizmatlar": "extra",
     "🌐 Sayt": "site",
     "📱 Ilova (Android)": "app",
@@ -235,6 +236,7 @@ EXTRA_LABELS = (
     "ℹ️ Yordam",
     "📋 Obyektivka",
     "🔄 Fayl konvertor",
+    "📸 3x4 rasm",
     "⬅️ Orqaga",
 )
 
@@ -805,7 +807,7 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return MENU
 
-    if action in ("konspekt", "orders", "convert", "testbank"):
+    if action in ("konspekt", "orders", "convert", "testbank", "foto34"):
         return MENU                      # alohida modullar (konspekt.py / myfiles.py) qayta ishlaydi
 
     context.user_data.clear()
@@ -4506,6 +4508,14 @@ def main():
                 "admin_id": _admin_id, "labels": set(BOTTOM_LABELS.keys()) - {convert.LABEL}})
         except Exception:  # noqa: BLE001
             log.exception("Fayl konvertorni ulab bo'lmadi")
+
+        try:
+            import foto34
+            foto34.install(application, {
+                "safe_answer": _safe_answer, "payments": payments, "is_free": _is_free,
+                "labels": set(BOTTOM_LABELS.keys()) - {foto34.LABEL}})
+        except Exception:  # noqa: BLE001
+            log.exception("3x4 rasm bo'limini ulab bo'lmadi")
 
         try:
             import myfiles
