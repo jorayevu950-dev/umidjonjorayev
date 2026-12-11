@@ -55,6 +55,7 @@ def repair_cv2():
         importlib.reload(eng)
         E, ENGINE_ERR = eng, None
         log.warning("3x4 xizmati ishga tushdi")
+        threading.Thread(target=_warm_bg, daemon=True).start()
     except Exception as exc:  # noqa: BLE001
         ENGINE_ERR = str(exc)
         log.warning("cv2 ni tuzatib bo'lmadi: %s", exc)
@@ -166,7 +167,16 @@ def build(raw, g, n, bg):
 
 
 # ------------------------------------------------------------------ bot
+def _warm_bg():
+    try:
+        if E is not None:
+            E.warm()
+    except Exception:  # noqa: BLE001
+        log.warning("rembg isitilmadi", exc_info=True)
+
+
 def install(app, helpers):
+    threading.Thread(target=_warm_bg, daemon=True).start()
     if E is None and ENGINE_ERR and ("libxcb" in ENGINE_ERR or "libGL" in ENGINE_ERR or "cv2" in ENGINE_ERR):
         threading.Thread(target=repair_cv2, daemon=True).start()
     from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as K, InputFile

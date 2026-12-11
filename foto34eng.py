@@ -58,15 +58,51 @@ def find_face(bgr, vision_fn=None):
 
 
 # ------------------------------------------------------------------ odam maskasi
+_SESS = {"s": None, "state": "new"}
+_LOCK = __import__("threading").Lock()
+
+
+def _session(wait=False):
+    """rembg sessiyasi (model birinchi marta yuklab olinadi). Tayyor bo'lmasa None (GrabCut ishlatiladi)."""
+    if _SESS["state"] == "ready":
+        return _SESS["s"]
+    if _SESS["state"] in ("failed",) or not wait:
+        return None
+    return warm()
+
+
+def warm():
+    with _LOCK:
+        if _SESS["state"] == "ready":
+            return _SESS["s"]
+        if _SESS["state"] == "failed":
+            return None
+        try:
+            from rembg import new_session
+            _SESS["s"] = new_session(os.environ.get("FOTO_MODEL", "u2net_human_seg"))
+            _SESS["state"] = "ready"
+            log.warning("3x4: rembg modeli tayyor")
+        except Exception:  # noqa: BLE001
+            _SESS["state"] = "failed"
+            log.warning("3x4: rembg modeli yuklanmadi, GrabCut ishlatiladi", exc_info=True)
+        return _SESS["s"]
+
 def person_mask(bgr, face):
     """0..1 float maska (odam = 1). rembg bo'lsa u, aks holda GrabCut."""
     h, w = bgr.shape[:2]
-    try:
-        from rembg import remove  # noqa: WPS433
-        rgba = remove(Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)))
-        return np.asarray(rgba.split()[-1], dtype=np.float32) / 255.0
-    except Exception:  # noqa: BLE001
-        pass
+    sess = _session(wait=False)
+    if sess is not None:
+        try:
+            from rembg import remove  # noqa: WPS433
+            k = min(1.0, 1100.0 / max(h, w))
+            small = cv2.resize(bgr, (int(w * k), int(h * k)), interpolation=cv2.INTER_AREA) if k < 1 else bgr
+            rgba = remove(Image.fromarray(cv2.cvtColor(small, cv2.COLOR_BGR2RGB)), session=sess)
+            a = np.asarray(rgba.split()[-1], dtype=np.float32) / 255.0
+            if k < 1:
+                a = cv2.resize(a, (w, h), interpolation=cv2.INTER_LINEAR)
+            return a
+        except Exception:  # noqa: BLE001
+            log.warning("rembg ishlamadi, GrabCut ishlatiladi", exc_info=True)
     fx, fy, fw, fh = face
     scale = min(1.0, 700.0 / max(h, w))
     sm = cv2.resize(bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA) if scale < 1 else bgr.copy()
