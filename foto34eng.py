@@ -22,33 +22,85 @@ class FotoError(Exception):
 
 
 # ------------------------------------------------------------------ yuz
+def _cascade_dir():
+    cands = []
+    try:
+        cands.append(cv2.data.haarcascades)
+    except Exception:  # noqa: BLE001
+        pass
+    cands.append(os.path.join(os.path.dirname(cv2.__file__), "data"))
+    for c in cands:
+        if c and os.path.isdir(c) and os.path.exists(os.path.join(c, "haarcascade_frontalface_default.xml")):
+            return c
+    return None
+
+
 def _haar_face(bgr):
-    p = os.path.join(getattr(cv2.data, "haarcascades", ""), "haarcascade_frontalface_default.xml")
-    if not os.path.exists(p):
+    d = _cascade_dir()
+    if not d:
+        log.warning("3x4: haarcascade fayllari topilmadi")
         return None
-    det = cv2.CascadeClassifier(p)
-    g = cv2.equalizeHist(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
-    h, w = g.shape
-    faces = det.detectMultiScale(g, scaleFactor=1.1, minNeighbors=6, minSize=(max(60, w // 12), max(60, w // 12)))
-    if len(faces) == 0:
+    h, w = bgr.shape[:2]
+    k = min(1.0, 900.0 / max(h, w))
+    sm = cv2.resize(bgr, (int(w * k), int(h * k)), interpolation=cv2.INTER_AREA) if k < 1 else bgr
+    g = cv2.equalizeHist(cv2.cvtColor(sm, cv2.COLOR_BGR2GRAY))
+    sh, sw = g.shape
+    for name, nb in (("haarcascade_frontalface_default.xml", 5), ("haarcascade_frontalface_alt2.xml", 4),
+                     ("haarcascade_frontalface_alt.xml", 3), ("haarcascade_frontalface_default.xml", 3)):
+        p = os.path.join(d, name)
+        if not os.path.exists(p):
+            continue
+        faces = cv2.CascadeClassifier(p).detectMultiScale(g, scaleFactor=1.08, minNeighbors=nb,
+                                                           minSize=(max(40, sw // 16), max(40, sw // 16)))
+        if len(faces):
+            log.warning("3x4: Haar (%s, nb=%d): %d ta yuz", name, nb, len(faces))
+            return [tuple(int(v / k) for v in f) for f in faces]
+    return []
+
+
+_YUNET = "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+
+
+def _yunet_face(bgr):
+    """YuNet (kichik model, birinchi marta yuklab olinadi)."""
+    import tempfile
+    import urllib.request
+    path = os.path.join(tempfile.gettempdir(), "yunet.onnx")
+    if not os.path.exists(path) or os.path.getsize(path) < 100000:
+        urllib.request.urlretrieve(_YUNET, path)
+    h, w = bgr.shape[:2]
+    k = min(1.0, 960.0 / max(h, w))
+    sm = cv2.resize(bgr, (int(w * k), int(h * k)), interpolation=cv2.INTER_AREA) if k < 1 else bgr
+    det = cv2.FaceDetectorYN.create(path, "", (sm.shape[1], sm.shape[0]), 0.6, 0.3, 5000)
+    _, res = det.detect(sm)
+    if res is None or not len(res):
         return []
-    return [tuple(int(v) for v in f) for f in faces]
+    out = []
+    for r in res:
+        x, y, bw, bh = [float(v) / k for v in r[:4]]
+        # YuNet qutisi qoshdan iyakkacha emas, butun yuzni o'rab oladi: iyak taxminan pastki chegara
+        out.append((int(x), int(y + 0.05 * bh), int(bw), int(0.97 * bh)))
+    log.warning("3x4: YuNet: %d ta yuz", len(out))
+    return out
 
 
 def find_face(bgr, vision_fn=None):
-    """(x, y, w, h) - qosh'dan iyakkacha bo'lgan yuz qutisi. Topilmasa FotoError."""
+    """(x, y, w, h) - qosh atrofidan iyakkacha bo'lgan yuz qutisi. Topilmasa FotoError."""
     faces = None
-    try:
-        faces = _haar_face(bgr)
-    except Exception:  # noqa: BLE001
-        log.warning("Haar xatosi", exc_info=True)
-    if not faces and vision_fn:
+    for name, fn in (("haar", _haar_face), ("yunet", _yunet_face), ("vision", vision_fn)):
+        if fn is None:
+            continue
         try:
-            box = vision_fn(bgr)
-            if box:
-                faces = [box]
+            res = fn(bgr)
         except Exception:  # noqa: BLE001
-            log.warning("Vision yuz xatosi", exc_info=True)
+            log.warning("3x4: %s yuz qidirishda xato", name, exc_info=True)
+            continue
+        if res and isinstance(res, tuple):
+            res = [res]
+        if res:
+            faces = res
+            break
+        log.warning("3x4: %s yuz topmadi", name)
     if not faces:
         raise FotoError("Yuz topilmadi. Yuzingiz aniq ko'ringan, old tomondan tushgan rasm yuboring.")
     faces = sorted(faces, key=lambda f: -f[2] * f[3])
