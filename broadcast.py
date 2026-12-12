@@ -43,6 +43,16 @@ def _users():
                 c.close()
     except Exception:  # noqa: BLE001
         log.warning("Bot bazasidan foydalanuvchilar o'qilmadi", exc_info=True)
+    try:
+        src = _H.get("src")
+        if src:
+            for u in (src() or []):
+                try:
+                    ids.add(int(u))
+                except (TypeError, ValueError):
+                    pass
+    except Exception:  # noqa: BLE001
+        log.warning("user_source o'qilmadi", exc_info=True)
     return sorted(ids)
 
 
@@ -81,6 +91,9 @@ async def _send_all(bot, admin, src_chat, src_msg, ids):
 
 
 def install(app, helpers):
+    if _H.get("installed"):
+        return
+    _H["installed"] = True
     admin_id = helpers["admin_id"]
 
     def is_admin(update):
@@ -142,3 +155,12 @@ def install(app, helpers):
     app.add_handler(CommandHandler("yangilik", cmd), group=-7)
     app.add_handler(MessageHandler(filters.ALL & ~filters.StatusUpdate.ALL, on_msg), group=-7)
     app.add_handler(CallbackQueryHandler(on_cb, pattern="^bc:"), group=-7)
+
+
+
+def setup(app, admin_id=None, users_db=None, user_source=None, **kw):
+    """start_with_news.py bilan moslik: qo'shimcha foydalanuvchi manbasini ulaydi (handlerlar bir marta o'rnatiladi)."""
+    _H["src"] = user_source
+    _H["db"] = users_db
+    if not _H.get("installed"):
+        install(app, {"admin_id": (admin_id if callable(admin_id) else (lambda: admin_id))})
