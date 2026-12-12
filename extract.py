@@ -241,6 +241,38 @@ def extract(data, filename):
     return final, note
 
 
+def make_pdf(images):
+    """Har bir rasm A4 betga sig'diriladi (yo'nalishi rasmga qarab tanlanadi)."""
+    from PIL import Image
+    pages = []
+    for _nm, blob in images:
+        try:
+            im = Image.open(io.BytesIO(blob))
+            im.load()
+            if im.mode in ("RGBA", "LA", "P"):
+                im = im.convert("RGBA")
+                bg = Image.new("RGB", im.size, (255, 255, 255))
+                bg.paste(im, mask=im.split()[-1])
+                im = bg
+            else:
+                im = im.convert("RGB")
+            pw, ph = (1754, 1240) if im.width > im.height else (1240, 1754)
+            m = 60
+            k = min((pw - 2 * m) / im.width, (ph - 2 * m) / im.height)
+            nw, nh = max(1, int(im.width * k)), max(1, int(im.height * k))
+            im = im.resize((nw, nh), Image.LANCZOS)
+            page = Image.new("RGB", (pw, ph), (255, 255, 255))
+            page.paste(im, ((pw - nw) // 2, (ph - nh) // 2))
+            pages.append(page)
+        except Exception:  # noqa: BLE001
+            log.warning("PDF uchun rasm o'qilmadi: %s", _nm, exc_info=True)
+    if not pages:
+        raise ValueError("rasm yo'q")
+    out = io.BytesIO()
+    pages[0].save(out, "PDF", save_all=True, append_images=pages[1:], resolution=150.0)
+    return out.getvalue()
+
+
 def make_zip(images):
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w", zipfile.ZIP_STORED) as z:
@@ -319,25 +351,19 @@ def install(app, helpers):
         base = re.sub(r"[^\w.-]+", "_", os.path.splitext(name)[0])[:40] or "fayl"
         sent = False
         try:
+            pdf = await asyncio.to_thread(make_pdf, images)
+            await msg.reply_document(io.BytesIO(pdf), filename="%s_rasmlar.pdf" % base,
+                                     caption="📄 %d ta rasm PDF shaklida%s" % (len(images), ("\n" + note) if note else ""))
+            sent = True
+        except Exception:  # noqa: BLE001
+            log.warning("PDF yuborishda xato", exc_info=True)
+        try:
             zdata = make_zip(images)
             await msg.reply_document(io.BytesIO(zdata), filename="%s_rasmlar.zip" % base,
-                                     caption="🖼 %d ta rasm (asl sifatda)%s" % (len(images), ("\n" + note) if note else ""))
+                                     caption="🗜 Asl sifatdagi rasmlar (ZIP)")
             sent = True
         except Exception:  # noqa: BLE001
             log.warning("ZIP yuborishda xato", exc_info=True)
-        shown = 0
-        if len(images) <= 10:
-            for nm, blob in images:
-                try:
-                    jp = preview_jpeg(blob)
-                    try:
-                        await msg.reply_photo(io.BytesIO(jp))
-                    except Exception:  # noqa: BLE001
-                        await msg.reply_document(io.BytesIO(jp), filename=nm.rsplit(".", 1)[0] + ".jpg")
-                    shown += 1
-                    sent = True
-                except Exception:  # noqa: BLE001
-                    log.warning("Rasm yuborishda xato: %s", nm, exc_info=True)
         if sent:
             try:
                 await status.delete()
