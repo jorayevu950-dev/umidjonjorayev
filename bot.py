@@ -52,7 +52,6 @@ import batch
 import config
 import i18n
 import obyektivka
-import photo3x4
 import tools
 import workflow
 from ai_engine import (
@@ -1011,313 +1010,6 @@ def _save_photo(user_id, raw):
         return None
 
 
-async def get_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """3x4 rasm qabul qilish (istalgan qadamda)."""
-    if not context.user_data.get("topic"):
-        await update.message.reply_text(
-            "Avval ish mavzusini yozing, keyin rasm yuborishingiz mumkin.",
-            reply_markup=bottom_menu(),
-        )
-        return TOPIC
-
-    photos = update.message.photo or []
-    file_id = None
-    if photos:
-        file_id = photos[-1].file_id
-    else:
-        doc = update.message.document
-        if doc is not None and (doc.mime_type or "").startswith("image/"):
-            file_id = doc.file_id
-    if not file_id:
-        return None
-    try:
-        tg_file = await context.bot.get_file(file_id)
-        raw = bytes(await tg_file.download_as_bytearray())
-    except Exception:  # noqa: BLE001
-        log.exception("Rasmni yuklab olishda xatolik")
-        await update.message.reply_text(
-            "Rasmni yuklab bo'lmadi. Qayta yuborib ko'ring yoki rasmni tashlab ketsangiz ham bo'ladi."
-        )
-        return INFO
-
-    path = await asyncio.to_thread(_save_photo, update.effective_user.id, raw)
-    if not path:
-        await update.message.reply_text("Rasm formati mos kelmadi. Boshqa rasm yuboring.")
-        return INFO
-
-    info = context.user_data.get("info") or {}
-    info["photo"] = path
-    context.user_data["info"] = info
-    await update.message.reply_text(
-        "✅ Rasm qabul qilindi (3x4 qilib kesildi). Titul varaqqa o'ng tomondan qo'yiladi.",
-        parse_mode=ParseMode.HTML,
-    )
-    if context.user_data.get("size"):
-        return await _make_plan_step(update.message, context)
-    return await _ask_pages(update.message, context)
-
-
-# ---------------------------------------------------------------------------
-# 3x4 rasmiy rasm tayyorlash
-# ---------------------------------------------------------------------------
-def _bg_keyboard():
-    return InlineKeyboardMarkup(
-        [
-            [InlineKeyboardButton("⬜ Oq fon", callback_data="bg:oq")],
-            [InlineKeyboardButton("🟦 Ko'k fon", callback_data="bg:kok")],
-            [InlineKeyboardButton("⬛ Kulrang fon", callback_data="bg:kulrang")],
-        ]
-    )
-
-
-def _dress_keyboard():
-    return InlineKeyboardMarkup(
-        [
-            [InlineKeyboardButton("🤵 Kostyum + galstuk", callback_data="dress:kostyum")],
-            [InlineKeyboardButton("👔 Oq ko'ylak", callback_data="dress:koylak")],
-            [InlineKeyboardButton("🥼 Oq xalat", callback_data="dress:xalat")],
-        ]
-    )
-
-
-def _ref_keyboard():
-    return InlineKeyboardMarkup(
-        [
-            [InlineKeyboardButton("📷 Kiyim rasmini yuboraman", callback_data="ref:yes")],
-            [InlineKeyboardButton("⏭ Yo'q, davom etish", callback_data="ref:no")],
-        ]
-    )
-
-
-def _r_intro():
-    return (
-        "🪪 <b>3x4 rasmiy rasm tayyorlash</b>\n\n"
-        "Yaxshi sifatli, yuzingiz to'liq ko'ringan rasm yuboring "
-        "(selfie yoki portret, yorug' joyda, ko'zoynaksiz).\n\n"
-        "Bot: fonni almashtiradi, kiyimni kostyumga o'giradi, yuzni saqlab qoladi "
-        "va 3x4 (35x45 mm) rasmiy rasm qilib beradi.\n\n"
-        "Bekor qilish: /cancel"
-    )
-
-
-async def r_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not photo3x4.available():
-        await update.message.reply_text(
-            "Rasm tayyorlash xizmati hozircha sozlanmagan.",
-            reply_markup=bottom_menu(),
-        )
-        return MENU
-
-    photos = update.message.photo or []
-    file_id = photos[-1].file_id if photos else None
-    if not file_id:
-        doc = update.message.document
-        if doc is not None and (doc.mime_type or "").startswith("image/"):
-            file_id = doc.file_id
-    if not file_id:
-        await update.message.reply_text("Rasm (jpg yoki png) yuboring.")
-        return R_PHOTO
-
-    try:
-        tg_file = await context.bot.get_file(file_id)
-        raw = bytes(await tg_file.download_as_bytearray())
-    except Exception:  # noqa: BLE001
-        log.exception("3x4 rasmni yuklab olishda xatolik")
-        await update.message.reply_text("Rasmni yuklab bo'lmadi. Qayta yuborib ko'ring.")
-        return R_PHOTO
-
-    context.user_data["r_raw"] = raw
-    context.user_data.pop("r_ref", None)
-    await update.message.reply_text(
-        "✅ Rasm qabul qilindi.\n\n<b>Fon rangini tanlang:</b>",
-        reply_markup=_bg_keyboard(),
-        parse_mode=ParseMode.HTML,
-    )
-    return R_BG
-
-
-async def r_bg(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await _safe_answer(query)
-    context.user_data["r_bg"] = query.data.split(":", 1)[1]
-    await query.message.edit_text(
-        "🎨 Fon tanlandi.\n\n<b>Qanday kiyimda bo'lsin?</b>",
-        reply_markup=_dress_keyboard(),
-        parse_mode=ParseMode.HTML,
-    )
-    return R_DRESS
-
-
-async def r_dress(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await _safe_answer(query)
-    context.user_data["r_dress"] = query.data.split(":", 1)[1]
-    if not context.user_data.get("r_raw"):
-        await query.message.edit_text("Rasm yo'qolib qoldi. Pastdagi tugmadan qayta boshlang.")
-        return MENU
-
-    await query.message.edit_text(
-        "👔 <b>Kiyim rasmi bormi?</b>\n\n"
-        "Tayyor kostyum yoki ko'ylak rasmi bo'lsa yuboring - shu kiyim qo'yiladi "
-        "(foni shaffof yoki oq bo'lsa yaxshi).\n\n"
-        "Bo'lmasa <b>\"Yo'q\"</b> tugmasini bosing.",
-        reply_markup=_ref_keyboard(),
-        parse_mode=ParseMode.HTML,
-    )
-    return R_REF
-
-
-async def r_ref_choice(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Kiyim rasmini yuborishni tanlash."""
-    query = update.callback_query
-    await _safe_answer(query)
-    if query.data == "ref:yes":
-        await query.message.edit_text(
-            "📷 Kiyim (kostyum/ko'ylak) rasmini yuboring.\nBekor qilish: /cancel"
-        )
-        return R_REF
-    return await _r_make(update, context, query.message)
-
-
-async def r_ref_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Kiyim namunasini qabul qilib, rasmni tayyorlashga o'tadi."""
-    photos = update.message.photo or []
-    file_id = photos[-1].file_id if photos else None
-    if not file_id:
-        doc = update.message.document
-        if doc is not None and (doc.mime_type or "").startswith("image/"):
-            file_id = doc.file_id
-    if not file_id:
-        await update.message.reply_text("Kiyim rasmini (jpg yoki png) yuboring.")
-        return R_REF
-    try:
-        tg_file = await context.bot.get_file(file_id)
-        context.user_data["r_ref"] = bytes(await tg_file.download_as_bytearray())
-    except Exception:  # noqa: BLE001
-        log.exception("Kiyim rasmini yuklab olishda xatolik")
-        await update.message.reply_text("Rasmni yuklab bo'lmadi. Qayta yuboring.")
-        return R_REF
-    return await _r_make(update, context, update.message)
-
-
-async def _say(message, text, **kwargs):
-    """Xabarni tahrirlash imkoni bo'lsa tahrirlaydi, bo'lmasa yangi xabar yuboradi."""
-    try:
-        return await message.edit_text(text, **kwargs)
-    except Exception:  # noqa: BLE001  (oddiy xabar -> tahrirlab bo'lmaydi)
-        try:
-            return await message.reply_text(text, **kwargs)
-        except Exception:  # noqa: BLE001
-            return None
-
-
-async def _r_make(update: Update, context: ContextTypes.DEFAULT_TYPE, message):
-    """3x4 rasmni tayyorlab yuboradi."""
-    raw = context.user_data.get("r_raw")
-    if not raw:
-        await message.reply_text("Rasm yo'qolib qoldi. Pastdagi tugmadan qayta boshlang.")
-        return MENU
-
-    bg = context.user_data.get("r_bg", "oq")
-    dress = context.user_data.get("r_dress", "kostyum")
-    ref = context.user_data.get("r_ref")
-    await message.reply_text(
-        "⏳ Rasm tayyorlanmoqda...\n<i>20-40 soniya kutib turing.</i>",
-        parse_mode=ParseMode.HTML,
-    )
-    try:
-        out, photo_note = await asyncio.wait_for(
-            asyncio.to_thread(photo3x4.make_ex, raw, bg, dress, ref), timeout=175
-        )
-    except asyncio.TimeoutError:
-        await _say(message, "⏳ Vaqt tugadi. Pastdagi tugmadan qayta urinib ko'ring.")
-        return MENU
-    except Exception as exc:  # noqa: BLE001
-        err = str(exc)
-        low = err.lower()
-        if "402" in low or "insufficient" in low or "balance" in low or "quota" in low:
-            msg_txt = (
-                "⚠️ Rasm xizmati hisobi yetarli emas.\n"
-                "<i>Rasm yaratish pullik modelda ishlaydi.</i>\n\n"
-                "Xizmat hisobi to'ldirilgach, rasm shu zahoti ishlaydi."
-            )
-        elif "413" in low or "too large" in low:
-            msg_txt = "⚠️ Rasm hajmi juda katta. Kichikroq (2 MB gacha) rasm yuboring."
-        elif "timeout" in low or "timed out" in low:
-            msg_txt = "⏳ Xizmat javob bermadi. Bir daqiqadan so'ng qayta urinib ko'ring."
-        else:
-            msg_txt = "❌ Rasmni tayyorlab bo'lmadi.\n<code>" + err[:160] + "</code>"
-        await _say(message, 
-            msg_txt + "\n\nQayta urinish: pastdagi tugma", parse_mode=ParseMode.HTML
-        )
-        return MENU
-
-    try:
-        with open(_photo_path(update.effective_user.id), "wb") as f:
-            f.write(out)
-    except OSError:
-        log.exception("3x4 rasmni saqlashda xatolik")
-
-    await _say(message, "✅ Tayyor!")
-    try:
-        await context.bot.send_photo(
-            chat_id=update.effective_chat.id,
-            photo=out,
-            caption=(
-                "🪪 3x4 (35x45 mm) rasmiy rasm\n"
-                "Keyingi hujjatlarda titul varaqqa avtomatik qo'yiladi."
-                + (("\n\nℹ️ " + photo_note) if photo_note else "")
-            ),
-        )
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        await context.bot.send_document(
-            chat_id=update.effective_chat.id,
-            document=InputFile(io.BytesIO(out), filename="3x4_rasm.jpg"),
-        )
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        sheet = await asyncio.to_thread(photo3x4.make_sheet, out)
-        await context.bot.send_document(
-            chat_id=update.effective_chat.id,
-            document=InputFile(io.BytesIO(sheet), filename="3x4_8ta_varaq.jpg"),
-            caption=(
-                "🖨 <b>Chop etish uchun varaq</b>\n"
-                "8 ta bir xil 3x4 rasm, 10x15 sm qog'oz, 300 dpi.\n"
-                "Qora hoshiyalar bo'ylab qirqib olasiz."
-            ),
-            parse_mode=ParseMode.HTML,
-        )
-    except Exception:  # noqa: BLE001
-        log.exception("8 talik varaq tayyorlanmadi")
-
-    for key in ("r_raw", "r_ref", "r_bg", "r_dress"):
-        context.user_data.pop(key, None)
-    await context.bot.send_message(
-        chat_id=update.effective_chat.id,
-        text="Yana kerakmi? Pastdagi tugmalardan tanlang.",
-        reply_markup=bottom_menu(),
-    )
-    return MENU
-
-
-async def rasm_ochir(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Saqlangan 3x4 rasmni o'chiradi (titul varaqqa qo'yilmasin)."""
-    path = _photo_path(update.effective_user.id)
-    if os.path.exists(path):
-        try:
-            os.remove(path)
-            text = "🗑 3x4 rasm o'chirildi. Endi titul varaqqa qo'yilmaydi."
-        except OSError:
-            text = "Rasmni o'chirib bo'lmadi."
-    else:
-        text = "Saqlangan 3x4 rasm topilmadi."
-    await update.message.reply_text(text, reply_markup=bottom_menu())
-    return MENU
-
-
 def _titul_keyboard():
     return InlineKeyboardMarkup(
         [
@@ -1475,8 +1167,7 @@ async def titul_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "O'qituvchi: Rahimov B.\n"
             "Muassasa: Toshkent davlat texnika universiteti\n"
             "Shahar: Toshkent\n"
-            "Yil: 2026</code>\n\n"
-            "📷 Xohlasangiz, 3x4 rasmingizni ham yuboring.",
+            "Yil: 2026</code>",
             parse_mode=ParseMode.HTML,
         )
         return INFO
@@ -1604,9 +1295,6 @@ async def get_info(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 info["taklif"] = line.split(":", 1)[1].strip()[:600]
                 break
 
-    photo = context.user_data.get("info", {}).get("photo") or _photo_path(update.effective_user.id)
-    if photo and os.path.exists(photo):
-        info["photo"] = photo
     context.user_data["info"] = info
 
     return await _make_plan_step(update.message, context)
@@ -3423,7 +3111,7 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/stats — bot statistikasi (faqat admin)\n"
         "/hisobot — PDF hisobot (faqat admin)\n"
         "/myid — sizning Telegram ID\n"
-        "/rasm_ochir — saqlangan 3x4 rasmni o'chirish\n\n"
+        "\n"
         f"Holat: {mode}",
         parse_mode=ParseMode.HTML,
     )
@@ -4593,7 +4281,6 @@ def main():
             ],
             TOPIC: [
                 MessageHandler(_BTN_FILTER, menu_text),
-                MessageHandler(_PHOTO_FILTER, get_photo),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, get_topic),
             ],
             FAN: [
@@ -4603,12 +4290,10 @@ def main():
             ],
             SIZE: [
                 MessageHandler(_BTN_FILTER, menu_text),
-                MessageHandler(_PHOTO_FILTER, get_photo),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, get_pages),
             ],
             TITUL: [
                 MessageHandler(_BTN_FILTER, menu_text),
-                MessageHandler(_PHOTO_FILTER, get_photo),
                 CallbackQueryHandler(titul_callback, pattern="^titul:"),
                 CallbackQueryHandler(toc_callback, pattern="^toc:"),
                 CallbackQueryHandler(tt_callback, pattern="^tt:"),
@@ -4616,29 +4301,11 @@ def main():
             INFO: [
                 CallbackQueryHandler(tt_callback, pattern="^tt:"),
                 MessageHandler(_BTN_FILTER, menu_text),
-                MessageHandler(_PHOTO_FILTER, get_photo),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, get_info),
             ],
             FEEDBACK: [
                 MessageHandler(_BTN_FILTER, menu_text),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, save_feedback),
-            ],
-            R_PHOTO: [
-                MessageHandler(_BTN_FILTER, menu_text),
-                MessageHandler(_PHOTO_FILTER, r_photo),
-            ],
-            R_BG: [
-                MessageHandler(_BTN_FILTER, menu_text),
-                CallbackQueryHandler(r_bg, pattern="^bg:"),
-            ],
-            R_DRESS: [
-                MessageHandler(_BTN_FILTER, menu_text),
-                CallbackQueryHandler(r_dress, pattern="^dress:"),
-            ],
-            R_REF: [
-                MessageHandler(_BTN_FILTER, menu_text),
-                CallbackQueryHandler(r_ref_choice, pattern="^ref:"),
-                MessageHandler(_PHOTO_FILTER, r_ref_photo),
             ],
             BOOK_ASK: [
                 MessageHandler(_BTN_FILTER, menu_text),
@@ -4717,7 +4384,6 @@ def main():
             ],
             PLAN: [
                 MessageHandler(_BTN_FILTER, menu_text),
-                MessageHandler(_PHOTO_FILTER, get_photo),
                 CallbackQueryHandler(plan_callback, pattern="^(go|img):"),
                 CommandHandler("skip", plan_text),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, plan_text),
