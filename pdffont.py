@@ -249,6 +249,115 @@ def rebuild(data):
     return out.getvalue(), note
 
 
+# ---------------------------------------------------------------- Word (.docx)
+def rebuild_docx(data):
+    """Word faylda: Times New Roman, 14, interval 1.5, abzas 1 sm (haqiqiy shrift nomi bilan)."""
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Cm, Pt
+
+    doc = Document(io.BytesIO(data))
+
+    def set_rfonts(rpr):
+        rf = rpr.find(qn("w:rFonts"))
+        if rf is None:
+            rf = OxmlElement("w:rFonts")
+            rpr.insert(0, rf)
+        for k in list(rf.attrib):
+            if k.split("}")[-1] in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
+                del rf.attrib[k]
+        for a in ("w:ascii", "w:hAnsi", "w:eastAsia", "w:cs"):
+            rf.set(qn(a), "Times New Roman")
+
+    def set_size(rpr):
+        for tag in ("w:sz", "w:szCs"):
+            el = rpr.find(qn(tag))
+            if el is None:
+                el = OxmlElement(tag)
+                rpr.append(el)
+            el.set(qn("w:val"), str(int(FONT_SIZE * 2)))
+
+    def fix_paragraph(p, indent=True):
+        for r in p._p.iter(qn("w:r")):
+            rpr = r.find(qn("w:rPr"))
+            if rpr is None:
+                rpr = OxmlElement("w:rPr")
+                r.insert(0, rpr)
+            set_rfonts(rpr)
+            set_size(rpr)
+        ppr = p._p.get_or_add_pPr()
+        mark = ppr.find(qn("w:rPr"))
+        if mark is not None:
+            set_rfonts(mark)
+            set_size(mark)
+        pf = p.paragraph_format
+        pf.line_spacing = LINE_SP
+        pf.space_before = Pt(0)
+        pf.space_after = Pt(0)
+        text = p.text.strip()
+        numbered = ppr.find(qn("w:numPr")) is not None
+        if indent and text and not numbered and p.alignment not in (WD_ALIGN_PARAGRAPH.CENTER, WD_ALIGN_PARAGRAPH.RIGHT):
+            pf.left_indent = Cm(0)
+            pf.first_line_indent = Cm(INDENT_CM)
+        elif p.alignment == WD_ALIGN_PARAGRAPH.CENTER:
+            pf.first_line_indent = Cm(0)
+
+    # uslublar
+    for st in doc.styles:
+        try:
+            rpr = st.element.get_or_add_rPr()
+        except Exception:  # noqa: BLE001
+            continue
+        set_rfonts(rpr)
+        set_size(rpr)
+
+    def walk(container, in_table=False):
+        for p in container.paragraphs:
+            fix_paragraph(p, indent=not in_table)
+        for t in container.tables:
+            for row in t.rows:
+                for cell in row.cells:
+                    walk(cell, True)
+
+    walk(doc)
+    for sec in doc.sections:
+        for part in (sec.header, sec.footer):
+            try:
+                for p in part.paragraphs:
+                    fix_paragraph(p, indent=False)
+            except Exception:  # noqa: BLE001
+                pass
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+def docx_to_pdf(data):
+    """LibreOffice bo'lsa PDF ham beradi, bo'lmasa None."""
+    import subprocess
+    import tempfile
+    exe = shutil.which("soffice") or shutil.which("libreoffice")
+    if not exe:
+        return None
+    d = tempfile.mkdtemp(prefix="pf_")
+    try:
+        src = os.path.join(d, "in.docx")
+        with open(src, "wb") as fh:
+            fh.write(data)
+        subprocess.run([exe, "--headless", "--convert-to", "pdf", "--outdir", d, src], capture_output=True, timeout=150)
+        pp = os.path.join(d, "in.pdf")
+        if os.path.exists(pp):
+            with open(pp, "rb") as fh:
+                return fh.read()
+    except Exception:  # noqa: BLE001
+        log.warning("docx->pdf bo'lmadi", exc_info=True)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    return None
+
+
 # ---------------------------------------------------------------- bot
 def install(app, helpers):
     from telegram.ext import ApplicationHandlerStop, MessageHandler, filters
@@ -262,7 +371,7 @@ def install(app, helpers):
         if text == LABEL:
             context.user_data["pf"] = True
             await msg.reply_text(
-                "🔠 <b>PDF shriftini o'zgartirish</b>\n\nPDF faylni yuboring — men uni quyidagi ko'rinishda qayta tayyorlab beraman:\n"
+                "🔠 <b>PDF shriftini o'zgartirish</b>\n\nPDF yoki Word (.docx) faylni yuboring — men uni quyidagi ko'rinishda qayta tayyorlab beraman:\n"
                 "• Shrift: <b>Times New Roman</b>\n• Razmer: <b>%g</b>\n• Interval: <b>%g</b>\n• Abzas: <b>%g sm</b>\n\n"
                 "Bir nechta faylni ketma-ket yuborsangiz bo'ladi. Chiqish uchun menyudan boshqa bo'limni tanlang."
                 % (FONT_SIZE, LINE_SP, INDENT_CM), parse_mode="HTML")
@@ -275,12 +384,13 @@ def install(app, helpers):
         doc = msg.document
         if not doc:
             if text or msg.photo:
-                await msg.reply_text("PDF faylni yuboring (fayl sifatida).")
+                await msg.reply_text("PDF yoki Word faylni yuboring (fayl sifatida).")
                 raise ApplicationHandlerStop
             return
         name = doc.file_name or "fayl.pdf"
-        if not (name.lower().endswith(".pdf") or doc.mime_type == "application/pdf"):
-            await msg.reply_text("Faqat PDF fayl qabul qilinadi.")
+        is_docx = name.lower().endswith(".docx")
+        if not (is_docx or name.lower().endswith(".pdf") or doc.mime_type == "application/pdf"):
+            await msg.reply_text("PDF yoki Word (.docx) fayl yuboring.")
             raise ApplicationHandlerStop
         if (doc.file_size or 0) > MAX_IN:
             await msg.reply_text("Fayl 20 MB dan oshmasin (Telegram chegarasi).")
@@ -289,7 +399,13 @@ def install(app, helpers):
         try:
             f = await context.bot.get_file(doc.file_id)
             data = bytes(await f.download_as_bytearray())
-            res, note = await asyncio.wait_for(asyncio.to_thread(rebuild, data), timeout=240)
+            if is_docx:
+                res = await asyncio.wait_for(asyncio.to_thread(rebuild_docx, data), timeout=240)
+                note = ""
+                pdf2 = await asyncio.wait_for(asyncio.to_thread(docx_to_pdf, res), timeout=200)
+            else:
+                res, note = await asyncio.wait_for(asyncio.to_thread(rebuild, data), timeout=240)
+                pdf2 = None
         except ValueError as exc:
             await status.edit_text("❗ " + str(exc))
             raise ApplicationHandlerStop
@@ -299,9 +415,12 @@ def install(app, helpers):
             raise ApplicationHandlerStop
         base = re.sub(r"[^\w.-]+", "_", os.path.splitext(name)[0])[:40] or "fayl"
         try:
-            await msg.reply_document(io.BytesIO(res), filename="%s_TNR%g.pdf" % (base, FONT_SIZE),
+            ext = "docx" if is_docx else "pdf"
+            await msg.reply_document(io.BytesIO(res), filename="%s_TNR%g.%s" % (base, FONT_SIZE, ext),
                                      caption="✅ Tayyor: Times New Roman, %g, interval %g, abzas %g sm%s"
                                              % (FONT_SIZE, LINE_SP, INDENT_CM, ("\n" + note) if note else ""))
+            if pdf2:
+                await msg.reply_document(io.BytesIO(pdf2), filename="%s_TNR%g.pdf" % (base, FONT_SIZE), caption="📄 PDF varianti")
             await status.delete()
         except Exception:  # noqa: BLE001
             log.warning("PDF yuborishda xato", exc_info=True)
