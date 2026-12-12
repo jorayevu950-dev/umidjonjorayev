@@ -256,6 +256,9 @@ def install(app, helpers):
         if not msg or not msg.text or not is_admin(update):
             return
         text = msg.text.strip()
+        log.info("Admin panel matni: %r", text)
+        if "Yangilik yuborish" in text:
+            text = B_NEWS
         if text == PANEL:
             await show_panel(update, context)
         elif text == B_BACK:
@@ -282,5 +285,5 @@ def install(app, helpers):
 
     from telegram.ext import CommandHandler
     app.add_handler(TypeHandler(Update, mark), group=-16)
-    app.add_handler(CommandHandler("foydalanuvchilar", cmd_users), group=-1)
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text), group=-1)
+    app.add_handler(CommandHandler("foydalanuvchilar", cmd_users), group=-15)
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text), group=-15)

@@ -319,7 +319,7 @@ def install(app, helpers):
             raise ApplicationHandlerStop
         if not context.user_data.get("ex"):
             return
-        if text.startswith("/") or (text and text in labels):
+        if text.startswith("/") or (text and (text in labels or "Admin panel" in text or "Hisob-kitob" in text or "Foydalanuvchilarim" in text or "Yangilik yuborish" in text or "Hisobot" in text or "Asosiy menyu" in text)):
             context.user_data.pop("ex", None)
             return
         doc = msg.document
