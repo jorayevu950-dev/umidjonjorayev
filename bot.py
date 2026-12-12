@@ -12,6 +12,7 @@ Ishga tushirish:  python bot.py
 """
 
 import asyncio
+import contextvars
 import datetime
 import html
 import random
@@ -201,49 +202,69 @@ BOTTOM_LABELS = {
     "💳 Balans va to'lov": "paymenu",
     "🔵 📊 Prezentatsiya": "prezentatsiya",
     "🔵 📝 Mustaqil ish": "mustaqil",
-    "🧠 Tayyor testlar": "testbank",
-    "📝 Savol va test": "quiz",
     "🔵 🧮 Misol yechish": "solve",
     "🔵 🎓 Kurs ishi / loyiha": "kurs",
-    "✍️ Qo'l konspekti": "konspekt",
     "📦 Buyurtmalarim": "orders",
-    "🔄 Fayl konvertor": "convert",
-    "📸 3x4 rasm": "foto34",
     "🧰 Qo'shimcha xizmatlar": "extra",
     "🌐 Sayt": "site",
-    "📱 Ilova (Android)": "app",
-    "🌐 Til / Язык / Language": "lang",
     "✍️ Talab va takliflar": "feedback",
     # Qo'shimcha xizmatlar ichidagi tugmalar. Asosiy pastki menyuda ko'rinmaydi
     # (bottom_menu ularni o'tkazib yuboradi), lekin _BTN_FILTER ularni taniydi,
     # shuning uchun "Qo'shimcha xizmatlar" menyusidan bosilganda ishlaydi:
+    "🧠 Tayyor testlar": "testbank",
+    "📝 Savol va test": "quiz",
+    "✍️ Qo'l konspekti": "konspekt",
     "🖼 Rasmdan matn": "ocr",
     "🖼 Rasmdan PDF": "topdf",
+    "🖼 Fayldan rasmlar": "extract",
     "🗜 Arxiv (ZIP)": "zip",
-    "📁 Mening ishlarim": "my",
-    "ℹ️ Yordam": "help",
+    "🔄 Fayl konvertor": "convert",
     "📋 Obyektivka": "obyektivka",
+    "📁 Mening ishlarim": "my",
+    "📱 Ilova (Android)": "app",
+    "🌐 Til / Язык / Language": "lang",
+    "ℹ️ Yordam": "help",
     "⬅️ Orqaga": "back",
 }
 
 
 # Qo'shimcha xizmatlar menyusidagi tugmalar - asosiy pastki menyuda ko'rinmaydi.
 EXTRA_LABELS = (
+    "🧠 Tayyor testlar",
+    "📝 Savol va test",
+    "✍️ Qo'l konspekti",
     "🖼 Rasmdan matn",
     "🖼 Rasmdan PDF",
+    "🖼 Fayldan rasmlar",
     "🗜 Arxiv (ZIP)",
-    "📁 Mening ishlarim",
-    "ℹ️ Yordam",
-    "📋 Obyektivka",
     "🔄 Fayl konvertor",
-    "📸 3x4 rasm",
+    "📋 Obyektivka",
+    "📁 Mening ishlarim",
+    "📱 Ilova (Android)",
+    "🌐 Til / Язык / Language",
+    "ℹ️ Yordam",
     "⬅️ Orqaga",
 )
 
+ADMIN_PANEL_LABEL = "🛠 Admin panel"
+_PAY_LABEL = "💳 Balans va to'lov"
+_CUR_UID = contextvars.ContextVar("cur_uid", default=0)
+
+
+def _viewer_is_admin():
+    try:
+        uid = int(_CUR_UID.get() or 0)
+    except (TypeError, ValueError):
+        return False
+    return bool(uid) and uid == _admin_id()
+
 
 def bottom_menu():
-    """Pastda doimiy turadigan tugmalar (BOTTOM_LABELS tartibida, qo'shimcha xizmatlarsiz)."""
-    labels = [lbl for lbl in BOTTOM_LABELS.keys() if lbl not in EXTRA_LABELS]
+    """Pastda doimiy turadigan tugmalar. Admin uchun: balans/to'lov tugmasi yo'q, o'rniga 🛠 Admin panel."""
+    adm = _viewer_is_admin()
+    labels = [lbl for lbl in BOTTOM_LABELS.keys() if lbl not in EXTRA_LABELS and not (adm and lbl == _PAY_LABEL)]
+    if adm:
+        labels.append(ADMIN_PANEL_LABEL)
     rows = []
     for i in range(0, len(labels), 2):
         rows.append([KeyboardButton(lbl) for lbl in labels[i:i + 2]])
@@ -669,6 +690,10 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not action:
         return MENU
 
+    if action == "paymenu" and _viewer_is_admin():
+        await update.message.reply_text("Admin uchun balans va to'lov yo'q: hamma xizmat bepul.", reply_markup=bottom_menu())
+        return MENU
+
     if action == "paymenu":
         # Balans + Hisobni to'ldirish bitta menyuda: balans ko'rinadi, to'ldirish
         # inline tugmalar bilan shu yerda ochiladi (botga xabar yuborish shart emas).
@@ -807,7 +832,7 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return MENU
 
-    if action in ("konspekt", "orders", "convert", "testbank", "foto34"):
+    if action in ("konspekt", "orders", "convert", "testbank", "extract"):
         return MENU                      # alohida modullar (konspekt.py / myfiles.py) qayta ishlaydi
 
     context.user_data.clear()
@@ -4436,7 +4461,7 @@ def main():
             import uiscript
             uiscript.install(application, {
                 "bottom_menu": bottom_menu,
-                "labels": list(BOTTOM_LABELS.keys()) + list(EXTRA_LABELS) + [
+                "labels": list(BOTTOM_LABELS.keys()) + list(EXTRA_LABELS) + [ADMIN_PANEL_LABEL] + list(__import__("adminpanel").PANEL_BUTTONS) + [
                     "❌ Bekor qilish", "✅ Tasdiqlash", "⏭ O'tkazib yuborish", "✅ Davom etish"],
                 "set_lang": storage.set_lang,
             })
@@ -4507,12 +4532,18 @@ def main():
             log.exception("Fayl konvertorni ulab bo'lmadi")
 
         try:
-            import foto34
-            foto34.install(application, {
-                "safe_answer": _safe_answer, "payments": payments, "is_free": _is_free, "admin_id": _admin_id,
-                "labels": set(BOTTOM_LABELS.keys()) - {foto34.LABEL}})
+            import extract
+            extract.install(application, {"labels": set(BOTTOM_LABELS.keys()) - {extract.LABEL}})
         except Exception:  # noqa: BLE001
-            log.exception("3x4 rasm bo'limini ulab bo'lmadi")
+            log.exception("Fayldan rasm ajratishni ulab bo'lmadi")
+
+        try:
+            import adminpanel
+            adminpanel.install(application, {
+                "admin_id": _admin_id, "bottom_menu": bottom_menu, "payments": payments,
+                "panel_label": ADMIN_PANEL_LABEL, "track": _CUR_UID})
+        except Exception:  # noqa: BLE001
+            log.exception("Admin panelni ulab bo'lmadi")
 
         try:
             import myfiles
