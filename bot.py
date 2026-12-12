@@ -92,6 +92,82 @@ logging.basicConfig(
 logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger(__name__)
 KANAL_URL = os.environ.get("KANAL_URL", "https://t.me/optimuskanal")
+KANAL_ID = os.environ.get("KANAL_ID", "@optimuskanal")
+KANAL_MAJBURIY = os.environ.get("KANAL_MAJBURIY", "1") != "0"
+SUB_TEXT = ("📢 <b>Botdan foydalanish uchun rasmiy kanalimizga obuna bo'ling.</b>\n\n"
+            "Kanalda yangiliklar, aksiyalar va foydali maslahatlar e'lon qilinadi.\n"
+            "Obuna bo'lgach, «✅ Obuna bo'ldim» tugmasini bosing.")
+_SUB_CACHE = {}
+_SUB_WARNED = {"x": False}
+
+
+def _sub_kb():
+    return InlineKeyboardMarkup([[InlineKeyboardButton("📢 Kanalga o'tish", url=KANAL_URL)],
+                                 [InlineKeyboardButton("✅ Obuna bo'ldim", callback_data="sub:check")]])
+
+
+async def _is_subscribed(bot, uid):
+    """Kanalga obuna bo'lganmi. Tekshirib bo'lmasa (bot kanalda admin emas va hokazo) - ruxsat beriladi."""
+    if not KANAL_MAJBURIY:
+        return True
+    now = time.time()
+    t = _SUB_CACHE.get(uid)
+    if t and now - t < 600:
+        return True
+    try:
+        m = await bot.get_chat_member(KANAL_ID, uid)
+        ok = m.status in ("member", "administrator", "creator") or (m.status == "restricted" and getattr(m, "is_member", False))
+    except Exception as exc:  # noqa: BLE001
+        txt = str(exc).lower()
+        if "user not found" in txt or "participant_id_invalid" in txt:
+            return False
+        if not _SUB_WARNED["x"]:
+            _SUB_WARNED["x"] = True
+            log.warning("Kanal obunasini tekshirib bo'lmadi (bot kanalda admin bo'lishi kerak): %s", exc)
+        return True
+    if ok:
+        _SUB_CACHE[uid] = now
+    return ok
+
+
+async def sub_gate(update, context):
+    """Obuna bo'lmagan foydalanuvchini botdan foydalanishdan oldin to'xtatadi."""
+    from telegram.ext import ApplicationHandlerStop
+    u = update.effective_user
+    chat = update.effective_chat
+    if not u or not chat or chat.type != "private" or u.id == _admin_id():
+        return
+    q = update.callback_query
+    if q is not None and q.data == "sub:check":
+        _SUB_CACHE.pop(u.id, None)
+        if await _is_subscribed(context.bot, u.id):
+            await _safe_answer(q)
+            try:
+                await q.message.delete()
+            except Exception:  # noqa: BLE001
+                pass
+            context.user_data.clear()
+            await context.bot.send_message(chat.id, HELLO, reply_markup=bottom_menu(), parse_mode=ParseMode.HTML)
+        else:
+            await q.answer("Hali obuna bo'lmagansiz. Kanalga o'tib obuna bo'ling.", show_alert=True)
+        raise ApplicationHandlerStop
+    if update.message is None and q is None:
+        return
+    if update.message is not None and (update.message.text or "").startswith("/start") and "login_" in (update.message.text or ""):
+        return                                   # saytga kirish havolasi
+    if await _is_subscribed(context.bot, u.id):
+        return
+    if q is not None:
+        await q.answer("Avval kanalga obuna bo'ling", show_alert=True)
+        try:
+            await context.bot.send_message(chat.id, SUB_TEXT, reply_markup=_sub_kb(), parse_mode=ParseMode.HTML)
+        except Exception:  # noqa: BLE001
+            pass
+    elif not (update.message.text or "").startswith("/start"):
+        await update.message.reply_text(SUB_TEXT, reply_markup=_sub_kb(), parse_mode=ParseMode.HTML)
+        raise ApplicationHandlerStop
+    if q is not None:
+        raise ApplicationHandlerStop
 
 
 def _patch_core_props():
@@ -412,17 +488,19 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     from_channel = bool(_args and _args[0] == "kanal")
     context.user_data.clear()
+    if user.id != _admin_id() and not await _is_subscribed(context.bot, user.id):
+        await update.message.reply_text(SUB_TEXT, reply_markup=_sub_kb(), parse_mode=ParseMode.HTML)
+        if is_new:
+            await _notify_admin(
+                context,
+                "🆕 <b>Yangi foydalanuvchi</b>\n" + (user.full_name or "-") + " " + (("@" + user.username) if user.username else "username yo'q") + "\n"
+                + "ID: <code>" + str(user.id) + "</code>\n" + ("📢 Kanaldan keldi\n" if from_channel else "")
+                + "Jami foydalanuvchilar: <b>" + str(storage.stats()["users"]) + "</b>",
+            )
+        return MENU
     await update.message.reply_text(
         HELLO, reply_markup=bottom_menu(), parse_mode=ParseMode.HTML
     )
-    if is_new and user.id != _admin_id():
-        try:
-            await update.message.reply_text(
-                "📢 Yangiliklar, aksiyalar va foydali maslahatlar rasmiy kanalimizda:",
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("📢 Kanalga obuna bo'lish", url=KANAL_URL)]]),
-            )
-        except Exception:  # noqa: BLE001
-            log.warning("Kanal tugmasi yuborilmadi", exc_info=True)
     if is_new and from_channel:
         try:
             with open(os.path.join("/app/data" if os.path.isdir("/app/data") else ".", "kanaldan_kelganlar.txt"), "a", encoding="utf-8") as fh:
@@ -430,7 +508,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception:  # noqa: BLE001
             pass
 
-    await update.message.reply_text(_balance_text(user.id), reply_markup=_pay_kb(), parse_mode=ParseMode.HTML)
     if user.id == _admin_id():
         await update.message.reply_text("Admin: /tolovlar, /tasdiq USER_ID, /rad USER_ID, /balans USER_ID, /buyurtmalar, /hisobot (kun/kecha/hafta/oy/yil). O‘zingiz uchun ishlar bepul.")
     if claimed:
@@ -4271,6 +4348,12 @@ def main():
             pdffont.install(application, {"labels": set(BOTTOM_LABELS.keys()) - {pdffont.LABEL}})
         except Exception:  # noqa: BLE001
             log.exception("PDF shriftni ulab bo'lmadi")
+
+        try:
+            from telegram.ext import TypeHandler as _TH
+            application.add_handler(_TH(Update, sub_gate), group=-17)
+        except Exception:  # noqa: BLE001
+            log.exception("Kanal obunasi tekshiruvini ulab bo'lmadi")
 
         try:
             import adminpanel
