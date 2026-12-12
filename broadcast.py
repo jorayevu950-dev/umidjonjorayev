@@ -59,6 +59,7 @@ def _users():
 def _kb():
     return InlineKeyboardMarkup([[InlineKeyboardButton("✅ Hammaga yuborish", callback_data="bc:go"),
                                   InlineKeyboardButton("🧪 Faqat menga", callback_data="bc:me")],
+                                 [InlineKeyboardButton("📢 Faqat kanalga", callback_data="bc:ch")],
                                  [InlineKeyboardButton("❌ Bekor", callback_data="bc:no")]])
 
 
@@ -140,6 +141,14 @@ def install(app, helpers):
         if act == "no":
             context.user_data.pop("bc", None)
             await q.message.edit_text("Bekor qilindi.")
+        elif act == "ch":
+            import os
+            ch = os.environ.get("KANAL_ID", "@optimuskanal")
+            try:
+                await context.bot.copy_message(chat_id=ch, from_chat_id=st["chat"], message_id=st["mid"])
+                await q.message.reply_text("✅ Kanalga joylandi: %s" % ch)
+            except Exception as exc:  # noqa: BLE001
+                await q.message.reply_text("❌ Kanalga joylab bo'lmadi: %s\nBotni kanalga administrator qilib qo'shing (xabar yuborish huquqi bilan)." % str(exc)[:200])
         elif act == "me":
             await context.bot.copy_message(chat_id=q.from_user.id, from_chat_id=st["chat"], message_id=st["mid"])
         elif act == "go":

@@ -91,6 +91,7 @@ logging.basicConfig(
 )
 logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger(__name__)
+KANAL_URL = os.environ.get("KANAL_URL", "https://t.me/optimuskanal")
 
 
 def _patch_core_props():
@@ -409,10 +410,25 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
         return MENU
 
+    from_channel = bool(_args and _args[0] == "kanal")
     context.user_data.clear()
     await update.message.reply_text(
         HELLO, reply_markup=bottom_menu(), parse_mode=ParseMode.HTML
     )
+    if is_new and user.id != _admin_id():
+        try:
+            await update.message.reply_text(
+                "📢 Yangiliklar, aksiyalar va foydali maslahatlar rasmiy kanalimizda:",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("📢 Kanalga obuna bo'lish", url=KANAL_URL)]]),
+            )
+        except Exception:  # noqa: BLE001
+            log.warning("Kanal tugmasi yuborilmadi", exc_info=True)
+    if is_new and from_channel:
+        try:
+            with open(os.path.join("/app/data" if os.path.isdir("/app/data") else ".", "kanaldan_kelganlar.txt"), "a", encoding="utf-8") as fh:
+                fh.write("%s\t%s\t%s\n" % (datetime.datetime.now().isoformat(timespec="seconds"), user.id, user.username or ""))
+        except Exception:  # noqa: BLE001
+            pass
 
     await update.message.reply_text(_balance_text(user.id), reply_markup=_pay_kb(), parse_mode=ParseMode.HTML)
     if user.id == _admin_id():
@@ -434,6 +450,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "🆕 <b>Yangi foydalanuvchi</b>\n"
             + (user.full_name or "-") + " " + uname + "\n"
             + "ID: <code>" + str(user.id) + "</code>\n"
+            + ("📢 Kanaldan keldi\n" if from_channel else "")
             + "Jami foydalanuvchilar: <b>" + str(st["users"]) + "</b>",
         )
     return MENU
