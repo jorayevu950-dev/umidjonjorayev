@@ -217,6 +217,7 @@ BOTTOM_LABELS = {
     "🖼 Rasmdan matn": "ocr",
     "🖼 Rasmdan PDF": "topdf",
     "🖼 Fayldan rasmlar": "extract",
+    "🔠 PDF shrift": "pdffont",
     "🗜 Arxiv (ZIP)": "zip",
     "🔄 Fayl konvertor": "convert",
     "📋 Obyektivka": "obyektivka",
@@ -236,6 +237,7 @@ EXTRA_LABELS = (
     "🖼 Rasmdan matn",
     "🖼 Rasmdan PDF",
     "🖼 Fayldan rasmlar",
+    "🔠 PDF shrift",
     "🗜 Arxiv (ZIP)",
     "🔄 Fayl konvertor",
     "📋 Obyektivka",
@@ -832,7 +834,7 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return MENU
 
-    if action in ("konspekt", "orders", "convert", "testbank", "extract"):
+    if action in ("konspekt", "orders", "convert", "testbank", "extract", "pdffont"):
         return MENU                      # alohida modullar (konspekt.py / myfiles.py) qayta ishlaydi
 
     context.user_data.clear()
@@ -4536,6 +4538,12 @@ def main():
             extract.install(application, {"labels": set(BOTTOM_LABELS.keys()) - {extract.LABEL}})
         except Exception:  # noqa: BLE001
             log.exception("Fayldan rasm ajratishni ulab bo'lmadi")
+
+        try:
+            import pdffont
+            pdffont.install(application, {"labels": set(BOTTOM_LABELS.keys()) - {pdffont.LABEL}})
+        except Exception:  # noqa: BLE001
+            log.exception("PDF shriftni ulab bo'lmadi")
 
         try:
             import adminpanel
