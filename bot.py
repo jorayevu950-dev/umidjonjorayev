@@ -92,6 +92,28 @@ logging.basicConfig(
 logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger(__name__)
 
+
+def _patch_core_props():
+    """Uzun mavzu: Word/PowerPoint fayl xususiyatlarida 255 belgi chegarasi bor - shunda xato bermasdan qisqartiramiz."""
+    for modname in ("docx.oxml.coreprops", "pptx.oxml.coreprops"):
+        try:
+            mod = __import__(modname, fromlist=["CT_CoreProperties"])
+            cls = mod.CT_CoreProperties
+            orig = cls._set_element_text
+
+            def _safe(self, prop_name, value, _orig=orig):
+                value = str(value)
+                if len(value) > 255:
+                    value = value[:252].rstrip() + "..."
+                return _orig(self, prop_name, value)
+
+            cls._set_element_text = _safe
+        except Exception:  # noqa: BLE001
+            log.warning("core props patch: %s", modname, exc_info=True)
+
+
+_patch_core_props()
+
 # Kunlik limit va bir martada qabul qilinadigan mavzular soni (config.py / Railway'dagi eski qiymatni bosib o'tadi)
 config.DAILY_LIMIT = 15
 config.BATCH_MAX = int(os.environ.get('BATCH_MAX') or 20)
