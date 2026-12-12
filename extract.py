@@ -317,24 +317,33 @@ def install(app, helpers):
             raise ApplicationHandlerStop
         await status.edit_text("✅ %d ta rasm topildi, yuboryapman..." % len(images))
         base = re.sub(r"[^\w.-]+", "_", os.path.splitext(name)[0])[:40] or "fayl"
+        sent = False
         try:
-            if len(images) <= 10:
-                media = []
-                for nm, blob in images:
-                    try:
-                        media.append(InputMediaPhoto(InputFile(preview_jpeg(blob), filename=nm.rsplit(".", 1)[0] + ".jpg")))
-                    except Exception:  # noqa: BLE001
-                        pass
-                if len(media) == 1:
-                    await msg.reply_photo(media[0].media)
-                elif media:
-                    await context.bot.send_media_group(msg.chat_id, media)
             zdata = make_zip(images)
-            await msg.reply_document(InputFile(io.BytesIO(zdata), filename="%s_rasmlar.zip" % base),
+            await msg.reply_document(io.BytesIO(zdata), filename="%s_rasmlar.zip" % base,
                                      caption="🖼 %d ta rasm (asl sifatda)%s" % (len(images), ("\n" + note) if note else ""))
-            await status.delete()
+            sent = True
         except Exception:  # noqa: BLE001
-            log.warning("Rasmlarni yuborishda xato", exc_info=True)
+            log.warning("ZIP yuborishda xato", exc_info=True)
+        shown = 0
+        if len(images) <= 10:
+            for nm, blob in images:
+                try:
+                    jp = preview_jpeg(blob)
+                    try:
+                        await msg.reply_photo(io.BytesIO(jp))
+                    except Exception:  # noqa: BLE001
+                        await msg.reply_document(io.BytesIO(jp), filename=nm.rsplit(".", 1)[0] + ".jpg")
+                    shown += 1
+                    sent = True
+                except Exception:  # noqa: BLE001
+                    log.warning("Rasm yuborishda xato: %s", nm, exc_info=True)
+        if sent:
+            try:
+                await status.delete()
+            except Exception:  # noqa: BLE001
+                pass
+        else:
             await status.edit_text("❌ Yuborib bo'lmadi. Qayta urinib ko'ring.")
         raise ApplicationHandlerStop
 
