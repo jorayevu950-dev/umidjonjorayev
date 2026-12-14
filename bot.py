@@ -305,6 +305,7 @@ BOTTOM_LABELS = {
     "📦 Buyurtmalarim": "orders",
     "🧰 Qo'shimcha xizmatlar": "extra",
     "🌐 Sayt": "site",
+    "🎁 Do'st taklif qilish": "referal",
     "✍️ Talab va takliflar": "feedback",
     # Qo'shimcha xizmatlar ichidagi tugmalar. Asosiy pastki menyuda ko'rinmaydi
     # (bottom_menu ularni o'tkazib yuboradi), lekin _BTN_FILTER ularni taniydi,
@@ -319,7 +320,6 @@ BOTTOM_LABELS = {
     "🖼 Fayldan rasmlar": "extract",
     "🔠 PDF shrift": "pdffont",
     "📄 PDF vositalari": "pdftools",
-    "🎁 Do'st taklif qilish": "referal",
     "🗜 Arxiv (ZIP)": "zip",
     "🔄 Fayl konvertor": "convert",
     "📋 Obyektivka": "obyektivka",
@@ -343,7 +343,6 @@ EXTRA_LABELS = (
     "🖼 Fayldan rasmlar",
     "🔠 PDF shrift",
     "📄 PDF vositalari",
-    "🎁 Do'st taklif qilish",
     "🗜 Arxiv (ZIP)",
     "🔄 Fayl konvertor",
     "📋 Obyektivka",
