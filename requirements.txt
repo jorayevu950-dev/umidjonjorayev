@@ -2,11 +2,11 @@ python-telegram-bot
 python-docx
 python-pptx
 pillow
-rembg
-rapidocr-onnxruntime
 reportlab
 psycopg2-binary
 matplotlib
 numpy
-opencv-python-headless
+rapidocr-onnxruntime
 pdf2docx
+PyMuPDF
+pypdf

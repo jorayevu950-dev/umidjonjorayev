@@ -229,6 +229,11 @@ async def review(bot, tid, uid, amount, file_id, kind, admin_id):
         except Exception:  # noqa: BLE001
             log.warning("Daromadga qo'shilmadi", exc_info=True)
         try:
+            import referral
+            asyncio.create_task(referral.paid(bot, res["user_id"]))
+        except Exception:  # noqa: BLE001
+            pass
+        try:
             import chekkanal
             asyncio.create_task(chekkanal.mark(bot, tid, True))
         except Exception:  # noqa: BLE001

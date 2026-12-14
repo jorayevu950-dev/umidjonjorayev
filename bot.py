@@ -316,6 +316,8 @@ BOTTOM_LABELS = {
     "🖼 Rasmdan PDF": "topdf",
     "🖼 Fayldan rasmlar": "extract",
     "🔠 PDF shrift": "pdffont",
+    "📄 PDF vositalari": "pdftools",
+    "🎁 Do'st taklif qilish": "referal",
     "🗜 Arxiv (ZIP)": "zip",
     "🔄 Fayl konvertor": "convert",
     "📋 Obyektivka": "obyektivka",
@@ -336,6 +338,8 @@ EXTRA_LABELS = (
     "🖼 Rasmdan PDF",
     "🖼 Fayldan rasmlar",
     "🔠 PDF shrift",
+    "📄 PDF vositalari",
+    "🎁 Do'st taklif qilish",
     "🗜 Arxiv (ZIP)",
     "🔄 Fayl konvertor",
     "📋 Obyektivka",
@@ -487,6 +491,12 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return MENU
 
     from_channel = bool(_args and _args[0] == "kanal")
+    if is_new and _args and _args[0].startswith("ref_"):
+        try:
+            import referral
+            referral.register(int(_args[0][4:]), user.id)
+        except Exception:  # noqa: BLE001
+            log.warning("Referal yozilmadi", exc_info=True)
     context.user_data.clear()
     if user.id != _admin_id() and not await _is_subscribed(context.bot, user.id):
         await update.message.reply_text(SUB_TEXT, reply_markup=_sub_kb(), parse_mode=ParseMode.HTML)
@@ -949,7 +959,7 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return MENU
 
-    if action in ("konspekt", "orders", "convert", "testbank", "extract", "pdffont"):
+    if action in ("konspekt", "orders", "convert", "testbank", "extract", "pdffont", "pdftools", "referal"):
         return MENU                      # alohida modullar (konspekt.py / myfiles.py) qayta ishlaydi
 
     context.user_data.clear()
@@ -2225,6 +2235,11 @@ async def pay_admin_decision(update, context):
             asyncio.create_task(income.record_approved(context.bot, dict(res)))
         except Exception:  # noqa: BLE001
             log.exception("Daromadga qo'shilmadi")
+        try:
+            import referral
+            asyncio.create_task(referral.paid(context.bot, res["user_id"]))
+        except Exception:  # noqa: BLE001
+            pass
     try:
         import chekkanal
         asyncio.create_task(chekkanal.mark(context.bot, tid, ok))
@@ -4359,6 +4374,13 @@ def main():
             application.add_handler(_TH(Update, sub_gate), group=-17)
         except Exception:  # noqa: BLE001
             log.exception("Kanal obunasi tekshiruvini ulab bo'lmadi")
+
+        for _mod in ("pdftools", "referral"):
+            try:
+                _m = __import__(_mod)
+                _m.install(application, {"labels": set(BOTTOM_LABELS.keys()) - {_m.LABEL}})
+            except Exception:  # noqa: BLE001
+                log.exception("%s ulab bo'lmadi", _mod)
 
         try:
             import adminpanel
