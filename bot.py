@@ -312,6 +312,8 @@ BOTTOM_LABELS = {
     "🧠 Tayyor testlar": "testbank",
     "📝 Savol va test": "quiz",
     "✍️ Qo'l konspekti": "konspekt",
+    "📄 Fayl vositalari": "filetools",
+    "⬅️ Qo'shimcha xizmatlar": "extra",
     "🖼 Rasmdan matn": "ocr",
     "🖼 Rasmdan PDF": "topdf",
     "🖼 Fayldan rasmlar": "extract",
@@ -334,6 +336,8 @@ EXTRA_LABELS = (
     "🧠 Tayyor testlar",
     "📝 Savol va test",
     "✍️ Qo'l konspekti",
+    "📄 Fayl vositalari",
+    "⬅️ Qo'shimcha xizmatlar",
     "🖼 Rasmdan matn",
     "🖼 Rasmdan PDF",
     "🖼 Fayldan rasmlar",
@@ -349,6 +353,18 @@ EXTRA_LABELS = (
     "ℹ️ Yordam",
     "⬅️ Orqaga",
 )
+
+# «📄 Fayl vositalari» ichidagi tugmalar (Qo'shimcha xizmatlar menyusida alohida ko'rinmaydi)
+FILE_LABELS = (
+    "🖼 Rasmdan matn",
+    "🖼 Rasmdan PDF",
+    "🖼 Fayldan rasmlar",
+    "🔠 PDF shrift",
+    "📄 PDF vositalari",
+    "🗜 Arxiv (ZIP)",
+    "🔄 Fayl konvertor",
+)
+_BACK_EXTRA = "⬅️ Qo'shimcha xizmatlar"
 
 ADMIN_PANEL_LABEL = "🛠 Admin panel"
 _PAY_LABEL = "💳 Balans va to'lov"
@@ -379,12 +395,23 @@ def bottom_menu():
 
 def extra_menu():
     """🧰 Qo'shimcha xizmatlar pastki menyusi."""
-    labels = [lbl for lbl in EXTRA_LABELS if lbl in BOTTOM_LABELS]
+    labels = [lbl for lbl in EXTRA_LABELS if lbl in BOTTOM_LABELS and lbl not in FILE_LABELS and lbl != _BACK_EXTRA]
     rows = []
     for i in range(0, len(labels), 2):
         rows.append([KeyboardButton(lbl) for lbl in labels[i:i + 2]])
     return ReplyKeyboardMarkup(
         rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="Xizmatni tanlang..."
+    )
+
+
+def files_menu():
+    """📄 Fayl vositalari pastki menyusi."""
+    labels = list(FILE_LABELS) + [_BACK_EXTRA]
+    rows = []
+    for i in range(0, len(labels), 2):
+        rows.append([KeyboardButton(lbl) for lbl in labels[i:i + 2]])
+    return ReplyKeyboardMarkup(
+        rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="Vositani tanlang..."
     )
 
 
@@ -836,6 +863,14 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(
             "🧰 <b>Qo'shimcha xizmatlar</b>\n\nKerakli xizmatni tanlang:",
             reply_markup=extra_menu(),
+            parse_mode=ParseMode.HTML,
+        )
+        return MENU
+
+    if action == "filetools":
+        await update.message.reply_text(
+            "📄 <b>Fayl vositalari</b>\n\nKerakli vositani tanlang:",
+            reply_markup=files_menu(),
             parse_mode=ParseMode.HTML,
         )
         return MENU
@@ -2240,6 +2275,11 @@ async def pay_admin_decision(update, context):
             asyncio.create_task(referral.paid(context.bot, res["user_id"]))
         except Exception:  # noqa: BLE001
             pass
+        try:
+            import aksiya
+            asyncio.create_task(aksiya.applied(context.bot, res["user_id"], res["amount"]))
+        except Exception:  # noqa: BLE001
+            pass
     try:
         import chekkanal
         asyncio.create_task(chekkanal.mark(context.bot, tid, ok))
@@ -2967,6 +3007,12 @@ async def _paid_run(update, context, count, action):
                     % (_money(delivered * price), _money(returned), _money(payments.get_balance(uid))))
             except Exception:
                 log.warning("Balans xabari yuborilmadi")
+            if delivered > 0:
+                try:
+                    import rating
+                    asyncio.create_task(rating.prompt(context.bot, update.effective_chat.id, context.user_data.get("kind") or "ish"))
+                except Exception:  # noqa: BLE001
+                    pass
 
 
 async def _generate(update, context, plan, use_images, via_message=None, img_target=None, **kwargs):
@@ -4365,7 +4411,7 @@ def main():
 
         try:
             import pdffont
-            pdffont.install(application, {"labels": set(BOTTOM_LABELS.keys()) - {pdffont.LABEL}})
+            pdffont.install(application, {"labels": (set(BOTTOM_LABELS.keys()) | set(__import__("adminpanel").PANEL_BUTTONS) | {ADMIN_PANEL_LABEL}) - {pdffont.LABEL}})
         except Exception:  # noqa: BLE001
             log.exception("PDF shriftni ulab bo'lmadi")
 
@@ -4375,10 +4421,16 @@ def main():
         except Exception:  # noqa: BLE001
             log.exception("Kanal obunasi tekshiruvini ulab bo'lmadi")
 
+        try:
+            import rating
+            rating.install(application, {"admin_id": _admin_id})
+        except Exception:  # noqa: BLE001
+            log.exception("Baho tizimini ulab bo'lmadi")
+
         for _mod in ("pdftools", "referral"):
             try:
                 _m = __import__(_mod)
-                _m.install(application, {"labels": set(BOTTOM_LABELS.keys()) - {_m.LABEL}})
+                _m.install(application, {"labels": (set(BOTTOM_LABELS.keys()) | set(__import__("adminpanel").PANEL_BUTTONS) | {ADMIN_PANEL_LABEL}) - {_m.LABEL}})
             except Exception:  # noqa: BLE001
                 log.exception("%s ulab bo'lmadi", _mod)
 

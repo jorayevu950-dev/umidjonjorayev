@@ -14,7 +14,7 @@ import sitebridge
 log = logging.getLogger("broadcast")
 _H = {}
 _RUN = {"on": False}
-_PANEL_TEXTS = {"⬅️ Asosiy menyu", "🧾 Hisob-kitob", "📊 Hisobot (PDF)", "📣 Yangilik yuborish", "👥 Foydalanuvchilarim", "🛠 Admin panel"}
+_PANEL_TEXTS = {"📈 Bugun", "🎉 Aksiya", "⬅️ Asosiy menyu", "🧾 Hisob-kitob", "📊 Hisobot (PDF)", "📣 Yangilik yuborish", "👥 Foydalanuvchilarim", "🛠 Admin panel"}
 
 
 def _users():

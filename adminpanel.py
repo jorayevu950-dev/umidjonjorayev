@@ -14,8 +14,10 @@ B_INCOME = "🧾 Hisob-kitob"
 B_REPORT = "📊 Hisobot (PDF)"
 B_NEWS = "📣 Yangilik yuborish"
 B_USERS = "👥 Foydalanuvchilarim"
+B_TODAY = "📈 Bugun"
+B_AKSIYA = "🎉 Aksiya"
 B_BACK = "⬅️ Asosiy menyu"
-PANEL_BUTTONS = (B_INCOME, B_REPORT, B_NEWS, B_USERS, B_BACK)
+PANEL_BUTTONS = (B_TODAY, B_AKSIYA, B_INCOME, B_REPORT, B_NEWS, B_USERS, B_BACK)
 
 _EMOJI = re.compile("[\U0001F000-\U0001FFFF☀-➿️‍⬀-⯿]+")
 TZ = dt.timezone(dt.timedelta(hours=5))
@@ -217,8 +219,8 @@ def install(app, helpers):
         return bool(u) and int(u.id) == int(admin_id() or 0)
 
     def kb():
-        rows = [[KeyboardButton(B_INCOME), KeyboardButton(B_REPORT)], [KeyboardButton(B_NEWS), KeyboardButton(B_USERS)],
-                [KeyboardButton(B_BACK)]]
+        rows = [[KeyboardButton(B_TODAY), KeyboardButton(B_INCOME)], [KeyboardButton(B_REPORT), KeyboardButton(B_USERS)],
+                [KeyboardButton(B_NEWS), KeyboardButton(B_AKSIYA)], [KeyboardButton(B_BACK)]]
         return ReplyKeyboardMarkup(rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="Admin panel")
 
     async def mark(update, context):        # har bir yangilanishda: kim yozyapti (bottom_menu admin ekanini bilishi uchun)
@@ -257,12 +259,19 @@ def install(app, helpers):
             return
         text = msg.text.strip()
         log.info("Admin panel matni: %r", text)
+        if context.user_data.get("ak") and text not in PANEL_BUTTONS and text != PANEL and not text.startswith("/"):
+            await set_aksiya(update, context, text)
+            raise ApplicationHandlerStop
         if "Yangilik yuborish" in text:
             text = B_NEWS
         if text == PANEL:
             await show_panel(update, context)
         elif text == B_BACK:
             await msg.reply_text("Asosiy menyu 👇", reply_markup=helpers["bottom_menu"]())
+        elif text == B_TODAY:
+            await send_today(update, context)
+        elif text == B_AKSIYA:
+            await show_aksiya(update, context)
         elif text == B_INCOME:
             import income
             await income.cmd_admin(update, context)
@@ -277,6 +286,58 @@ def install(app, helpers):
         else:
             return
         raise ApplicationHandlerStop
+
+    async def send_today(update, context):
+        msg = update.effective_message
+        note = await msg.reply_text("⏳ Hisoblanyapti...")
+        try:
+            import reports
+            now = dt.datetime.now(reports.TZ)
+            title, s, e, ps, pe = reports.period_to_date("bugun", now)
+            text = await asyncio.to_thread(reports.build, title, s, e, ps, pe, True, True)
+            try:
+                import rating
+                text += rating.summary_text(7)
+            except Exception:  # noqa: BLE001
+                pass
+            await note.edit_text(text[:4000], parse_mode=ParseMode.HTML)
+        except Exception:  # noqa: BLE001
+            log.warning("Bugungi ko'rsatkichlar xatosi", exc_info=True)
+            await note.edit_text("❌ Ko'rsatkichlarni hisoblab bo'lmadi.")
+
+    async def show_aksiya(update, context):
+        import aksiya
+        pct, until = aksiya.active()
+        cur = ("Hozir faol: <b>+%d%%</b>, %s gacha." % (pct, until.strftime("%d.%m.%Y %H:%M"))) if pct else "Hozir aksiya yo'q."
+        context.user_data["ak"] = True
+        await update.effective_message.reply_text(
+            "🎉 <b>Aksiya</b>\n%s\n\nHisob to'ldirganlarga bonus beriladi. Yangi aksiya uchun <b>foiz va kunlar sonini</b> yozing, masalan: <code>10 3</code> (10%% bonus, 3 kun).\n"
+            "O'chirish uchun: <code>0</code>\nChiqish uchun boshqa tugmani bosing." % cur, parse_mode=ParseMode.HTML)
+
+    async def set_aksiya(update, context, text):
+        import aksiya
+        msg = update.effective_message
+        nums = re.findall(r"\d+", text)
+        context.user_data.pop("ak", None)
+        if not nums:
+            await msg.reply_text("Raqam yozing. Masalan: 10 3")
+            context.user_data["ak"] = True
+            return
+        pct = int(nums[0])
+        if pct == 0:
+            aksiya.stop()
+            await msg.reply_text("✅ Aksiya o'chirildi.")
+            return
+        days = int(nums[1]) if len(nums) > 1 else 3
+        if not 1 <= pct <= aksiya.MAX_PCT or not 1 <= days <= 30:
+            await msg.reply_text("Foiz 1–%d, kunlar 1–30 oralig'ida bo'lsin. Masalan: 10 3" % aksiya.MAX_PCT)
+            context.user_data["ak"] = True
+            return
+        until = aksiya.start(pct, days)
+        ok, err = await aksiya.announce(context.bot, pct, until)
+        await msg.reply_text("✅ Aksiya boshlandi: +%d%%, %s gacha.\n%s" % (
+            pct, until.strftime("%d.%m.%Y"),
+            "📢 Kanalga post joylandi." if ok else "⚠️ Kanalga joylab bo'lmadi: " + err))
 
     async def cmd_users(update, context):
         if is_admin(update):
