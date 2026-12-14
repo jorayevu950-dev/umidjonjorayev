@@ -437,6 +437,11 @@ def install(B, application):
             asyncio.create_task(chekkanal.post(bot, uid, tid, amount, file_id, kind, "sayt"))
         except Exception:  # noqa: BLE001
             pass
+        try:
+            import chekoqish
+            asyncio.create_task(chekoqish.review(bot, tid, uid, amount, file_id, kind, aid))
+        except Exception:  # noqa: BLE001
+            pass
         kb = InlineKeyboardMarkup([[InlineKeyboardButton("✅ Tasdiqlash", callback_data="pay:ok:%d" % tid),
                                     InlineKeyboardButton("❌ Rad etish", callback_data="pay:no:%d" % tid)]])
         text = ("\U0001f4b0 <b>Yangi to'lov cheki (sayt)</b>\n\nFoydalanuvchi ID: <code>%d</code>\n"

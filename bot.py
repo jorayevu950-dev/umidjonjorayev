@@ -2196,6 +2196,11 @@ async def pay_receipt_gate(update, context):
         asyncio.create_task(chekkanal.post(context.bot, uid, tid, amount, file_id, kind, "bot", update.effective_user))
     except Exception:  # noqa: BLE001
         log.warning("Chek kanalga yuborilmadi", exc_info=True)
+    try:
+        import chekoqish
+        asyncio.create_task(chekoqish.review(context.bot, tid, uid, amount, file_id, kind, _admin_id()))
+    except Exception:  # noqa: BLE001
+        log.warning("Chekni avtomatik tekshirish ishga tushmadi", exc_info=True)
     raise ApplicationHandlerStop
 
 
