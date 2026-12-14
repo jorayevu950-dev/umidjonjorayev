@@ -16,8 +16,9 @@ B_NEWS = "📣 Yangilik yuborish"
 B_USERS = "👥 Foydalanuvchilarim"
 B_TODAY = "📈 Bugun"
 B_AKSIYA = "🎉 Aksiya"
+B_KASSA = "💰 Kassa (/plus)"
 B_BACK = "⬅️ Asosiy menyu"
-PANEL_BUTTONS = (B_TODAY, B_AKSIYA, B_INCOME, B_REPORT, B_NEWS, B_USERS, B_BACK)
+PANEL_BUTTONS = (B_TODAY, B_AKSIYA, B_KASSA, B_INCOME, B_REPORT, B_NEWS, B_USERS, B_BACK)
 
 _EMOJI = re.compile("[\U0001F000-\U0001FFFF☀-➿️‍⬀-⯿]+")
 TZ = dt.timezone(dt.timedelta(hours=5))
@@ -220,7 +221,7 @@ def install(app, helpers):
 
     def kb():
         rows = [[KeyboardButton(B_TODAY), KeyboardButton(B_INCOME)], [KeyboardButton(B_REPORT), KeyboardButton(B_USERS)],
-                [KeyboardButton(B_NEWS), KeyboardButton(B_AKSIYA)], [KeyboardButton(B_BACK)]]
+                [KeyboardButton(B_NEWS), KeyboardButton(B_AKSIYA)], [KeyboardButton(B_KASSA), KeyboardButton(B_BACK)]]
         return ReplyKeyboardMarkup(rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="Admin panel")
 
     async def mark(update, context):        # har bir yangilanishda: kim yozyapti (bottom_menu admin ekanini bilishi uchun)
@@ -272,6 +273,10 @@ def install(app, helpers):
             await send_today(update, context)
         elif text == B_AKSIYA:
             await show_aksiya(update, context)
+        elif text == B_KASSA:
+            import kassa
+            t = await asyncio.to_thread(kassa.totals)
+            await msg.reply_text(kassa.report_text(), parse_mode=ParseMode.HTML, reply_markup=kassa._kb(t["left"]))
         elif text == B_INCOME:
             import income
             await income.cmd_admin(update, context)
