@@ -211,6 +211,24 @@ def handle_api(method, path, query, headers, body_bytes, ip):
 
     qs = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
 
+    # ---- ochiq ma'lumot: aksiya va foydalanuvchilar soni (saytning bosh sahifasi uchun)
+    if path == "/public" and method == "GET":
+        out = {"aksiya": None, "users": None}
+        try:
+            import aksiya
+            pct, until = aksiya.active()
+            if pct:
+                out["aksiya"] = {"pct": pct, "until": until.strftime("%d.%m.%Y")}
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            import reports
+            ov = reports.overall() or {}
+            out["users"] = int(ov.get("users") or 0) or None
+        except Exception:  # noqa: BLE001
+            pass
+        return 200, out
+
     # ---- kod olish
     if path == "/auth/code" and method == "POST":
         ip_hash = sha256(ip + CFG["secret"])[:24]
@@ -637,7 +655,16 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/healthz":
                 return self._json(200, {"ok": True})
             if path == "/robots.txt":
-                return self._send(200, b"User-agent: *\nAllow: /\nDisallow: /api/\n", "text/plain; charset=utf-8")
+                base = (CFG["public_url"] or (("https://" + (hdrs.get("x-forwarded-host") or hdrs.get("host") or "")) if (hdrs.get("x-forwarded-host") or hdrs.get("host")) else "")).rstrip("/")
+                txt = "User-agent: *\nAllow: /\nDisallow: /api/\n" + (("Sitemap: %s/sitemap.xml\n" % base) if base else "")
+                return self._send(200, txt.encode("utf-8"), "text/plain; charset=utf-8")
+            if path == "/sitemap.xml":
+                host = hdrs.get("x-forwarded-host") or hdrs.get("host") or ""
+                base = (CFG["public_url"] or (("https://" + host) if host else "")).rstrip("/")
+                xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                       '<url><loc>%s/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url></urlset>' % base)
+                return self._send(200, xml.encode("utf-8"), "application/xml; charset=utf-8",
+                                  extra={"Cache-Control": "public, max-age=3600"})
             if not path.startswith("/api/"):
                 return self._json(404, {"error": "Topilmadi"})
             body = b""
