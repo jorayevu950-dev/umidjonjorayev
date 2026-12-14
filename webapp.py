@@ -330,6 +330,12 @@ def handle_api(method, path, query, headers, body_bytes, ip):
             raise ApiError(404, "Foydalanuvchi topilmadi")
         return 200, {"user": public_user(rows[0]), "is_admin": is_admin}
 
+    if path == "/ref" and method == "GET":
+        import referral
+        a, b = referral.stats(tg)
+        return 200, {"link": "https://t.me/%s?start=ref_%d" % (CFG["bot_username"], tg), "invited": a, "paid": b,
+                     "bonus": referral.BONUS, "limit": referral.MAX_PAID}
+
     if path == "/my-files" and method == "GET":
         import myfiles
         items = myfiles.list_files(tg) if myfiles.enabled() else []
