@@ -2439,21 +2439,11 @@ async def plus_cmd(update, context):
         if not payments.take_balance(uid, amount, "admin:%d:minus" % update.effective_user.id):
             await update.message.reply_text("Balansda buncha pul yo'q. Hozir: %s so'm." % _money(payments.get_balance(uid)))
             return
-        try:
-            import kassa
-            kassa.log_entry(uid, amount, "minus")
-        except Exception:  # noqa: BLE001
-            pass
         await update.message.reply_text("\u2796 %s so'm ayirildi. <code>%d</code> balansi: <b>%s so'm</b>"
                                         % (_money(amount), uid, _money(payments.get_balance(uid))),
                                         parse_mode=ParseMode.HTML)
         return
     payments.add_balance(uid, amount, "admin:%d:plus" % update.effective_user.id)
-    try:
-        import kassa
-        kassa.log_entry(uid, amount, "plus")
-    except Exception:  # noqa: BLE001
-        pass
     await update.message.reply_text("\u2705 %s so'm qo'shildi. <code>%d</code> balansi: <b>%s so'm</b>"
                                     % (_money(amount), uid, _money(payments.get_balance(uid))),
                                     parse_mode=ParseMode.HTML)

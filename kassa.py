@@ -56,13 +56,40 @@ def log_entry(uid, amount, kind, note=""):
         log.exception("Kassaga yozilmadi")
 
 
+def _ledger():
+    """Hisobot jurnalidan (reports.ledger) eski va yangi /plus, /minus yozuvlarini oladi."""
+    try:
+        import reports
+        path = reports._state.get("db")
+        if not path or not os.path.exists(path):
+            return []
+        con = sqlite3.connect(path, timeout=10)
+        try:
+            q = con.execute("SELECT id, ts, user_id, kind, amount FROM ledger "
+                            "WHERE kind IN ('admin_plus','admin_minus') ORDER BY id").fetchall()
+        finally:
+            con.close()
+    except Exception:  # noqa: BLE001
+        log.exception("Jurnalni o'qib bo'lmadi")
+        return []
+    out = []
+    for i, ts, uid, kind, amount in q:
+        plus = kind == "admin_plus"
+        out.append(("L%d" % i, str(ts or ""), int(uid or 0), int(amount or 0) * (1 if plus else -1),
+                    "plus" if plus else "minus", ""))
+    return out
+
+
 def rows():
     with _LOCK:
         con = _db()
         try:
-            return con.execute("SELECT id,ts,uid,amount,kind,note FROM kassa ORDER BY id").fetchall()
+            own = con.execute("SELECT id,ts,uid,amount,kind,note FROM kassa WHERE kind IN ('qosh','yechish')").fetchall()
         finally:
             con.close()
+    allr = list(_ledger()) + [("K%d" % r[0],) + tuple(r[1:]) for r in own]
+    allr.sort(key=lambda x: str(x[1])[:19])
+    return allr
 
 
 def totals():
@@ -82,6 +109,8 @@ def report_text():
     def s(f):
         return sum(x[3] for x in r if x[4] in ("plus", "qosh", "minus") and f(x[1]))
 
+    led = [x for x in r if x[4] in ("plus", "minus")]
+    since = min((str(x[1])[:10] for x in led), default="")
     lines = ["\U0001f4b0 <b>Kassa (/plus orqali)</b>", "",
              "Yechishga qolgan: <b>%s so'm</b>" % _m(t["left"]), "",
              "Jami /plus: %s so'm" % _m(t["plus"]),
@@ -89,6 +118,8 @@ def report_text():
              "Yechib olingan: %s so'm" % _m(t["out"]), "",
              "Bugun (sof): %s so'm" % _m(s(lambda d: d[:10] == today)),
              "Shu oy (sof): %s so'm" % _m(s(lambda d: d[:7] == month))]
+    if since:
+        lines += ["", "Jurnal %s dan boshlab yuritilgan" % since]
     last = [x for x in r][-10:]
     if last:
         lines += ["", "<b>Oxirgi yozuvlar</b>"]
