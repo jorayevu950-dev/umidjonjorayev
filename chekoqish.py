@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Chekni tizim o'qib, kichik summalarni avtomatik tasdiqlaydi.
-Shartlar: summa so'ralgan summaga teng, <= CHEK_AVTO_LIMIT (standart 100 000), qabul qiluvchi karta bizniki,
+Shartlar: summa so'ralgan summaga teng (yoki bank komissiyasi qadar ko'proq, standart +2%), <= CHEK_AVTO_LIMIT (standart 100 000), qabul qiluvchi karta bizniki,
 chek yangi (36 soat ichida), holati muvaffaqiyatli, takrorlanmagan, tahrirlangan ko'rinmaydi.
 Aks holda hech narsa o'zgarmaydi - chek avvalgidek adminga tasdiqlashga qoladi."""
 import asyncio
@@ -19,6 +19,7 @@ log = logging.getLogger("chekoqish")
 
 ENABLED = os.environ.get("CHEK_AVTO", "1") != "0"
 LIMIT = int(os.environ.get("CHEK_AVTO_LIMIT", "100000"))
+KOM_PCT = float(os.environ.get("CHEK_KOMISSIYA_FOIZ", "2"))   # bank komissiyasi uchun yo'l qo'yiladigan ortiqcha foiz
 MAX_AGE_H = float(os.environ.get("CHEK_AVTO_SOAT", "36"))
 _DB_LOCK = threading.Lock()
 TZ = datetime.timezone(datetime.timedelta(hours=5))
@@ -160,7 +161,8 @@ def evaluate(data, amount, card, now=None):
         got = None
     if got is None:
         why.append("summa o'qilmadi")
-    elif got != int(amount):
+    elif not (int(amount) <= got <= int(amount) + int(-(-int(amount) * KOM_PCT // 100)) + 1):
+        # kam bo'lsa — rad; bir oz ko'p bo'lsa (bank komissiyasi, masalan 3000 -> 3033) — qabul
         why.append("summa mos emas (chekda %s, so'ralgan %s)" % (got, int(amount)))
     last4 = _digits(card)[-4:]
     rc = _digits(data.get("recipient_card"))
