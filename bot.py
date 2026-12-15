@@ -329,10 +329,16 @@ BOTTOM_LABELS = {
     "ℹ️ Yordam": "help",
     "⬅️ Orqaga": "back",
 }
+import xizmat  # noqa: E402  (maktab va o'qituvchi xizmatlari)
+BOTTOM_LABELS.update({xizmat.MAKTAB_LABEL: "maktab", xizmat.OQ_LABEL: "oqituvchi"})
+BOTTOM_LABELS.update({_s["label"]: "xizmat" for _s in xizmat.SERVICES.values()})
 
 
 # Qo'shimcha xizmatlar menyusidagi tugmalar - asosiy pastki menyuda ko'rinmaydi.
 EXTRA_LABELS = (
+    "🔵 🎓 Kurs ishi / loyiha",
+    "🔵 🧮 Misol yechish",
+    "📦 Buyurtmalarim",
     "🧠 Tayyor testlar",
     "📝 Savol va test",
     "✍️ Qo'l konspekti",
@@ -379,14 +385,15 @@ def _viewer_is_admin():
 
 
 def bottom_menu():
-    """Pastda doimiy turadigan tugmalar. Admin uchun: balans/to'lov tugmasi yo'q, o'rniga 🛠 Admin panel."""
-    adm = _viewer_is_admin()
-    labels = [lbl for lbl in BOTTOM_LABELS.keys() if lbl not in EXTRA_LABELS and not (adm and lbl == _PAY_LABEL)]
-    if adm:
-        labels.append(ADMIN_PANEL_LABEL)
-    rows = []
-    for i in range(0, len(labels), 2):
-        rows.append([KeyboardButton(lbl) for lbl in labels[i:i + 2]])
+    """Pastda doimiy turadigan tugmalar. Admin uchun balans/to'lov o'rnida 🛠 Admin panel."""
+    pay = ADMIN_PANEL_LABEL if _viewer_is_admin() else _PAY_LABEL
+    rows = [
+        [KeyboardButton("🎁 Do'st taklif qilish"), KeyboardButton(pay)],
+        [KeyboardButton("🔵 📊 Prezentatsiya"), KeyboardButton("🔵 📝 Mustaqil ish")],
+        [KeyboardButton(xizmat.MAKTAB_LABEL), KeyboardButton(xizmat.OQ_LABEL)],
+        [KeyboardButton("🧰 Qo'shimcha xizmatlar")],
+        [KeyboardButton("🌐 Sayt"), KeyboardButton("✍️ Talab va takliflar")],
+    ]
     return ReplyKeyboardMarkup(
         rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="Mavzuni yozing..."
     )
@@ -454,13 +461,14 @@ KIND_HINTS = {
 
 HELLO = (
     "<b>Assalomu alaykum!</b> 👋\n\n"
-    "Men talabalar uchun o'quv ishlarini tayyorlayman:\n\n"
+    "Men o'quvchi, talaba va o'qituvchilar uchun hujjatlar tayyorlayman:\n\n"
     "🔵 <b>Prezentatsiya</b> — tayyor .pptx slaydlar (har slaydda rasm) — pullik\n"
     "🔵 <b>Mustaqil ish</b> — titul varaq va mundarija bilan .docx — pullik\n"
-    "📝 <b>Savol va test</b> — test yoki ochiq savollar (javoblar fayl oxirida)\n"
-    "🔵 <b>Misol yechish</b> — matematika, fizika, kimyo va boshqa fanlar — pullik\n"
+    "🎒 <b>Maktab o'quvchilari</b> — insho, asar tahlili, ingliz tili matni, misol yechish\n"
+    "👩‍🏫 <b>O'qituvchilar</b> — kalendar-tematik reja, ma'ruza, fan dasturi, amaliy topshiriqlar, tezis, annotatsiya\n"
     "💳 <b>Balans va to'lov</b> — balansni ko'rish va hisobni to'ldirish\n"
-    "🧰 <b>Qo'shimcha xizmatlar</b> — rasmdan matn/PDF, arxiv, mening ishlarim, yordam, obyektivka\n\n"
+    "🎁 <b>Do'st taklif qilish</b> — do'stingiz hisobini to'ldirsa, bonus olasiz\n"
+    "🧰 <b>Qo'shimcha xizmatlar</b> — kurs ishi, misol yechish, buyurtmalarim, testlar, fayl vositalari va boshqalar\n\n"
     "Pastdagi tugmalardan birini bosib boshlang.\n"
     "\U0001f310 Hujjat tilini o'zgartirish: \"Til / Язык / Language\" tugmasi.\n\n"
     "Mavzuni yozasiz — men rejani tuzaman, matnni yozaman va "
@@ -856,6 +864,17 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reply_markup=_pay_kb(),
             parse_mode=ParseMode.HTML,
         )
+        return MENU
+
+    if action in ("maktab", "oqituvchi"):
+        await update.message.reply_text(
+            xizmat.menu_text(action),
+            reply_markup=(xizmat.maktab_menu() if action == "maktab" else xizmat.oqituvchi_menu()),
+            parse_mode=ParseMode.HTML,
+        )
+        return MENU
+
+    if action == "xizmat":
         return MENU
 
     if action == "extra":
@@ -4357,6 +4376,15 @@ def main():
             income.install(application, {"admin_id": _admin_id, "payments": payments, "site_url": _site})
         except Exception:  # noqa: BLE001
             log.exception("Daromad hisobini ulab bo'lmadi")
+
+        try:
+            xizmat.install(application, {
+                "safe_answer": _safe_answer, "bottom_menu": bottom_menu, "payments": payments, "is_free": _is_free,
+                "labels": lambda: (set(BOTTOM_LABELS.keys()) - set(xizmat.ALL_LABELS[2:]))
+                | set(__import__("adminpanel").PANEL_BUTTONS) | {ADMIN_PANEL_LABEL},
+                "log_work": lambda uid, kind, topic, fname: storage.log_work(uid, kind, topic, fname)})
+        except Exception:  # noqa: BLE001
+            log.exception("Maktab/o'qituvchi xizmatlarini ulab bo'lmadi")
 
         try:
             import konspekt
