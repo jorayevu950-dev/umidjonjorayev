@@ -595,7 +595,18 @@ def render_index(host_hint):
     with open(INDEX_PATH, "rb") as f:
         html = f.read().decode("utf-8")
     base = CFG["public_url"] or (("https://" + host_hint) if host_hint else "")
-    return html.replace("__SITE__", base.rstrip("/")).encode("utf-8")
+    html = html.replace("__SITE__", base.rstrip("/"))
+    metas = []
+    for env, name in (("GOOGLE_VERIF", "google-site-verification"), ("YANDEX_VERIF", "yandex-verification"),
+                      ("BING_VERIF", "msvalidate.01")):
+        raw = (os.environ.get(env) or "").strip()
+        m = re.search(r'content\s*=\s*["\']([^"\']+)["\']', raw)
+        code = (m.group(1) if m else raw).strip()
+        if re.fullmatch(r"[A-Za-z0-9_\-]{8,120}", code):
+            metas.append('<meta name="%s" content="%s">' % (name, code))
+    if metas:
+        html = html.replace("</head>", "\n".join(metas) + "\n</head>", 1)
+    return html.encode("utf-8")
 
 
 class Handler(BaseHTTPRequestHandler):
