@@ -135,8 +135,8 @@ def _kb(left):
     from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as M
     rows_ = []
     if left > 0:
-        rows_.append([B("✅ Hammasini yechdim (%s)" % _m(left), callback_data="ks:all")])
-    rows_.append([B("↩️ Oxirgi yechishni bekor", callback_data="ks:undo"), B("📄 Ro'yxat (CSV)", callback_data="ks:csv")])
+        rows_.append([B("✅ Hammasini yechdim (%s)" % _m(left), callback_data="kq:all")])
+    rows_.append([B("↩️ Oxirgi yechishni bekor", callback_data="kq:undo"), B("📄 Ro'yxat (CSV)", callback_data="kq:csv")])
     return M(rows_)
 
 
@@ -212,7 +212,7 @@ def install(app, helpers):
             await q.answer()
             await q.message.reply_text(
                 "%s so'm yechib olinganini tasdiqlaysizmi?" % _m(t["left"]),
-                reply_markup=M([[B("✅ Ha, yechdim", callback_data="ks:yes:%d" % t["left"]), B("Yo'q", callback_data="ks:no")]]))
+                reply_markup=M([[B("✅ Ha, yechdim", callback_data="kq:yes:%d" % t["left"]), B("Yo'q", callback_data="kq:no")]]))
         elif act.startswith("yes"):
             try:
                 amount = int(act.split(":")[1])
@@ -268,6 +268,6 @@ def install(app, helpers):
     app.add_handler(CommandHandler(["puls", "kassa"], show), group=-18)
     app.add_handler(CommandHandler("yechdim", cmd_yechdim), group=-18)
     app.add_handler(CommandHandler("puls_qosh", cmd_qosh), group=-18)
-    app.add_handler(CallbackQueryHandler(on_cb, pattern="^ks:"), group=-18)
+    app.add_handler(CallbackQueryHandler(on_cb, pattern="^kq:"), group=-18)
     helpers["show"] = show
     return show
