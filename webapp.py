@@ -613,7 +613,7 @@ def _verif_file(path):
     """Google/Yandex fayl orqali tasdiqlash. Faqat ruxsat etilgan nomlar (aks holda boshqalar ham tasdiqlab olishi mumkin)."""
     name = path.lstrip("/")
     ok_g = {"google015f5f788143cbc9.html"} | {x.strip() for x in (os.environ.get("GOOGLE_FILE") or "").split(",") if x.strip()}
-    ok_y = {x.strip() for x in (os.environ.get("YANDEX_FILE") or "").split(",") if x.strip()}
+    ok_y = {"yandex_c81849c31668269d.html"} | {x.strip() for x in (os.environ.get("YANDEX_FILE") or "").split(",") if x.strip()}
     if re.fullmatch(r"google[0-9a-f]{16}\.html", name) and name in ok_g:
         return ("google-site-verification: %s" % name).encode("utf-8"), "text/html; charset=utf-8"
     m = re.fullmatch(r"yandex_([0-9a-f]{8,32})\.html", name)
