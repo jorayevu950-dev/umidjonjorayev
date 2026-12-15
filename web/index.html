@@ -308,7 +308,7 @@ section[id]{scroll-margin-top:84px}
         <label style="font-weight:700;font-size:14px">Topshiriq (zadaniya) <span class="muted">(ixtiyoriy, matn)</span>
           <textarea id="kursTask" rows="3" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px"></textarea>
         </label>
-        <label style="font-weight:700;font-size:14px">Namuna <span class="muted">(majburiy: shu fandagi tayyor ish matni, kamida 20 belgi)</span>
+        <label style="font-weight:700;font-size:14px">Namuna <span class="muted">(ixtiyoriy: shu fandagi tayyor ish matni bo'lsa)</span>
           <textarea id="kursSample" rows="4" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px"></textarea>
         </label>
         <p class="muted">Tayyorlash 8–15 daqiqa. Natija Word fayl (IT bo'lsa ZIP). Chizmali (DXF) kurs ishi hozircha faqat botda.</p>
@@ -914,7 +914,7 @@ document.getElementById("orderSubmit").addEventListener("click", async function(
       extra.task = document.getElementById("kursTask").value.trim();
       extra.sample = document.getElementById("kursSample").value.trim();
       if(document.getElementById("orderSubject").value.trim().length < 2){ document.getElementById("orderMsg").textContent = "Fan nomini yozing."; return; }
-      if(extra.sample.length < 20){ document.getElementById("orderMsg").textContent = "Namuna matnini yozing (kamida 20 belgi)."; return; }
+      if(extra.sample.length > 0 && extra.sample.length < 20){ document.getElementById("orderMsg").textContent = "Namuna juda qisqa. To'liqroq yozing yoki bo'sh qoldiring."; return; }
     } else if(kind === "test"){
       extra.mode = document.getElementById("testMode").value;
     }

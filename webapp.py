@@ -569,11 +569,11 @@ def handle_api(method, path, query, headers, body_bytes, ip):
             sample = str(b.get("sample") or "").strip()[:6000]
             if len(fan) < 2:
                 raise ApiError(400, "Fan nomini yozing")
-            if len(sample) < 20:
-                raise ApiError(400, "Namuna matnini yuboring (kamida 20 belgi)")
+            if sample and len(sample) < 20:
+                raise ApiError(400, "Namuna juda qisqa. To'liqroq yozing yoki bo'sh qoldiring.")
             meta.update(kurs_kind="loyiha" if b.get("kurs_kind") == "loyiha" else "ish",
                         area=b.get("area") if b.get("area") in ("calc", "it", "theory") else "calc",
-                        task=str(b.get("task") or "").strip()[:8000] or None, sample=sample)
+                        task=str(b.get("task") or "").strip()[:8000] or None, sample=sample or None)
         theme = str(b.get("theme") or "")
         keys = [t["key"] for t in theme_list()]
         if kind == "prezentatsiya" and theme and theme not in keys:

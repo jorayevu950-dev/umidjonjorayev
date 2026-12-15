@@ -82,7 +82,7 @@ Matn ichidagi qisqa formulalar $...$ ichida. Sonlarni aniq hisobla, o'lchov birl
 def _ctx(task, sample, topic):
     return (_LANGTXT.get(_LANG[0], "") + "\nFAN: %s\nMAVZU: %s\nSOHA TURI: %s\nTOPSHIRIQ (zadaniya):\n%s\n\nNAMUNA (tuzilish va uslub shu namunadagidek bo'lsin):\n%s"
             % (_FAN[0], topic, _AREA_TXT.get(_AREA[0], ""), task[:5000] if task else "(topshiriq berilmagan: mavzu va fan bo'yicha o'zing mos boshlang'ich ma'lumotlarni tanla)",
-               sample[:4000]))
+               (sample[:4000] if (sample or "").strip() else "(namuna berilmagan: odatiy kurs ishi tuzilishi va ilmiy uslubga amal qil)")))
 
 
 _FAN = _CV("fan", "")
@@ -106,7 +106,7 @@ def plan(task, sample, topic, kind, hint=""):
         cats = "[\"I. Normativ hujjatlar va standartlar (ShNK, GOST, O'zDSt)\",\"II. Darslik va o'quv qo'llanmalar\",\"III. Ilmiy maqolalar\",\"IV. Internet manbalari\"]"
         bob2 = "II bob — HISOB (raschot) qismi: boshlang'ich ma'lumotlar, hisob sxemasi, asosiy hisoblar, tekshiruvlar, natijalar tahlili"
     p = ("Sen oliy o'quv yurti o'qituvchisisan. Talabaga %s uchun reja tuz.\n%s\n\n"
-         "NAMUNADAGI tuzilishga amal qil: Kirish, I bob (2-3 band), II bob (2-3 band), Xulosa, Foydalanilgan adabiyotlar. "
+         "Namuna berilgan bo'lsa uning tuzilishiga, berilmagan bo'lsa odatiy tuzilishga amal qil: Kirish, I bob (2-3 band), II bob (2-3 band), Xulosa, Foydalanilgan adabiyotlar. "
          "I bob — nazariy asoslar; %s.\n"
          "Topshiriqdagi barcha boshlang'ich ma'lumotlarni 'params'ga yoz.\n"
          "JSON: {\"title\":\"ish nomi\",\"params\":\"boshlang'ich ma'lumotlar, qisqa\","
@@ -1025,6 +1025,14 @@ class Flow:
             if parts[2] in SIZES and stage == "size":
                 st["size"] = parts[2]
                 await self._ask_sample(q.message, st, edit=True)
+        elif act == "nosample":
+            if stage == "sample":
+                st["sample"] = ""
+                try:
+                    await q.message.edit_reply_markup(reply_markup=None)
+                except Exception:  # noqa: BLE001
+                    pass
+                await self._make_plan(q.message, st)
         elif act == "pok":
             if stage == "plan_ready":
                 await q.message.edit_reply_markup(reply_markup=None)
@@ -1097,12 +1105,14 @@ class Flow:
 
     async def _ask_sample(self, msg, st, edit=False):
         st["stage"] = "sample"
-        text = ("📎 <b>Namunani</b> yuboring (majburiy): shu fandagi tayyor kurs ishi/loyihasi "
-                "(rasm, PDF, Word yoki matn). Bo'lim tartibi va uslub shundan olinadi.\n\nBekor qilish: /cancel")
+        text = ("📎 <b>Namuna</b> (ixtiyoriy): shu fandagi tayyor kurs ishi/loyihasi "
+                "(rasm, PDF, Word yoki matn) bo'lsa yuboring — bo'lim tartibi va uslub shundan olinadi.\n"
+                "Namuna bo'lmasa, pastdagi tugmani bosing.\n\nBekor qilish: /cancel")
+        kb = _kb([[("⏭ Namunasiz davom etish", "ks:nosample")]])
         if edit:
-            await msg.edit_text(text, parse_mode=ParseMode.HTML)
+            await msg.edit_text(text, parse_mode=ParseMode.HTML, reply_markup=kb)
         else:
-            await msg.reply_text(text, parse_mode=ParseMode.HTML)
+            await msg.reply_text(text, parse_mode=ParseMode.HTML, reply_markup=kb)
 
     async def _text_of(self, update, context):
         msg = update.message
@@ -1138,7 +1148,7 @@ class Flow:
                                      reply_markup=self._plan_kb(st))
             else:
                 st["stage"] = "sample"
-                await msg.reply_text("⚠️ Reja tuzilmadi (pul yechilmadi). Namunani qayta yuboring yoki /cancel.")
+                await msg.reply_text("⚠️ Reja tuzilmadi (pul yechilmadi). Namunani qayta yuboring, namunasiz davom eting yoki /cancel.")
             return
         st["plan"] = pl
         st["stage"] = "plan_ready"
@@ -1208,7 +1218,8 @@ class Flow:
             except Exception:  # noqa: BLE001
                 t = ""
             if len((t or "").strip()) < 20:
-                await msg.reply_text("Namuna juda qisqa yoki o'qilmadi. To'liqroq yuboring (kamida 20 belgi).")
+                await msg.reply_text("Namuna juda qisqa yoki o'qilmadi. To'liqroq yuboring yoki «⏭ Namunasiz davom etish» ni bosing.",
+                                     reply_markup=_kb([[("⏭ Namunasiz davom etish", "ks:nosample")]]))
             else:
                 st["sample"] = t.strip()[:6000]
                 await self._make_plan(msg, st)
