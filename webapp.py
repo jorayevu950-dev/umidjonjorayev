@@ -23,6 +23,7 @@ import secrets
 import threading
 import time
 import urllib.parse
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -65,7 +66,7 @@ def theme_list():
         return []
 
 
-CFG = {"secret": "", "admin_id": 0, "bot_username": "samostayatelnayabot", "public_url": "",
+CFG = {"secret": "", "bot_token": "", "admin_id": 0, "bot_username": "samostayatelnayabot", "public_url": "",
        "topup_fn": None, "decide_fn": None, "payinfo_fn": None, "income_fn": None}
 MAX_UPLOAD = 5 * 1024 * 1024
 
@@ -174,10 +175,59 @@ def read_dl(token, job_id):
         return None
 
 
+def avatar_url(tg):
+    """Imzolangan havola: /api/avatar?u=<id>&s=<imzo>. Rasmni Telegram profilidan bot orqali olamiz."""
+    try:
+        tg = int(tg)
+    except (TypeError, ValueError):
+        return None
+    if not CFG.get("bot_token"):
+        return None
+    return "/api/avatar?u=%d&s=%s" % (tg, sign("av:%d" % tg)[:32])
+
+
 def public_user(u):
     return {"telegram_id": u.get("telegram_id"), "username": u.get("username"),
-            "first_name": u.get("first_name"), "photo_url": u.get("photo_url"),
+            "first_name": u.get("first_name"), "photo_url": u.get("photo_url") or avatar_url(u.get("telegram_id")),
             "balance": u.get("balance") or 0}
+
+
+_AV_CACHE = {}
+_AV_LOCK = threading.Lock()
+
+
+def _tg_api(method, params):
+    url = "https://api.telegram.org/bot%s/%s?%s" % (CFG["bot_token"], method, urllib.parse.urlencode(params))
+    with urllib.request.urlopen(url, timeout=10) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def avatar_bytes(tg):
+    """Telegram profil rasmi (kichik o'lcham). Topilmasa None. 6 soat keshlanadi."""
+    now = time.time()
+    with _AV_LOCK:
+        hit = _AV_CACHE.get(tg)
+        if hit and hit[0] > now:
+            return hit[1]
+    data = None
+    try:
+        r = _tg_api("getUserProfilePhotos", {"user_id": tg, "limit": 1})
+        photos = (r.get("result") or {}).get("photos") or []
+        if photos:
+            sizes = photos[0]
+            pick = sizes[1] if len(sizes) > 1 else sizes[0]
+            f = _tg_api("getFile", {"file_id": pick["file_id"]})
+            path = (f.get("result") or {}).get("file_path")
+            if path:
+                with urllib.request.urlopen("https://api.telegram.org/file/bot%s/%s" % (CFG["bot_token"], path), timeout=10) as rr:
+                    data = rr.read(2_000_000)
+    except Exception:  # noqa: BLE001
+        log.warning("Profil rasmini olib bo'lmadi", exc_info=False)
+    with _AV_LOCK:
+        if len(_AV_CACHE) > 500:
+            _AV_CACHE.clear()
+        _AV_CACHE[tg] = (now + (6 * 3600 if data else 600), data)
+    return data
 
 
 def _iso(delta_seconds=0):
@@ -686,6 +736,19 @@ class Handler(BaseHTTPRequestHandler):
                 fp = os.path.join(HERE, "web", static[0])
                 with open(fp, "rb") as f:
                     return self._send(200, f.read(), static[1], extra=static[2])
+            if path == "/api/avatar":
+                q = dict(urllib.parse.parse_qsl(parsed.query))
+                try:
+                    tg = int(q.get("u", ""))
+                except ValueError:
+                    return self._json(400, {"error": "Noto'g'ri so'rov"})
+                if not CFG.get("bot_token") or not safe_eq(sign("av:%d" % tg)[:32], str(q.get("s", ""))):
+                    return self._json(403, {"error": "Ruxsat yo'q"})
+                img = avatar_bytes(tg)
+                if not img:
+                    return self._json(404, {"error": "Rasm yo'q"})
+                ctype = "image/png" if img[:4] == b"\x89PNG" else "image/jpeg"
+                return self._send(200, img, ctype, extra={"Cache-Control": "private, max-age=3600"})
             if path == "/healthz":
                 return self._json(200, {"ok": True})
             if path == "/robots.txt":
@@ -737,7 +800,7 @@ def start(admin_id, bot_token="", bot_username=None, port=None):
         secret = hashlib.sha256(("optimus-session:" + base).encode()).hexdigest() if base else ""
     if len(secret) < 32:
         raise RuntimeError("SESSION_SECRET (32+ belgi) yoki BOT_TOKEN kerak")
-    CFG.update(secret=secret, admin_id=int(admin_id or 0),
+    CFG.update(secret=secret, bot_token=(bot_token or os.environ.get("BOT_TOKEN") or ""), admin_id=int(admin_id or 0),
                bot_username=(os.environ.get("BOT_USERNAME") or bot_username or CFG["bot_username"]).lstrip("@"),
                public_url=(os.environ.get("SITE_PUBLIC_URL") or "").strip())
     port = int(port or os.environ.get("PORT") or 8080)
