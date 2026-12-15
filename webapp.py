@@ -609,6 +609,20 @@ def render_index(host_hint):
     return html.encode("utf-8")
 
 
+def _verif_file(path):
+    """Google/Yandex fayl orqali tasdiqlash. Faqat ruxsat etilgan nomlar (aks holda boshqalar ham tasdiqlab olishi mumkin)."""
+    name = path.lstrip("/")
+    ok_g = {"google015f5f788143cbc9.html"} | {x.strip() for x in (os.environ.get("GOOGLE_FILE") or "").split(",") if x.strip()}
+    ok_y = {x.strip() for x in (os.environ.get("YANDEX_FILE") or "").split(",") if x.strip()}
+    if re.fullmatch(r"google[0-9a-f]{16}\.html", name) and name in ok_g:
+        return ("google-site-verification: %s" % name).encode("utf-8"), "text/html; charset=utf-8"
+    m = re.fullmatch(r"yandex_([0-9a-f]{8,32})\.html", name)
+    if m and name in ok_y:
+        return ('<html>\n   <head>\n      <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">\n   </head>\n'
+                '   <body>Verification: %s</body>\n</html>' % m.group(1)).encode("utf-8"), "text/html; charset=utf-8"
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "Optimus"
@@ -643,6 +657,9 @@ class Handler(BaseHTTPRequestHandler):
             if path in ("/", "/index.html"):
                 return self._send(200, render_index(hdrs.get("x-forwarded-host") or hdrs.get("host")),
                                   "text/html; charset=utf-8")
+            vf = _verif_file(path)
+            if vf:
+                return self._send(200, vf[0], vf[1], extra={"Cache-Control": "no-cache"})
             if path == "/optimus.apk":
                 fp = os.path.join(HERE, "web", "optimus.apk")
                 if not os.path.isfile(fp):
