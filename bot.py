@@ -91,8 +91,8 @@ logging.basicConfig(
 )
 logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger(__name__)
-KANAL_URL = os.environ.get("KANAL_URL", "https://t.me/optimuskanal")
-KANAL_ID = os.environ.get("KANAL_ID", "@optimuskanal")
+KANAL_URL = os.environ.get("KANAL_URL", "https://t.me/MaximusXkanal")
+KANAL_ID = os.environ.get("KANAL_ID", "@MaximusXkanal")
 KANAL_MAJBURIY = os.environ.get("KANAL_MAJBURIY", "1") != "0"
 SUB_TEXT = ("📢 <b>Botdan foydalanish uchun rasmiy kanalimizga obuna bo'ling.</b>\n\n"
             "Kanalda yangiliklar, aksiyalar va foydali maslahatlar e'lon qilinadi.\n"
@@ -432,7 +432,7 @@ NEW_SITE_URL = (os.environ.get("SITE_PUBLIC_URL") or "https://optimustalababot.n
 
 def site_text():
     return (
-        "🌐 <b>Optimus sayti</b>\n\n"
+        "🌐 <b>MaximusX sayti</b>\n\n"
         "Xizmatlar, narxlar va buyurtma berish tartibi — hammasini saytda ko'rishingiz mumkin:\n"
         f"{NEW_SITE_URL}"
     )

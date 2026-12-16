@@ -134,7 +134,7 @@ def _search_wikipedia(query, limit=6):
     url = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode(
         {"action": "query", "format": "json", "generator": "search", "gsrsearch": query[:100], "gsrnamespace": "0",
          "gsrlimit": str(limit), "prop": "pageimages", "piprop": "original|name", "pilicense": "any"})
-    data = _http_json(url, {"User-Agent": "OptimusBot/1.0 (student helper)"}, timeout=15)
+    data = _http_json(url, {"User-Agent": "MaximusXBot/1.0 (student helper)"}, timeout=15)
     pages = ((data.get("query") or {}).get("pages") or {}).values()
     out = []
     for p in sorted(pages, key=lambda x: x.get("index", 99)):

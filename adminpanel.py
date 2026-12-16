@@ -191,7 +191,7 @@ def make_users_pdf(users, summary, path):
         canvas.setFont(reg, 8)
         canvas.setFillColor(colors.HexColor("#7A8496"))
         canvas.drawRightString(landscape(A4)[0] - 12 * mm, 7 * mm, "%d-bet" % d.page)
-        canvas.drawString(12 * mm, 7 * mm, "Optimus bot")
+        canvas.drawString(12 * mm, 7 * mm, "MaximusX bot")
         canvas.restoreState()
 
     doc.build(story, onFirstPage=footer, onLaterPages=footer)

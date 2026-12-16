@@ -101,7 +101,7 @@ def post_text(pct, until):
 
 async def announce(bot, pct, until):
     """Kanalga aksiya postini joylaydi. -> (ok, xato_matni)"""
-    ch = os.environ.get("KANAL_ID", "@optimuskanal")
+    ch = os.environ.get("KANAL_ID", "@MaximusXkanal")
     try:
         await bot.send_message(ch, post_text(pct, until), parse_mode="HTML")
         return True, ""

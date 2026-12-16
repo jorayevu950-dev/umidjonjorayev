@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Optimus sayti — botning ichida ishlaydi (Netlify kerak emas).
+MaximusX sayti — botning ichida ishlaydi (Netlify kerak emas).
 
  - Sayt sahifasi (web/index.html) va /api/* shu yerdan beriladi.
  - Ma'lumotlar Supabase'da (sitebridge orqali), bot bilan bir xil jadvallar.
@@ -675,7 +675,7 @@ def _verif_file(path):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "Optimus"
+    server_version = "MaximusX"
     sys_version = ""
 
     def log_message(self, fmt, *args):   # standart access-log o'chirilgan (shovqin)
@@ -716,7 +716,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(404, {"error": "Topilmadi"})
                 with open(fp, "rb") as f:
                     return self._send(200, f.read(), "application/vnd.android.package-archive",
-                                      extra={"Content-Disposition": 'attachment; filename="Optimus.apk"',
+                                      extra={"Content-Disposition": 'attachment; filename="MaximusX.apk"',
                                              "Cache-Control": "no-cache"})
             if path == "/.well-known/assetlinks.json":
                 fp = os.path.join(HERE, "web", ".well-known", "assetlinks.json")

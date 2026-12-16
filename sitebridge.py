@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Optimus sayti bilan ulanish (bot ichida ishlaydi).
+MaximusX sayti bilan ulanish (bot ichida ishlaydi).
 
  - Saytdan kelgan buyurtmalarni (optimus_jobs, status=pending) oladi, BOT BALANSIDAN pul yechadi
    (payments.reserve/settle), faylni yaratadi, Supabase Storage ga yuklaydi, foydalanuvchiga ham yuboradi.

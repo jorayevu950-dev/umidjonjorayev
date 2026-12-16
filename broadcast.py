@@ -143,7 +143,7 @@ def install(app, helpers):
             await q.message.edit_text("Bekor qilindi.")
         elif act == "ch":
             import os
-            ch = os.environ.get("KANAL_ID", "@optimuskanal")
+            ch = os.environ.get("KANAL_ID", "@MaximusXkanal")
             try:
                 await context.bot.copy_message(chat_id=ch, from_chat_id=st["chat"], message_id=st["mid"])
                 await q.message.reply_text("✅ Kanalga joylandi: %s" % ch)

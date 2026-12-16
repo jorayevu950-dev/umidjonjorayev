@@ -328,9 +328,9 @@ def install(B, application):
         base = B.NEW_SITE_URL
         url = base + "/#in=" + token if token else base
         await update.message.reply_text(
-            "🌐 <b>Optimus sayti</b>\n\nPastdagi tugma sizni saytga to'g'ridan-to'g'ri kiritadi "
+            "🌐 <b>MaximusX sayti</b>\n\nPastdagi tugma sizni saytga to'g'ridan-to'g'ri kiritadi "
             "(havola 5 daqiqa amal qiladi, uni boshqaga yubormang)." if token else
-            "🌐 <b>Optimus sayti</b>\n\n" + base,
+            "🌐 <b>MaximusX sayti</b>\n\n" + base,
             parse_mode=ParseMode.HTML,
             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🌐 Saytga kirish", url=url)]]))
         raise ApplicationHandlerStop
@@ -341,11 +341,11 @@ def install(B, application):
             await update.message.reply_text("📱 Android ilovasi tez orada. Hozircha «🌐 Sayt» tugmasi orqali saytdan foydalaning.")
             raise ApplicationHandlerStop
         await update.message.reply_text(
-            "📱 <b>Optimus — Android ilovasi</b>\n\nFaylni bosib o'rnating. Telefon so'rasa, «Shu manbadan o'rnatishga "
+            "📱 <b>MaximusX — Android ilovasi</b>\n\nFaylni bosib o'rnating. Telefon so'rasa, «Shu manbadan o'rnatishga "
             "ruxsat berish»ni yoqing. «Play Protect» ogohlantirsa, «Baribir o'rnatish» ni tanlang (ilova rasmiy, "
             "do'konda emas, shuning uchun shunday chiqadi).", parse_mode=ParseMode.HTML)
         with open(apk, "rb") as f:
-            await update.message.reply_document(InputFile(f, filename="Optimus.apk"), read_timeout=120, write_timeout=300)
+            await update.message.reply_document(InputFile(f, filename="MaximusX.apk"), read_timeout=120, write_timeout=300)
         raise ApplicationHandlerStop
 
     async def rasmtest(update, context):
