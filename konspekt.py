@@ -258,6 +258,26 @@ _STYLE = ("Uslub: qisqa tezislar, ta'riflar, kalit so'zlar, muhim sana/formula/m
           "JSON: {\"items\":[{\"t\":\"h|p|b|n\",\"x\":\"matn\"}]}; t: h = sarlavha, p = oddiy gap, b = punkt, n = raqamli band. ")
 
 
+def _dedupe(items):
+    """Bo'laklar chegarasida takrorlangan (bir xil yoki juda o'xshash) qatorlarni olib tashlaydi."""
+    out, recent = [], []
+    for t, x in items:
+        toks = set(re.findall(r"\w+", x.lower()))
+        dup = False
+        if t != "h" and len(toks) >= 4:
+            for r in recent[-80:]:
+                inter = len(toks & r)
+                if inter / float(len(toks | r)) >= 0.75:
+                    dup = True
+                    break
+        if dup:
+            continue
+        out.append((t, x))
+        if t != "h":
+            recent.append(toks)
+    return out
+
+
 def make_items(topic, fan, pages, lang, ai=None, book=None):
     """Mavzu bo'yicha yoki kitobdan. Katta hajm bo'laklab tuziladi."""
     if not book and pages <= 6:
@@ -300,9 +320,7 @@ def make_items(topic, fan, pages, lang, ai=None, book=None):
     bad = sum(1 for r in res if not r)
     if bad > max(2, len(res) // 5):
         raise ValueError("Matn bo'laklarining bir qismi tuzilmadi (%d/%d). Qayta urinib ko'ring." % (bad, len(res)))
-    items = [("t", title)]
-    for r in res:
-        items.extend(r)
+    items = [("t", title)] + _dedupe([it for r in res for it in r])
     if lang in ("uzc", "uzn"):
         try:
             import uzscript
@@ -362,7 +380,49 @@ def _wrap(text, size, max_w):
     return lines or [""]
 
 
+def _draw_k(page, x, base, size, rng, ink, slant):
+    """Kichik «k» harfi: NothingYouCouldDo shriftida u katta «K» ga o'xshab qoladi — o'zimiz qo'lda yozilgandek chizamiz."""
+    S = 4
+    xh = _xh_ratio("p") * size
+    asc = xh * 1.75
+    w = xh * 0.82
+    pad = int(size * 0.5)
+    mw, mh = int(w + pad * 2), int(size * 2)
+    big = Image.new("L", (mw * S, mh * S), 0)
+    d = ImageDraw.Draw(big)
+    lw = max(2, int(size * 0.052 * S))
+
+    def P(px, py):
+        return ((pad + px) * S, (size + py) * S)
+    j = lambda: rng.uniform(-0.04, 0.04) * xh
+    stem = [P(0.04 * w + j(), -asc), P(0.0 + j(), -asc * 0.5), P(0.05 * w + j(), 0)]
+    d.line(stem, fill=255, width=lw, joint="curve")
+    up = [P(0.06 * w, -xh * 0.36), P(0.40 * w + j(), -xh * 0.62), P(0.70 * w + j(), -xh * 0.98)]
+    d.line(up, fill=255, width=lw, joint="curve")
+    lo = [P(0.20 * w, -xh * 0.58), P(0.50 * w + j(), -xh * 0.28), P(0.86 * w + j(), 0)]
+    d.line(lo, fill=255, width=lw, joint="curve")
+    m = big.resize((mw, mh), Image.LANCZOS)
+    k = slant + rng.uniform(-0.02, 0.02)
+    m = m.transform(m.size, Image.AFFINE, (1, k, -k * size, 0, 1, 0), resample=Image.BICUBIC)
+    m = m.rotate(rng.uniform(-1.2, 1.2), resample=Image.BICUBIC, center=(pad + w / 2, size))
+    m = m.point(lambda v: int(v * rng.uniform(0.88, 1.0)))
+    page.paste(ink, (int(x - pad), int(base - size + rng.uniform(-0.8, 0.8))), m)
+    return w * 1.12
+
+
+_OWN_K = {}
+
+
+def _use_own_k():
+    pth = _path("p")
+    if pth not in _OWN_K:
+        _OWN_K[pth] = "NothingYouCould" in os.path.basename(pth or "")
+    return _OWN_K[pth] and not getattr(_TL, "cyr", False)
+
+
 def _draw_char(page, x, base, ch, size, rng, ink, slant):
+    if ch == "k" and _use_own_k() and _kind_of("k") == "p":
+        return _draw_k(page, x, base, size, rng, ink, slant)
     f = _font(_kind_of(ch), size)
     w = f.getlength(ch)
     if not ch.strip():
@@ -373,11 +433,11 @@ def _draw_char(page, x, base, ch, size, rng, ink, slant):
     ImageDraw.Draw(m).text((pad, size), ch, font=f, fill=255, anchor="ls")
     k = slant + rng.uniform(-0.03, 0.03)
     m = m.transform(m.size, Image.AFFINE, (1, k, -k * size, 0, 1, 0), resample=Image.BICUBIC)
-    m = m.rotate(rng.uniform(-2.2, 2.2), resample=Image.BICUBIC, center=(pad + w / 2, size))
+    m = m.rotate(rng.uniform(-1.4, 1.4), resample=Image.BICUBIC, center=(pad + w / 2, size))
     alpha = rng.uniform(0.82, 1.0)
     m = m.point(lambda v: int(v * alpha))
-    page.paste(ink, (int(x - pad), int(base - size + rng.uniform(-1.3, 1.3))), m)
-    return w * 0.97 + rng.uniform(-0.7, 0.6)
+    page.paste(ink, (int(x - pad), int(base - size + rng.uniform(-0.9, 0.9))), m)
+    return w * 0.98 + rng.uniform(-0.5, 0.5)
 
 
 def _draw_line(page, text, x, base, size, rng, ink, slant, extra=0.0):
