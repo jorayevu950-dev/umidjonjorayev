@@ -85,14 +85,52 @@ def _clean_opt(x):
     return re.sub(r"^\s*[A-Da-d][\)\.:]\s+", "", x).strip()
 
 
+def _verify(subj, qs):
+    """Har savolni alohida yechib ko'radi. Qaytaradi: tasdiqlangan savollar ro'yxati (kalit mos kelganlar).
+    Tekshiruv ishlamasa (xato) — savollar o'zgarishsiz qaytariladi, lekin shubhali emas deb hisoblanmaydi."""
+    if not qs:
+        return []
+    lines = []
+    for i, q in enumerate(qs, 1):
+        lines.append("%d. %s\n%s" % (i, q["s"], "\n".join("%s) %s" % (LET[j], o) for j, o in enumerate(q["o"]))))
+    p = ("Quyida %s fanidan test savollari berilgan. Har birini MUSTAQIL, ehtiyotkorlik bilan yech (hisob-kitoblarni qadamma-qadam bajar), "
+         "keyin to'g'ri variant harfini ayt.\n"
+         "Agar savolda xato bo'lsa (hech bir variant to'g'ri emas, bir nechta variant to'g'ri, savol noaniq yoki bahsli) — ok=false qil.\n\n%s\n\n"
+         "Markdown yo'q. Faqat JSON: {\"r\":[{\"n\":1,\"h\":\"qisqa yechim\",\"a\":\"B\",\"ok\":true}]}"
+         % (SUBJ[subj], "\n\n".join(lines)))
+    try:
+        d = _call(p, min(7000, 600 + len(qs) * 260), temperature=0.1)
+    except Exception:  # noqa: BLE001
+        log.warning("Savollarni tekshirib bo'lmadi", exc_info=True)
+        return None
+    res = {}
+    for x in _list(d.get("r")):
+        if not isinstance(x, dict):
+            continue
+        try:
+            n = int(x.get("n"))
+        except (TypeError, ValueError):
+            continue
+        res[n] = (_str(x.get("a")).strip().upper()[:1], x.get("ok") is not False)
+    good = []
+    for i, q in enumerate(qs, 1):
+        got = res.get(i)
+        if got and got[1] and got[0] == LET[q["a"]]:
+            good.append(q)
+    return good
+
+
 def gen_questions(subj, count, level, lang, used, chunk=15):
-    """DTM formatidagi test: [{"s": savol, "o": [4 variant], "a": to'g'ri javob indeksi}]. used: takrorlanmaslik uchun ro'yxat."""
+    """DTM formatidagi test: [{"s": savol, "o": [4 variant], "a": to'g'ri javob indeksi}].
+    Har bir savol ikkinchi marta mustaqil yechilib tekshiriladi; kalit mos kelmagan savollar tashlab yuboriladi."""
     import random
     out = []
     tries = 0
-    while len(out) < count and tries < (count // chunk) + 4:
+    dropped = 0
+    while len(out) < count and tries < (count // chunk) + 8:
         tries += 1
-        need = min(chunk, count - len(out))
+        remain = count - len(out)
+        need = min(chunk, remain + (3 if tries == 1 else max(3, remain // 2)))   # tashlab yuboriladiganlar uchun zaxira
         avoid = ""
         if used:
             avoid = "Bu savollar allaqachon yozilgan, takrorlama: " + " | ".join(u[:45] for u in used[-30:]) + "\n"
@@ -100,12 +138,14 @@ def gen_questions(subj, count, level, lang, used, chunk=15):
              "Daraja: %s.\n%s\n%s"
              "Qoidalar: har savolda 4 ta variant, bitta to'g'ri javob; yolg'on variantlar ishonarli bo'lsin; savollar xilma-xil "
              "mavzulardan va maktab dasturi (5-11 sinf) bo'yicha; asl DTM savollarini ko'chirma, o'zing yangi yoz. "
-             "Har bir savolni o'zing yechib tekshir: to'g'ri javob aniq va bahssiz bo'lsin, shubhali savol yozma. "
+             "Har bir savolni o'zing yechib tekshir: to'g'ri javob aniq va bahssiz bo'lsin, aynan bitta variant to'g'ri bo'lsin, "
+             "shubhali yoki bahsli savol yozma. Ona tili savollarida misol so'zlar/gaplar haqiqatan shartga mos kelishini tekshir. "
              "Variant matniga A), B) kabi harf qo'shma. Markdown yo'q. Faqat JSON.\n"
              "JSON: {\"q\":[{\"s\":\"savol\",\"o\":[\"variant\",\"variant\",\"variant\",\"variant\"],\"a\":0}]} "
              "(a — o massivida to'g'ri javobning indeksi 0-3)."
              % (need, SUBJ[subj], GUIDE[subj], LEVEL_TXT.get(level, LEVEL_TXT["dtm"]), _qlang(subj, lang), avoid))
         d = _call(p, min(6500, 900 + need * 330))
+        batch = []
         for x in _list(d.get("q")):
             if not isinstance(x, dict):
                 continue
@@ -118,14 +158,24 @@ def gen_questions(subj, count, level, lang, used, chunk=15):
             if not q or len(opts) != 4 or not all(opts) or len(set(o.lower() for o in opts)) != 4 or not 0 <= a <= 3:
                 continue
             key = re.sub(r"\W+", "", q.lower())[:80]
-            if any(key == re.sub(r"\W+", "", u.lower())[:80] for u in used):
+            if any(key == re.sub(r"\W+", "", u.lower())[:80] for u in used) or any(key == re.sub(r"\W+", "", b["s"].lower())[:80] for b in batch):
                 continue
             right = opts[a]
             random.shuffle(opts)
-            out.append({"s": q, "o": opts, "a": opts.index(right)})
-            used.append(q)
+            batch.append({"s": q, "o": opts, "a": opts.index(right)})
+        ok = _verify(subj, batch)
+        if ok is None:          # tekshiruv ishlamadi — savollarni o'zgarishsiz olamiz
+            ok = batch
+        dropped += len(batch) - len(ok)
+        for q in ok:
             if len(out) >= count:
                 break
+            out.append(q)
+            used.append(q["s"])
+        for q in batch:
+            if q not in ok and q["s"] not in used:
+                used.append(q["s"])          # rad etilgan savol qayta chiqmasin
+    log.info("DTM %s: %d ta savol, tekshiruvda %d ta tashlandi", subj, len(out), dropped)
     if len(out) < max(1, int(count * 0.9)):
         raise ValueError("Savollar yetarli tuzilmadi (%d/%d)" % (len(out), count))
     return out
@@ -227,7 +277,7 @@ SERVICES = {
         steps=[("c", "fan1", "🥇 <b>1-fan</b>ni tanlang (har bir savoli 3,1 ball):", SUBJ_OPTS),
                ("c", "fan2", "🥈 <b>2-fan</b>ni tanlang (har bir savoli 2,1 ball):", SUBJ_OPTS),
                ("c", "lang", "🌐 Test tili:", LANG2)],
-        price=lambda v: _env("XIZMAT_DTM_BLOK", 10000), timeout=1200, wait="4–8 daqiqa"),
+        price=lambda v: _env("XIZMAT_DTM_BLOK", 10000), timeout=1900, wait="6–12 daqiqa"),
     "dtm": dict(
         label="🎯 DTM mashq testi", group="maktab", title="DTM mashq testi",
         about="Bitta fandan DTM formatidagi mashq testi (10, 20 yoki 30 ta savol), javoblar kaliti bilan.",
@@ -236,7 +286,7 @@ SERVICES = {
                ("c", "level", "📈 Qiyinlik darajasi:", [("Oddiy", "oddiy"), ("DTM darajasi", "dtm"), ("Qiyin", "qiyin")]),
                ("c", "lang", "🌐 Test tili:", LANG2)],
         price=lambda v: {"10": _env("XIZMAT_DTM_10", 2000), "20": _env("XIZMAT_DTM_20", 3000),
-                         "30": _env("XIZMAT_DTM_30", 4000)}.get(v.get("n"), 3000), timeout=900, wait="2–4 daqiqa"),
+                         "30": _env("XIZMAT_DTM_30", 4000)}.get(v.get("n"), 3000), timeout=1200, wait="3–6 daqiqa"),
     "insho": dict(
         label="✍️ Insho", group="maktab", title="Insho",
         about="Mavzu bo'yicha insho: kirish, asosiy qism, xulosa bilan.",
@@ -299,14 +349,30 @@ SERVICES = {
                ("t", "fan", "🔬 <b>Soha/yo'nalishni</b> yozing.\nMasalan: <i>pedagogika</i>", 2, 100),
                ("lang",)],
         price=lambda v: _env("XIZMAT_TEZIS", 6000)),
+    "tarjima": dict(
+        label="🌐 Tarjima", group="ikkala", title="Tarjima",
+        about="Matn yoki Word faylni o'zbek (lotin, yangi alifbo, kirill), rus va ingliz tillariga tarjima qiladi. Manba tili o'zi aniqlanadi.",
+        steps=[("t", "topic", "🌐 Tarjima qilinadigan <b>matnni yozing</b> yoki <b>Word (.docx) / .txt fayl</b> yuboring.\n"
+                "Hajmi 15 000 belgigacha.", 10, 15000),
+               ("c", "to", "🎯 Qaysi tilga tarjima qilinsin?", [("🇺🇿 O'zbekcha (lotin)", "uz"), ("🇺🇿 Yangi alifbo", "uzn"), ("🇺🇿 Ўзбекча (кирилл)", "uzc"), ("🇷🇺 Русский", "ru"), ("🇬🇧 English", "en")])],
+        price=lambda v: (_env("XIZMAT_TARJIMA_1", 3000) if len(v.get("topic") or "") <= 3500 else
+                         _env("XIZMAT_TARJIMA_2", 6000) if len(v.get("topic") or "") <= 8000 else _env("XIZMAT_TARJIMA_3", 10000)),
+        timeout=900, wait="1–4 daqiqa"),
+    "unik": dict(
+        label="♻️ Matnni qayta yozish", group="ikkala", title="Qayta yozilgan matn",
+        about="Tayyor matningizni mazmunini saqlab, o'z so'zlarimiz bilan qayta yozib beradi (unikallik oshadi).",
+        steps=[("t", "topic", "♻️ Qayta yozilishi kerak bo'lgan <b>matnni</b> shu yerga yuboring (200–3500 belgi).\n"
+                "Uzunroq matnni qismlarga bo'lib, har birini alohida buyurtma qiling.", 200, 3500),
+               ("c", "uslub", "✍️ Qanday uslubda yozilsin?", [("Oddiy", "oddiy"), ("Ilmiy", "ilmiy"), ("Soddaroq", "sodda")])],
+        price=lambda v: _env("XIZMAT_UNIK", 3000), timeout=420, wait="1–3 daqiqa"),
     "annot": dict(
         label="🔤 Annotatsiya", group="oqituvchi", title="Annotatsiya",
         about="Annotatsiya va kalit so'zlar: o'zbek, rus va ingliz tillarida.",
         steps=[("t", "topic", "🔤 Maqola <b>mavzusini yoki qisqacha mazmunini</b> yozing.", 5, 2500)],
         price=lambda v: _env("XIZMAT_ANNOT", 2000)),
 }
-MAKTAB_KEYS = [k for k, s in SERVICES.items() if s["group"] == "maktab"]
-OQ_KEYS = [k for k, s in SERVICES.items() if s["group"] == "oqituvchi"]
+MAKTAB_KEYS = [k for k, s in SERVICES.items() if s["group"] in ("maktab", "ikkala")]
+OQ_KEYS = [k for k, s in SERVICES.items() if s["group"] in ("oqituvchi", "ikkala")]
 BY_LABEL = {s["label"]: k for k, s in SERVICES.items()}
 ALL_LABELS = [MAKTAB_LABEL, OQ_LABEL] + [s["label"] for s in SERVICES.values()]
 
@@ -374,9 +440,9 @@ def _list(v):
     return [x for x in v if x] if isinstance(v, list) else []
 
 
-def _call(prompt, max_tokens):
+def _call(prompt, max_tokens, temperature=0.5):
     import ai_engine
-    d = ai_engine._json_call(prompt, max_tokens=max_tokens, temperature=0.5)
+    d = ai_engine._json_call(prompt, max_tokens=max_tokens, temperature=temperature)
     if not isinstance(d, dict) or not d:
         raise ValueError("Matn tuzilmadi")
     return d
@@ -400,21 +466,68 @@ def gen_insho(v):
     return {"title": _str(d.get("title"), v["topic"]), "p": paras}
 
 
-ASAR_SECTIONS = ["Muallif haqida qisqacha", "Asarning yozilish tarixi", "Qisqacha mazmuni", "Asarning g'oyasi va mavzusi",
-                 "Bosh qahramonlar tavsifi", "Badiiy xususiyatlari", "Xulosa"]
+ASAR_SECTIONS = ["Muallif haqida qisqacha", "Asarning yozilish tarixi", "Qisqacha mazmuni (asosiy voqealar tartibi bilan)",
+                 "Asarning g'oyasi va mavzusi", "Bosh qahramonlar tavsifi (ismlari bilan)", "Kompozitsiya va badiiy xususiyatlari",
+                 "Asarning bugungi kundagi ahamiyati", "Xulosa"]
+
+
+def _http_json(url, timeout=8):
+    import json
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "MaximusXBot/1.0 (education)"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _wiki_context(topic, limit=7000):
+    """Asar/muallif haqida Vikipediyadan ishonchli matn (uz, keyin ru). Topilmasa bo'sh qaytaradi."""
+    import urllib.parse
+    out, seen = [], set()
+    for lang in ("uz", "ru"):
+        try:
+            q = urllib.parse.quote(topic[:120])
+            r = _http_json("https://%s.wikipedia.org/w/api.php?action=query&list=search&srsearch=%s&srlimit=3&format=json" % (lang, q))
+            hits = [x.get("title") for x in (r.get("query") or {}).get("search") or [] if x.get("title")]
+            for t in hits[:2]:
+                if t in seen:
+                    continue
+                seen.add(t)
+                e = _http_json("https://%s.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exlimit=1&titles=%s&format=json"
+                               % (lang, urllib.parse.quote(t)))
+                pages = (e.get("query") or {}).get("pages") or {}
+                for pg in pages.values():
+                    txt = (pg.get("extract") or "").strip()
+                    if len(txt) > 200:
+                        out.append("[%s.wikipedia: %s]\n%s" % (lang, t, txt[:3500]))
+        except Exception:  # noqa: BLE001
+            log.info("Vikipediya so'rovi muvaffaqiyatsiz (%s)", lang, exc_info=False)
+        if sum(len(x) for x in out) > 2500:
+            break
+    return "\n\n".join(out)[:limit]
 
 
 def gen_asar(v):
-    p = ("Adabiyot darsi uchun asar tahlilini yoz.\nAsar va muallif: %s\nSinf: %s\n%s\n"
-         "Bo'limlar (aynan shu tartibda, har biri 1-2 abzats): %s.\nAgar asarni aniq bilmasang, taxmin qilma, "
-         "umumiy va ishonchli ma'lumot yoz. %s"
-         "JSON: {\"title\":\"sarlavha\",\"sections\":[{\"h\":\"bo'lim nomi\",\"p\":\"matn\"}]}"
-         % (v["topic"], v["sinf"], LANG_TXT.get(v["lang"], LANG_TXT["uz"]), "; ".join(ASAR_SECTIONS), COMMON))
-    d = _call(p, 5000)
+    sinf = v["sinf"]
+    words = {"5-6": 450, "7-8": 600, "9": 800, "10-11": 1000}.get(sinf, 700)
+    src = _wiki_context(v["topic"])
+    if src:
+        base = ("MANBA (Vikipediyadan, ishonchli): faqat shu manbadagi va o'zing 100%% aniq bilgan ma'lumotlardan foydalan; "
+                "manbada bo'lmagan ismlar, sanalar va voqealarni to'qima.\n\"\"\"\n%s\n\"\"\"\n" % src)
+    else:
+        base = ("MANBA topilmadi. Faqat o'zing 100% aniq bilgan ma'lumotlarni yoz. Asar yoki muallif haqida ishonching komil bo'lmasa, "
+                "qahramon ismi, sana, voqea to'qima va 'low' maydoniga true qo'y.\n")
+    p = ("Adabiyot darsi uchun asar tahlilini yoz.\nAsar va muallif: %s\nSinf: %s\nHajm: taxminan %d so'z.\n%s\n%s"
+         "Bo'limlar (aynan shu tartibda, har biri 2-3 abzats): %s.\n"
+         "Muallifning tug'ilgan/vafot yili, asar yozilgan yil, qahramonlar ismi va asosiy voqealar aniq va to'g'ri bo'lsin. "
+         "Asardan to'g'ri iqtibos keltirishga ishonching komil bo'lmasa, iqtibos yozma. %s"
+         "JSON: {\"title\":\"sarlavha\",\"low\":false,\"sections\":[{\"h\":\"bo'lim nomi\",\"p\":\"matn (abzatslar \\n bilan)\"}]}"
+         % (v["topic"], sinf, words, LANG_TXT.get(v["lang"], LANG_TXT["uz"]), base, "; ".join(ASAR_SECTIONS), COMMON))
+    d = _call(p, min(7000, 1500 + words * 4), temperature=0.3)
     secs = [{"h": _str(x.get("h")), "p": _str(x.get("p"))} for x in _list(d.get("sections")) if isinstance(x, dict) and _str(x.get("p"))]
     if not secs:
         raise ValueError("Tahlil bo'sh")
-    return {"title": _str(d.get("title"), "Asar tahlili: " + v["topic"]), "sections": secs}
+    return {"title": _str(d.get("title"), "Asar tahlili: " + v["topic"]), "sections": secs,
+            "low": bool(d.get("low")) and not src, "grounded": bool(src)}
 
 
 def gen_english(v):
@@ -539,6 +652,84 @@ def gen_tezis(v):
     return {"title": _str(d.get("title"), v["topic"]), "annot": _str(d.get("annot")),
             "kalit": [_str(x) for x in _list(d.get("kalit")) if _str(x)], "p": paras,
             "adabiyot": [_str(x) for x in _list(d.get("adabiyot")) if _str(x)]}
+
+
+TO_NAME = {"uz": "o'zbek tili (lotin yozuvi)", "uzn": "o'zbek tili (lotin yozuvi)", "uzc": "o'zbek tili (lotin yozuvi)",
+           "ru": "rus tili", "en": "ingliz tili"}
+
+
+def _chunks(text, size=2500):
+    parts, cur = [], ""
+    for para in [x for x in text.split("\n")]:
+        while len(para) > size:                    # juda uzun abzatsni gap bo'yicha bo'lish
+            cut = max(para.rfind(". ", 0, size), para.rfind(" ", 0, size))
+            cut = cut if cut > size // 3 else size
+            if cur:
+                parts.append(cur)
+                cur = ""
+            parts.append(para[:cut + 1].strip())
+            para = para[cut + 1:]
+        if len(cur) + len(para) + 1 > size and cur:
+            parts.append(cur)
+            cur = para
+        else:
+            cur = (cur + "\n" + para) if cur else para
+    if cur.strip():
+        parts.append(cur)
+    return parts
+
+
+def _tr_one(chunk, to):
+    p = ("Quyidagi matnni %s ga tarjima qil. Manba tilini o'zing aniqla.\n"
+         "Qoidalar: mazmun, sonlar, sanalar, ismlar va atamalar aniq saqlansin; hech narsani tushirib qoldirma va qo'shma; "
+         "abzatslar tartibi va soni saqlansin; faqat tarjimani yoz, izoh yozma; markdown ishlatma.\n"
+         "JSON: {\"t\":\"tarjima (abzatslar \\n bilan)\"}\n\nMATN:\n\"\"\"\n%s\n\"\"\"" % (TO_NAME[to], chunk))
+    last = None
+    for _ in range(2):
+        try:
+            d = _call(p, min(7000, 900 + len(chunk) * 3), temperature=0.2)
+            out = _str(d.get("t"))
+            if out and len(out) >= 0.25 * len(chunk):
+                return out
+            last = ValueError("Tarjima to'liq emas")
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+    raise last or ValueError("Tarjima bo'lmadi")
+
+
+def gen_tarjima(v):
+    from concurrent.futures import ThreadPoolExecutor
+    to = v.get("to", "uz")
+    src = v["topic"].strip()
+    chunks = _chunks(src)
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        outs = list(ex.map(lambda c: _tr_one(c, to), chunks))
+    text = "\n".join(outs)
+    if to in ("uzc", "uzn"):
+        import uzscript
+        text = uzscript.convert(text, to)
+    return {"title": "Tarjima", "text": text, "to": to}
+
+
+def gen_unik(v):
+    src = v["topic"].strip()
+    style = {"oddiy": "oddiy, tushunarli adabiy uslubda", "ilmiy": "ilmiy-rasmiy uslubda", "sodda": "juda sodda, qisqa gaplar bilan"}.get(v.get("uslub"), "oddiy uslubda")
+    p = ("Quyidagi matnni %s QAYTA YOZ.\nTalablar: mazmun, faktlar, sonlar, sanalar, ismlar va atamalar AYNAN saqlansin; "
+         "gap tuzilishi, so'z tanlovi va abzatslar tartibi o'zgarsin (sinonimlar, gaplarni birlashtirish yoki bo'lish); "
+         "yangi ma'lumot qo'shma va hech narsani tushirib qoldirma; hajmi asl matnga yaqin bo'lsin (±15%%); "
+         "matn qaysi tilda bo'lsa, shu tilda va shu yozuvda yoz. %s\n"
+         "JSON: {\"text\":\"qayta yozilgan matn (abzatslar \\n bilan)\"}\n\nASL MATN:\n\"\"\"\n%s\n\"\"\"" % (style, COMMON, src))
+    d = _call(p, min(7000, 800 + len(src) * 3), temperature=0.7)
+    out = _str(d.get("text"))
+    if not out:
+        raise ValueError("Natija bo'sh")
+    ratio = len(out) / max(1, len(src))
+    if ratio < 0.6 or ratio > 1.6:
+        raise ValueError("Natija asl matndan juda farq qildi")
+    a, b = re.sub(r"\W+", "", src.lower()), re.sub(r"\W+", "", out.lower())
+    if a == b:
+        raise ValueError("Matn o'zgarmadi")
+    return {"title": "Qayta yozilgan matn", "text": out}
 
 
 def gen_annot(v):
@@ -678,10 +869,13 @@ def doc_insho(d, v):
 def doc_asar(d, v):
     doc = _new_doc()
     _title(doc, d["title"])
+    if d.get("low"):
+        _note(doc, "Diqqat: bu asar haqida aniq ma'lumot topilmadi, matn umumiy yozilgan. Asarni o'qib, qahramon ismlari, sanalar va voqealarni to'ldiring.")
     for s in d["sections"]:
         if s["h"]:
             _head(doc, s["h"])
-        _para(doc, s["p"])
+        for part in [x.strip() for x in s["p"].split("\n") if x.strip()]:
+            _para(doc, part)
     return _save(doc, d["title"])
 
 
@@ -788,6 +982,25 @@ def doc_tezis(d, v):
     return _save(doc, d["title"])
 
 
+def doc_tarjima(d, v):
+    doc = _new_doc()
+    _title(doc, "Tarjima: " + {"uz": "o'zbekcha", "uzn": "yangi alifbo", "uzc": "ўзбекча", "ru": "ruscha", "en": "inglizcha"}.get(d.get("to"), ""))
+    for part in [x.strip() for x in d["text"].split("\n") if x.strip()]:
+        _para(doc, part, indent=False)
+    _note(doc, "Eslatma: muhim hujjatlarda (rasmiy, yuridik) tarjimani mutaxassis bilan tekshirib oling.")
+    return _save(doc, "Tarjima")
+
+
+def doc_unik(d, v):
+    doc = _new_doc()
+    _title(doc, d["title"])
+    for part in [x.strip() for x in d["text"].split("\n") if x.strip()]:
+        _para(doc, part)
+    _note(doc, "Eslatma: mazmun, sonlar va ismlarni asl matn bilan solishtirib chiqing. "
+               "Unikallik tekshiruv dasturiga qarab farq qilishi mumkin.")
+    return _save(doc, d["title"])
+
+
 def doc_annot(d, v):
     doc = _new_doc()
     _title(doc, "Annotatsiya", 16)
@@ -802,18 +1015,26 @@ def doc_annot(d, v):
 
 GEN = {"insho": (gen_insho, doc_insho), "asar": (gen_asar, doc_asar), "english": (gen_english, doc_english),
        "kalendar": (gen_kalendar, doc_kalendar), "maruza": (gen_maruza, doc_maruza), "dastur": (gen_dastur, doc_dastur),
-       "amaliy": (gen_amaliy, doc_amaliy), "tezis": (gen_tezis, doc_tezis), "annot": (gen_annot, doc_annot),
+       "amaliy": (gen_amaliy, doc_amaliy), "tezis": (gen_tezis, doc_tezis), "annot": (gen_annot, doc_annot), "unik": (gen_unik, doc_unik), "tarjima": (gen_tarjima, doc_tarjima),
        "dtm": (gen_dtm, doc_dtm), "dtmblok": (gen_blok, doc_dtm)}
 
 
 def build(key, v):
     """(docx bayt, fayl nomi). Barcha matn uz-lotin/ru/uzc/uzn tilida."""
+    blob, name, _data = build_ex(key, v)
+    return blob, name
+
+
+def build_ex(key, v):
+    """(docx bayt, fayl nomi, tayyor ma'lumot)."""
     gen, mk = GEN[key]
     v = dict(v)
     v.setdefault("lang", "uz")
     data = gen(v)
     lang = v.get("lang", "uz")
     if key in ("english", "dtm", "dtmblok"):
+        data = _walk(data, _norm)
+    elif key in ("tarjima",):
         data = _walk(data, _norm)
     elif lang in ("uzc", "uzn"):
         try:
@@ -825,10 +1046,12 @@ def build(key, v):
         data = _walk(data, _norm)
     blob = mk(data, v)
     base = v.get("topic") or SUBJ.get(v.get("fan") or "", v.get("fan")) or SERVICES[key]["title"]
+    if key in ("unik", "tarjima"):
+        base = "matn"
     if key == "dtmblok":
         base = "%s_%s" % (SUBJ.get(v.get("fan1"), ""), SUBJ.get(v.get("fan2"), ""))
     name = re.sub(r"[^\w\-]+", "_", "%s_%s" % (SERVICES[key]["title"], base), flags=re.U)[:60].strip("_") or key
-    return blob, name + ".docx"
+    return blob, name + ".docx", data
 
 
 # ------------------------------------------------------------------ suhbat
@@ -865,7 +1088,7 @@ def _summary(st):
     key, v = st["svc"], st["v"]
     s = SERVICES[key]
     lines = ["%s <b>%s</b>" % (s["label"].split(" ")[0], s["title"]), ""]
-    names = {"topic": "Mavzu", "fan": "Fan", "sinf": "Sinf", "pages": "Hajm (bet)", "soat": "Soat", "n": "Soni",
+    names = {"topic": "Mavzu", "uslub": "Uslub", "to": "Tarjima tili", "fan": "Fan", "sinf": "Sinf", "pages": "Hajm (bet)", "soat": "Soat", "n": "Soni",
              "daraja": "Daraja", "fan1": "1-fan", "fan2": "2-fan", "level": "Qiyinlik"}
     lv = {"oddiy": "oddiy", "dtm": "DTM darajasi", "qiyin": "qiyin"}
     for k, val in v.items():
@@ -875,9 +1098,148 @@ def _summary(st):
             lines.append("%s: %s" % (names[k], SUBJ[val]))
         elif k == "level":
             lines.append("%s: %s" % (names[k], lv.get(val, val)))
+        elif k == "to":
+            lines.append("Tarjima tili: %s" % {"uz": "🇺🇿 O'zbekcha (lotin)", "uzn": "🇺🇿 Yangi alifbo", "uzc": "🇺🇿 Ўзбекча (кирилл)",
+                                               "ru": "🇷🇺 Русский", "en": "🇬🇧 English"}.get(val, val))
+        elif k == "uslub":
+            lines.append("Uslub: %s" % {"oddiy": "oddiy", "ilmiy": "ilmiy", "sodda": "soddaroq"}.get(val, val))
         else:
-            lines.append("%s: %s" % (names.get(k, k), html.escape(str(val))))
+            sv = str(val)
+            if len(sv) > 300:
+                sv = sv[:300] + "… (jami %d belgi)" % len(sv)
+            lines.append("%s: %s" % (names.get(k, k), html.escape(sv)))
     return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ botda test yechish
+QUIZ_TTL = 24 * 3600
+
+
+def _quiz_store(context, uid, data):
+    import time
+    items = []
+    for sec in data.get("sections", []):
+        for q in sec.get("qs", []):
+            items.append({"s": q["s"], "o": q["o"], "a": q["a"], "sec": sec.get("name") or "", "ball": sec.get("ball")})
+    if not items:
+        return 0
+    store = context.application.bot_data.setdefault("xz_quiz", {})
+    now = time.time()
+    for k in [k for k, x in store.items() if now - x["ts"] > QUIZ_TTL]:
+        store.pop(k, None)
+    store[uid] = {"items": items, "i": 0, "ans": [], "ts": now, "mode": data.get("mode")}
+    return len(items)
+
+
+def _quiz_text(qz, feedback=None):
+    it = qz["items"][qz["i"]]
+    head = "📝 <b>Savol %d / %d</b>" % (qz["i"] + 1, len(qz["items"]))
+    if it["sec"]:
+        head += "  •  <i>%s</i>" % html.escape(it["sec"])
+    lines = [head, "", html.escape(it["s"]), ""]
+    for j, o in enumerate(it["o"]):
+        mark = ""
+        if feedback is not None:
+            if j == it["a"]:
+                mark = " ✅"
+            elif j == feedback:
+                mark = " ❌"
+        lines.append("<b>%s)</b> %s%s" % (LET[j], html.escape(o), mark))
+    return "\n".join(lines)
+
+
+def _quiz_result(qz):
+    items, ans = qz["items"], qz["ans"]
+    ok = sum(1 for it, a in zip(items, ans) if a == it["a"])
+    total = len(items)
+    lines = ["🏁 <b>Test tugadi</b>", "", "To'g'ri javoblar: <b>%d / %d</b> (%d%%)" % (ok, total, round(ok * 100 / max(1, total)))]
+    if qz.get("mode") == "blok":
+        ball = sum(it["ball"] or 0 for it, a in zip(items, ans) if a == it["a"])
+        mx = sum(it["ball"] or 0 for it in items)
+        lines.append("To'plangan ball: <b>%.1f / %.1f</b>" % (ball, mx))
+    bad = [(i + 1, it, a) for i, (it, a) in enumerate(zip(items, ans)) if a != it["a"]]
+    if bad:
+        lines += ["", "❌ <b>Xato javoblar</b> (savol raqami — sizning javobingiz → to'g'ri javob):"]
+        shown = bad[:40]
+        lines.append(", ".join("%d: %s→%s" % (n, LET[a] if a is not None else "—", LET[it["a"]]) for n, it, a in shown))
+        if len(bad) > len(shown):
+            lines.append("… yana %d ta" % (len(bad) - len(shown)))
+    else:
+        lines += ["", "🎉 Hammasi to'g'ri!"]
+    return "\n".join(lines)
+
+
+async def _quiz_cb(update, context, arg):
+    q = update.callback_query
+    uid = update.effective_user.id
+    qz = (context.application.bot_data.get("xz_quiz") or {}).get(uid)
+    if not qz:
+        try:
+            await q.message.reply_text("Test vaqti tugagan. Testni qaytadan buyurtma qiling.")
+        except Exception:  # noqa: BLE001
+            pass
+        return
+    if arg == "go":
+        qz["i"], qz["ans"] = 0, []
+    elif arg in ("A", "B", "C", "D"):
+        if len(qz["ans"]) != qz["i"]:          # shu savolga javob berilgan (ikki marta bosish)
+            return
+        qz["ans"].append(LET.index(arg))
+        kb = _ikb([[("Keyingisi ▶️" if qz["i"] + 1 < len(qz["items"]) else "🏁 Natijani ko'rish", "xz:q:next")]])
+        await q.message.edit_text(_quiz_text(qz, LET.index(arg)), reply_markup=kb, parse_mode=ParseMode.HTML)
+        return
+    elif arg == "next":
+        if len(qz["ans"]) != qz["i"] + 1:
+            return
+        qz["i"] += 1
+    elif arg == "stop":
+        while len(qz["ans"]) < len(qz["items"]):
+            qz["ans"].append(None)
+        qz["i"] = len(qz["items"])
+    else:
+        return
+    if qz["i"] >= len(qz["items"]):
+        res = _quiz_result(qz)
+        (context.application.bot_data.get("xz_quiz") or {}).pop(uid, None)
+        await q.message.edit_text(res, parse_mode=ParseMode.HTML)
+        return
+    kb = _ikb([[("A", "xz:q:A"), ("B", "xz:q:B"), ("C", "xz:q:C"), ("D", "xz:q:D")], [("⏹ Tugatish", "xz:q:stop")]])
+    await q.message.edit_text(_quiz_text(qz), reply_markup=kb, parse_mode=ParseMode.HTML)
+
+
+async def _read_doc(msg):
+    """Word (.docx) yoki .txt fayldan matn o'qish (Tarjima uchun)."""
+    d = msg.document
+    name = (d.file_name or "").lower()
+    if d.file_size and d.file_size > 3 * 1024 * 1024:
+        raise ValueError("Fayl juda katta (3 MB gacha).")
+    if not name.endswith((".docx", ".txt")):
+        raise ValueError("Faqat Word (.docx) yoki .txt fayl qabul qilinadi.")
+    f = await d.get_file()
+    raw = bytes(await f.download_as_bytearray())
+    text = _extract_text(raw, name)
+    if len(text.strip()) < 10:
+        raise ValueError("Fayldan matn o'qib bo'lmadi.")
+    if len(text) > 15000:
+        raise ValueError("Matn juda uzun (%d belgi). 15 000 belgigacha qismlarga bo'lib yuboring." % len(text))
+    return text.strip()
+
+
+def _extract_text(raw, name):
+    if name.endswith(".txt"):
+        for enc in ("utf-8-sig", "cp1251"):
+            try:
+                return raw.decode(enc)
+            except UnicodeDecodeError:
+                continue
+        return raw.decode("utf-8", "ignore")
+    import docx
+    doc = docx.Document(io.BytesIO(raw))
+    lines = [p.text for p in doc.paragraphs]
+    for t in doc.tables:
+        for row in t.rows:
+            lines.append(" | ".join(c.text.strip() for c in row.cells))
+    return "\n".join(x for x in lines if x.strip())
 
 
 class Flow:
@@ -924,6 +1286,12 @@ class Flow:
             context.user_data.pop("xz", None)
             return
         step = _steps(st["svc"])[st["i"]]
+        if msg.document and step[0] == "t" and st["svc"] == "tarjima":
+            try:
+                text = await _read_doc(msg)
+            except ValueError as exc:
+                await msg.reply_text("❌ %s" % exc)
+                raise ApplicationHandlerStop
         if step[0] != "t":
             await msg.reply_text("Yuqoridagi tugmalardan tanlang yoki /cancel bosing.")
             raise ApplicationHandlerStop
@@ -954,6 +1322,9 @@ class Flow:
         await self.H["safe_answer"](q)
         st = context.user_data.get("xz")
         act = q.data.split(":", 2)
+        if act[1] == "q":
+            await _quiz_cb(update, context, act[2] if len(act) > 2 else "")
+            raise ApplicationHandlerStop
         if not st:
             try:
                 await q.message.edit_text("Seans tugagan. Menyudan xizmatni qayta tanlang.")
@@ -1005,7 +1376,7 @@ class Flow:
         st["busy"] = True
         await q.message.edit_text("⏳ Tayyorlanmoqda... %s. Natija shu yerga keladi." % SERVICES[key].get("wait", "1–3 daqiqa"))
         try:
-            blob, fname = await asyncio.wait_for(asyncio.to_thread(build, key, st["v"]), timeout=SERVICES[key].get("timeout", 600))
+            blob, fname, data = await asyncio.wait_for(asyncio.to_thread(build_ex, key, st["v"]), timeout=SERVICES[key].get("timeout", 600))
         except Exception as exc:  # noqa: BLE001
             log.exception("Xizmat xatosi: %s", key)
             if charged:
@@ -1021,6 +1392,16 @@ class Flow:
             update.effective_chat.id, InputFile(io.BytesIO(blob), filename=fname),
             caption="✅ %s tayyor. Word'da ochib tahrirlashingiz mumkin." % SERVICES[key]["title"],
             reply_markup=self.H["bottom_menu"]())
+        if key in ("dtm", "dtmblok"):
+            try:
+                n = _quiz_store(context, uid, data)
+                if n:
+                    await context.bot.send_message(
+                        update.effective_chat.id,
+                        "📲 Testni shu yerning o'zida ham yechishingiz mumkin (%d ta savol, bepul). Natijangiz va xatolaringiz ko'rsatiladi." % n,
+                        reply_markup=_ikb([[("▶️ Botda yechish", "xz:q:go")]]))
+            except Exception:  # noqa: BLE001
+                log.warning("Quiz tayyorlanmadi", exc_info=True)
         log_fn = self.H.get("log_work")
         if log_fn:
             try:
