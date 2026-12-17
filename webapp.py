@@ -703,6 +703,12 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path
         method = "GET" if self.command == "HEAD" else self.command
         hdrs = {k.lower(): v for k, v in self.headers.items()}
+        # O'z domenimizda (maximusx.uz) http ochilsa, https ga o'tkazish
+        proto = (hdrs.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+        fhost = (hdrs.get("x-forwarded-host") or hdrs.get("host") or "").split(",")[0].split(":")[0].strip().lower()
+        if (proto == "http" and self.command in ("GET", "HEAD") and path != "/healthz" and fhost
+                and not fhost.endswith((".railway.app", ".internal", ".localhost")) and fhost not in ("localhost", "127.0.0.1")):
+            return self._send(301, b"", extra={"Location": "https://%s%s" % (fhost, self.path), "Cache-Control": "public, max-age=3600"})
         try:
             if path in ("/", "/index.html"):
                 return self._send(200, render_index(hdrs.get("x-forwarded-host") or hdrs.get("host")),
