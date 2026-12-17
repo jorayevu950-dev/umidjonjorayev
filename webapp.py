@@ -15,6 +15,7 @@ Railway Variables (hammasi ixtiyoriy, bot allaqachon bilganlarini o'zi oladi):
 import base64
 import hashlib
 import hmac
+import sys
 import json
 import logging
 import os
@@ -213,6 +214,8 @@ def avatar_bytes(tg):
     try:
         r = _tg_api("getUserProfilePhotos", {"user_id": tg, "limit": 1})
         photos = (r.get("result") or {}).get("photos") or []
+        if not photos:
+            log.warning("AVATAR: %s uchun profil rasmi topilmadi (Telegram maxfiylik sozlamasi yoki rasm yo'q)", tg)
         if photos:
             sizes = photos[0]
             pick = sizes[1] if len(sizes) > 1 else sizes[0]
@@ -222,7 +225,7 @@ def avatar_bytes(tg):
                 with urllib.request.urlopen("https://api.telegram.org/file/bot%s/%s" % (CFG["bot_token"], path), timeout=10) as rr:
                     data = rr.read(2_000_000)
     except Exception:  # noqa: BLE001
-        log.warning("Profil rasmini olib bo'lmadi", exc_info=False)
+        log.warning("AVATAR: profil rasmini olib bo'lmadi: %s", sys.exc_info()[1])
     with _AV_LOCK:
         if len(_AV_CACHE) > 500:
             _AV_CACHE.clear()
