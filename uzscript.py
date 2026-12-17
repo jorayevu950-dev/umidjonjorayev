@@ -144,6 +144,8 @@ def convert_docx_bytes(data, script):
     for s in d.sections:
         for part in (s.header, s.footer, s.first_page_header, s.first_page_footer):
             try:
+                if part.is_linked_to_previous:      # mavjud bo'lmagan kolontitulni yaratib yubormaslik uchun
+                    continue
                 roots.append(part._element)
             except Exception:  # noqa: BLE001
                 pass

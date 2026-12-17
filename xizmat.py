@@ -721,7 +721,167 @@ def _tr_one(chunk, to):
     raise last or ValueError("Tarjima bo'lmadi")
 
 
+_LET = re.compile(r"[^\W\d_]", re.U)
+
+
+def _tr_batch(items, to):
+    """items: {"1": "matn", ...} -> {"1": "tarjima", ...}. Yetishmaganlari alohida tarjima qilinadi."""
+    import json
+    p = ("Quyidagi JSON dagi har bir matnni %s ga tarjima qil. Manba tilini o'zing aniqla.\n"
+         "Qoidalar: kalitlar (raqamlar) o'zgarmasin, har bir kalit uchun bitta tarjima; mazmun, sonlar, sanalar, ismlar va atamalar aniq "
+         "saqlansin; matn bo'laklari alohida abzats/sarlavha/ro'yxat qatori ekanini hisobga ol (qisqa sarlavha qisqa qolsin); "
+         "raqamlash (1.1., I BOB, a) kabi) va tinish belgilari saqlansin; izoh yozma; markdown ishlatma.\n"
+         "JSON: {\"r\":{\"1\":\"tarjima\"}}\n\nMATNLAR:\n%s" % (TO_NAME[to], json.dumps(items, ensure_ascii=False)))
+    got = {}
+    try:
+        d = _call(p, min(7500, 900 + sum(len(x) for x in items.values()) * 3), temperature=0.2)
+        r = d.get("r") if isinstance(d, dict) else None
+        if isinstance(r, dict):
+            for k, val in r.items():
+                if str(k) in items and isinstance(val, str) and val.strip():
+                    got[str(k)] = val
+    except Exception:  # noqa: BLE001
+        log.warning("Paketli tarjima xatosi, alohida qilinadi", exc_info=True)
+    for k, src in items.items():
+        if k not in got:
+            got[k] = _tr_one(src, to)
+    return got
+
+
+def _rpr_sig(t):
+    from lxml import etree
+    from docx.oxml.ns import qn
+    run = t.getparent()
+    rpr = run.find(qn("w:rPr"))
+    return etree.tostring(rpr) if rpr is not None else b""
+
+
+def _split_words(text, weights):
+    """Matnni so'z chegarasida og'irliklarga mutanosib bo'laklarga bo'ladi."""
+    total = sum(weights) or 1
+    out, pos, acc = [], 0, 0
+    for i, w in enumerate(weights):
+        if i == len(weights) - 1:
+            out.append(text[pos:])
+            break
+        acc += w
+        cut = int(round(len(text) * acc / total))
+        cut = max(cut, pos)
+        sp = text.find(" ", cut)
+        back = text.rfind(" ", pos, cut + 1)
+        if back > pos and (sp < 0 or cut - back <= sp - cut):
+            cut = back + 1
+        elif sp >= 0:
+            cut = sp + 1
+        else:
+            cut = len(text)
+        out.append(text[pos:cut])
+        pos = cut
+    return out
+
+
+def _set_t(t, text):
+    t.text = text
+    t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+
+
+def _segments(root):
+    """Matn bo'laklari: [[w:t, w:t, ...], ...]. Bo'lak - tab, qator uzilishi, rasm, maydon (field) bilan uzilmagan ketma-ket matn."""
+    from docx.oxml.ns import qn
+    stop = (qn("w:tab"), qn("w:br"), qn("w:drawing"), qn("w:pict"), qn("w:fldChar"), qn("w:instrText"),
+            qn("w:sym"), qn("w:object"), qn("w:cr"), qn("w:ptab"))
+    segs = []
+    for p in root.iter(qn("w:p")):
+        cur = []
+        for r in p.iter(qn("w:r")):
+            anc = r.xpath("ancestor::w:p[1]")
+            if not anc or anc[0] is not p:        # ichma-ich abzats (matn maydoni) o'zi alohida qayta ishlanadi
+                continue
+            ts = r.findall(qn("w:t"))
+            breaker = any(ch.tag in stop for ch in r)
+            if not breaker:
+                cur.extend(ts)
+                continue
+            if cur:
+                segs.append(cur)
+                cur = []
+            for t in ts:                  # run ichida tab/rasm bor: har bir matn alohida bo'lak
+                segs.append([t])
+        if cur:
+            segs.append(cur)
+    return segs
+
+
+def translate_docx_inplace(raw, to):
+    """Word faylni asl holida (shrift, o'lcham, rasm, sarlavha, mundarija, kolontitul saqlangan holda) tarjima qiladi."""
+    import docx
+    from concurrent.futures import ThreadPoolExecutor
+    from docx.oxml.ns import qn
+    d = docx.Document(io.BytesIO(raw))
+    roots = [d.element.body]
+    seen = set()
+    for sec in d.sections:
+        for part in (sec.header, sec.footer, sec.first_page_header, sec.first_page_footer, sec.even_page_header, sec.even_page_footer):
+            try:
+                if part.is_linked_to_previous:        # mavjud bo'lmagan kolontitulni yaratib yubormaslik uchun
+                    continue
+                el = part._element
+                if id(el) not in seen:
+                    seen.add(id(el))
+                    roots.append(el)
+            except Exception:  # noqa: BLE001
+                pass
+    segs = []
+    for root in roots:
+        segs.extend(_segments(root))
+    jobs = []                                 # (seg, matn, bosh_bo'shliq, oxirgi_bo'shliq)
+    for seg in segs:
+        full = "".join(t.text or "" for t in seg)
+        core = full.strip()
+        if not core or not _LET.search(core):
+            continue
+        lead = full[:len(full) - len(full.lstrip())]
+        trail = full[len(full.rstrip()):]
+        jobs.append((seg, core, lead, trail))
+    if not jobs:
+        raise ValueError("Faylda tarjima qilinadigan matn topilmadi")
+    # paketlash
+    batches, cur, size = [], {}, 0
+    for i, (_seg, core, _l, _t) in enumerate(jobs):
+        if cur and (size + len(core) > 2800 or len(cur) >= 40):
+            batches.append(cur)
+            cur, size = {}, 0
+        cur[str(i)] = core
+        size += len(core)
+    if cur:
+        batches.append(cur)
+    res = {}
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for part in ex.map(lambda b: _tr_batch(b, to), batches):
+            res.update(part)
+    for i, (seg, core, lead, trail) in enumerate(jobs):
+        new = lead + res[str(i)].strip() + trail
+        if len(seg) == 1 or len({_rpr_sig(t) for t in seg}) == 1:
+            _set_t(seg[0], new)
+            for t in seg[1:]:
+                t.text = ""
+        else:
+            weights = [len(t.text or "") for t in seg]
+            for t, piece in zip(seg, _split_words(new, weights)):
+                _set_t(t, piece)
+    out = io.BytesIO()
+    d.save(out)
+    return out.getvalue()
+
+
 def gen_tarjima(v):
+    if v.get("_raw"):
+        to = v.get("to", "uz")
+        blob = translate_docx_inplace(v["_raw"], to if to in TO_NAME else "uz")
+        if to in ("uzc", "uzn"):
+            import uzscript
+            blob = uzscript.convert_docx_bytes(blob, to)
+        return {"docx": blob, "to": to}
     from concurrent.futures import ThreadPoolExecutor
     to = v.get("to", "uz")
     src = v["topic"].strip()
@@ -1007,6 +1167,8 @@ def doc_tezis(d, v):
 
 
 def doc_tarjima(d, v):
+    if d.get("docx"):
+        return d["docx"]
     doc = _new_doc()
     _title(doc, "Tarjima: " + {"uz": "o'zbekcha", "uzn": "yangi alifbo", "uzc": "ўзбекча", "ru": "ruscha", "en": "inglizcha"}.get(d.get("to"), ""))
     for part in [x.strip() for x in d["text"].split("\n") if x.strip()]:
@@ -1075,6 +1237,9 @@ def build_ex(key, v):
     if key == "dtmblok":
         base = "%s_%s" % (SUBJ.get(v.get("fan1"), ""), SUBJ.get(v.get("fan2"), ""))
     name = re.sub(r"[^\w\-]+", "_", "%s_%s" % (SERVICES[key]["title"], base), flags=re.U)[:60].strip("_") or key
+    if key == "tarjima" and v.get("_name"):
+        stem = re.sub(r"[^\w\-]+", "_", re.sub(r"\.docx$", "", v["_name"], flags=re.I), flags=re.U)[:70].strip("_")
+        name = "Tarjima_" + (stem or "hujjat")
     return blob, name + ".docx", data
 
 
@@ -1236,7 +1401,7 @@ async def _quiz_cb(update, context, arg):
 
 
 async def _read_doc(msg):
-    """Word (.docx) yoki .txt fayldan matn o'qish (Tarjima uchun). (matn, varoq soni yoki None)"""
+    """Word (.docx) yoki .txt fayldan matn o'qish (Tarjima uchun). (matn, varoq soni, asl fayl baytlari, fayl nomi)"""
     d = msg.document
     name = (d.file_name or "").lower()
     if d.file_size and d.file_size > 15 * 1024 * 1024:
@@ -1254,7 +1419,7 @@ async def _read_doc(msg):
         raise ValueError("Hujjat juda katta (taxminan %d varoq). 40 varoqgacha qismlarga bo'lib yuboring." % max(pages or 0, est))
     # Word bo'lmagan dasturlar sahifa sonini noto'g'ri yozishi mumkin: matn hajmidan ham hisoblab, kattasini olamiz
     pages = max(pages or 0, -(-len(text) // 2500))
-    return text.strip(), pages
+    return text.strip(), pages, (raw if name.endswith(".docx") else None), (d.file_name or "")
 
 
 def _docx_pages(raw):
@@ -1332,8 +1497,10 @@ class Flow:
         step = _steps(st["svc"])[st["i"]]
         if msg.document and step[0] == "t" and st["svc"] == "tarjima":
             try:
-                text, pg = await _read_doc(msg)
+                text, pg, raw, fname = await _read_doc(msg)
                 st["v"]["_pg"] = pg
+                st["v"]["_raw"] = raw
+                st["v"]["_name"] = fname
             except ValueError as exc:
                 await msg.reply_text("❌ %s" % exc)
                 raise ApplicationHandlerStop
@@ -1344,7 +1511,8 @@ class Flow:
             await msg.reply_text("Biroz to'liqroq yozing.")
             raise ApplicationHandlerStop
         if not msg.document:
-            st["v"].pop("_pg", None)
+            for k_ in ("_pg", "_raw", "_name"):
+                st["v"].pop(k_, None)
         st["v"][step[1]] = text[:step[4]]
         await self._next(msg, st, context)
         raise ApplicationHandlerStop
