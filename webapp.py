@@ -188,7 +188,7 @@ def avatar_url(tg):
 
 def public_user(u):
     return {"telegram_id": u.get("telegram_id"), "username": u.get("username"),
-            "first_name": u.get("first_name"), "photo_url": u.get("photo_url") or avatar_url(u.get("telegram_id")),
+            "first_name": u.get("first_name"), "photo_url": u.get("photo_url") or avatar_url(u.get("telegram_id")), "avatar": avatar_url(u.get("telegram_id")),
             "balance": u.get("balance") or 0}
 
 

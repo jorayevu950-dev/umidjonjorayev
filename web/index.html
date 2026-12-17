@@ -1094,8 +1094,10 @@ function applyUser(u, isAdmin){
   var nm = u.first_name || (u.username ? "@" + u.username : "Foydalanuvchi");
   $("userInit").textContent = (String(nm).replace(/^@/, "").charAt(0) || "U").toUpperCase();
   var ph = $("userPhoto"); ph.style.display = "none";
-  ph.onload = function(){ ph.style.display = "block"; }; ph.onerror = function(){ ph.style.display = "none"; };
-  if(u.photo_url && ph.getAttribute("src") !== u.photo_url) ph.src = u.photo_url;
+  var srcs = [u.photo_url, u.avatar].filter(function(x, i, arr){ return x && arr.indexOf(x) === i; });
+  ph.onload = function(){ ph.style.display = "block"; };
+  ph.onerror = function(){ ph.style.display = "none"; if(srcs.length > 1){ srcs.shift(); ph.src = srcs[0]; } };
+  if(srcs.length && ph.getAttribute("src") !== srcs[0]) ph.src = srcs[0];
   $("userNm").textContent = nm;
   $("amName").textContent = nm;
   $("amUser").textContent = u.username ? "@" + u.username : "";
