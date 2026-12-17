@@ -1628,3 +1628,91 @@ def install(app, helpers):
     app.add_handler(MessageHandler(filters.ALL & ~filters.StatusUpdate.ALL, f.on_msg), group=-19)
     app.add_handler(CallbackQueryHandler(f.on_cb, pattern="^xz:"), group=-19)
     return f
+
+
+# ------------------------------------------------------------------ SAYT uchun (veb-forma)
+# Saytdagi buyurtma formasi shu SERVICES ro'yxatidan avtomatik quriladi: botga yangi xizmat qo'shilsa,
+# saytda ham o'zi paydo bo'ladi (sayt kodini o'zgartirish shart emas).
+_EMO = re.compile("[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D\u20E3]+")
+
+
+def _plain_txt(s):
+    s = re.sub(r"<[^>]+>", "", str(s or ""))
+    s = _EMO.sub("", s)
+    return re.sub(r"[ \t]+", " ", s).strip()
+
+
+def site_schema():
+    out = []
+    flow = Flow({})
+    for key, s in SERVICES.items():
+        fields = []
+        for step in s["steps"]:
+            if step[0] == "t":
+                fields.append({"name": step[1], "type": "text", "label": _plain_txt(step[2].split("\n")[0]).rstrip(":."),
+                               "hint": _plain_txt(" ".join(step[2].split("\n")[1:]))[:160], "min": step[3], "max": step[4],
+                               "long": step[4] > 300 or key in ("tarjima", "unik", "annot")})
+            elif step[0] == "c":
+                fields.append({"name": step[1], "type": "choice", "label": _plain_txt(step[2]).rstrip(":"),
+                               "options": [{"t": _plain_txt(t), "v": val} for t, val in step[3]]})
+            else:
+                fields.append({"name": "lang", "type": "choice", "label": "Hujjat tili",
+                               "options": [{"t": _plain_txt(LANGS[k]), "v": k} for k in ("uz", "ru", "uzc", "uzn")]})
+        try:
+            lo = int(min(s["price"](dict(v)) for v in flow._variants(key)))
+        except Exception:  # noqa: BLE001
+            lo = 0
+        out.append({"key": key, "title": s["title"], "about": s["about"], "group": s.get("group", ""),
+                    "fields": fields, "from_price": lo, "wait": s.get("wait") or "1–5 daqiqa",
+                    "file": key == "tarjima"})
+    return out
+
+
+def site_clean(key, raw, file_bytes=None, file_name=""):
+    """Sayt formasini tekshiradi. (v, narx) qaytaradi; xato bo'lsa ValueError."""
+    if key not in SERVICES:
+        raise ValueError("Bunday xizmat yo'q")
+    v = {}
+    for step in SERVICES[key]["steps"]:
+        if step[0] == "t":
+            val = str(raw.get(step[1]) or "").strip()
+            if key == "tarjima" and file_bytes:
+                nm = (file_name or "").lower()
+                if not nm.endswith((".docx", ".txt")):
+                    raise ValueError("Faqat Word (.docx) yoki .txt fayl qabul qilinadi.")
+                if len(file_bytes) > 15 * 1024 * 1024:
+                    raise ValueError("Fayl juda katta (15 MB gacha).")
+                val = _extract_text(file_bytes, nm).strip()
+                if len(val) < 10:
+                    raise ValueError("Fayldan matn o'qib bo'lmadi.")
+                pages = _docx_pages(file_bytes) if nm.endswith(".docx") else None
+                est = -(-len(val) // CHARS_PER_PAGE)
+                if len(val) > MAX_TR_CHARS or (pages or 0) > MAX_TR_PAGES:
+                    raise ValueError("Hujjat juda katta (taxminan %d varoq). 40 varoqgacha qismlarga bo'lib yuboring."
+                                     % max(pages or 0, est))
+                v["_pg"] = max(pages or 0, -(-len(val) // 2500))
+                v["_name"] = file_name or "hujjat.docx"
+                if nm.endswith(".docx"):
+                    v["_raw"] = file_bytes
+            if len(val) < step[3]:
+                raise ValueError("«%s» juda qisqa (kamida %d belgi)." % (_plain_txt(step[2].split("\n")[0]).rstrip(":."), step[3]))
+            v[step[1]] = val[:step[4]]
+        elif step[0] == "c":
+            val = str(raw.get(step[1]) or "")
+            if val not in [o[1] for o in step[3]]:
+                raise ValueError("«%s» ni tanlang." % _plain_txt(step[2]).rstrip(":"))
+            v[step[1]] = val
+        else:
+            val = str(raw.get("lang") or "uz")
+            v["lang"] = val if val in LANGS else "uz"
+    return v, int(SERVICES[key]["price"](v))
+
+
+def site_build(key, v):
+    """(baytlar, fayl nomi) — saytdagi ish uchun."""
+    blob, name, _d = build_ex(key, v)
+    return blob, name
+
+
+def site_timeout(key):
+    return int(SERVICES[key].get("timeout") or 600)

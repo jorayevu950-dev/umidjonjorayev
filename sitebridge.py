@@ -262,12 +262,14 @@ async def _process(job):
     lang = job.get("lang") if job.get("lang") in ("uz", "ru") else "uz"
     info = _info(job.get("meta"))
     bot_kind = kind
-    if kind not in DOC_KINDS and kind not in SLIDE_KINDS and kind not in CUSTOM_KINDS:
+    is_xz = kind.startswith("xz_")
+    if kind not in DOC_KINDS and kind not in SLIDE_KINDS and kind not in CUSTOM_KINDS and not is_xz:
         await asyncio.to_thread(_set, jid, status="failed", finished_at=_now(),
                                 error="Bu xizmat saytda mavjud emas. Botdan foydalaning.")
         return
     is_kons = bot_kind == "konspekt"
-    is_custom = bot_kind in CUSTOM_KINDS
+    is_custom = bot_kind in CUSTOM_KINDS or is_xz
+    kto = (int(_cfg["xz_timeout"](bot_kind[3:])) + 120) if (is_xz and _cfg.get("xz_timeout")) else KIND_TIMEOUT.get(bot_kind, 420)
     paid = is_kons or is_custom or bot_kind in set(_cfg.get("paid_kinds") or ())
     free = bool(_cfg["is_free"](uid)) if _cfg.get("is_free") else False
     try:
@@ -300,7 +302,7 @@ async def _process(job):
             if not _cfg.get("quote"):
                 raise RuntimeError("quote hook yo'q")
             price_c, state = await asyncio.wait_for(
-                asyncio.to_thread(_cfg["quote"], bot_kind, topic, info, lang), KIND_TIMEOUT.get(bot_kind, 420))
+                asyncio.to_thread(_cfg["quote"], bot_kind, topic, info, lang), kto)
             info["_state"] = state
             paid = int(price_c or 0) > 0
         if paid and not free:
@@ -332,7 +334,7 @@ async def _process(job):
 
         path, _note = await asyncio.wait_for(
             asyncio.to_thread(_cfg["generate"], bot_kind, topic, info, size, lang),
-            KIND_TIMEOUT.get(bot_kind, JOB_TIMEOUT))
+            kto if is_xz else KIND_TIMEOUT.get(bot_kind, JOB_TIMEOUT))
         name = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(path))[:80] or "ish"
         ctype = ("application/zip" if name.lower().endswith(".zip") else
                  "application/pdf" if name.lower().endswith(".pdf") else

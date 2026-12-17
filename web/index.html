@@ -51,7 +51,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;back
 a{color:inherit;text-decoration:none}
 .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
 header{position:sticky;top:0;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);z-index:10}
-.nav{display:flex;align-items:center;justify-content:space-between;padding:14px 0;gap:12px}
+.nav{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;gap:12px}
 .logo{display:flex;align-items:center;gap:10px;font-weight:900;font-size:20px;letter-spacing:.5px}
 .logo .mark{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,var(--violet),var(--violet2));color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;box-shadow:0 6px 16px rgba(91,33,182,.35)}
 .logo small{display:block;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.8px}
@@ -140,6 +140,110 @@ footer .f{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;ali
 section[id]{scroll-margin-top:84px}
 .sticky-cta{display:none}
 @media(max-width:820px){.sticky-cta{display:block;position:fixed;left:14px;right:14px;bottom:14px;z-index:20;text-align:center;box-shadow:0 10px 26px rgba(91,33,182,.4)}footer{padding-bottom:84px}}
+/* ===== MaximusX 2.0: profil paneli, balans, xizmatlar, analitika ===== */
+.ti{width:46px;height:46px;border-radius:14px;background:linear-gradient(135deg,#ede9fe,#f5f3ff);box-shadow:inset 0 0 0 1px #ddd6fe;display:inline-grid;place-items:center;color:var(--violet);flex:none}
+.ti svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.ti svg .a{fill:var(--amber);stroke:none}
+.ti.sm{width:34px;height:34px;border-radius:10px}.ti.sm svg{width:20px;height:20px}
+.ico2{display:inline-flex;vertical-align:-4px}.ico2 svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.navr{display:flex;align-items:center;gap:10px}
+.balpill{display:none;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:5px 6px 5px 14px;font-weight:800;font-size:14px;cursor:pointer;color:var(--ink)}
+.balpill .plus{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,var(--violet),var(--violet2));color:#fff;display:grid;place-items:center}
+.balpill .plus svg{width:15px;height:15px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round}
+.acct{position:relative}
+.acctbtn{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:4px 10px 4px 4px;font:inherit;font-weight:700;font-size:14px;cursor:pointer;color:var(--ink)}
+.acctbtn .av{position:relative;width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#5b21b6,#7c3aed);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;overflow:hidden}
+.acctbtn .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+.acctbtn svg{width:15px;height:15px;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.acctmenu{position:absolute;right:0;top:calc(100% + 10px);width:290px;background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:0 18px 44px rgba(46,16,101,.18);padding:8px;display:none;z-index:30}
+.acctmenu.open{display:block}
+.acctmenu .head{padding:12px 12px 10px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.acctmenu .head b{display:block;font-size:16px}
+.acctmenu .head span{display:block;font-size:13px;color:var(--muted)}
+.acctmenu .idrow{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:13px;color:var(--muted)}
+.acctmenu .idrow button{background:none;border:0;cursor:pointer;color:var(--violet);padding:2px;display:inline-flex}
+.acctmenu .it{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border-radius:12px;border:0;background:none;font:inherit;font-weight:700;font-size:14px;color:var(--ink);cursor:pointer;text-align:left}
+.acctmenu .it:hover{background:#f5f3ff}
+.acctmenu .it .ico2 svg{width:20px;height:20px;color:var(--violet)}
+.acctmenu .it.out{color:#b42318}.acctmenu .it.out .ico2 svg{color:#b42318}
+@media(max-width:820px){.acctbtn .nm{display:none}.balpill{padding-left:10px}.logo small{display:none}}
+.dash{padding:22px 0 6px}
+.dashgrid{display:grid;grid-template-columns:1.5fr 1fr;gap:16px}
+@media(max-width:820px){.dashgrid{grid-template-columns:1fr}}
+.hello{background:#fff;border:1px solid var(--line);border-radius:22px;padding:24px}
+.hello h1{font-size:clamp(22px,3.4vw,30px);line-height:1.2;margin-bottom:6px}
+.hello p{color:var(--muted);margin-bottom:16px}
+.hello .row{display:flex;gap:10px;flex-wrap:wrap}
+.mini{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.mini div{flex:1;min-width:96px;background:#f7f5ff;border:1px solid var(--line);border-radius:14px;padding:10px 14px}
+.mini b{display:block;font-size:20px}.mini span{font-size:12px;color:var(--muted)}
+.balcard{background:linear-gradient(135deg,#4c1d95 0%,#6d28d9 55%,#8b5cf6 100%);color:#fff;border-radius:22px;padding:24px;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:18px;min-height:190px}
+.balcard:after{content:"";position:absolute;right:-50px;top:-50px;width:190px;height:190px;border-radius:50%;background:rgba(255,255,255,.09)}
+.balcard small{letter-spacing:1.4px;font-weight:700;font-size:12px;opacity:.85}
+.balcard .sum{font-size:clamp(30px,4.6vw,40px);font-weight:900;line-height:1.1;margin-top:4px}
+.balcard .sum i{font-style:normal;font-size:16px;font-weight:700;opacity:.85;margin-left:6px}
+.balcard .btn{background:#fff;color:var(--violet);box-shadow:none;align-self:flex-start;position:relative;z-index:1}
+.balcard p{font-size:12.5px;opacity:.85;position:relative;z-index:1}
+.group-h{display:flex;align-items:baseline;gap:12px;margin:26px 0 12px}
+.group-h h3{font-size:19px}.group-h span{color:var(--muted);font-size:13.5px}
+.sgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+@media(max-width:900px){.sgrid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.sgrid{grid-template-columns:1fr}}
+.scard{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:10px;cursor:pointer;text-align:left;font:inherit;color:inherit;transition:transform .15s,box-shadow .15s,border-color .15s;position:relative}
+.scard:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(91,33,182,.12);border-color:#c4b5fd}
+.scard .top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.scard h4{font-size:17px}
+.scard p{color:var(--muted);font-size:13.5px;flex:1;line-height:1.5}
+.scard .foot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13.5px}
+.scard .pr{font-weight:800;color:var(--violet)}
+.scard .go2{display:inline-flex;align-items:center;gap:4px;font-weight:800;color:var(--violet)}
+.scard .go2 svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.scard .tag{font-size:11px;font-weight:800;background:#f1edfd;color:var(--violet);border-radius:999px;padding:3px 9px}
+.scard.bot .tag{background:#eef6ff;color:#1d4ed8}
+.mback{position:fixed;inset:0;background:rgba(24,12,48,.55);z-index:60;display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 14px}
+.mback.open{display:flex}
+.modal{background:#fff;border-radius:22px;width:100%;max-width:560px;padding:22px;margin:auto;box-shadow:0 30px 80px rgba(0,0,0,.3)}
+.modal .mh{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.modal .mh h3{font-size:20px;flex:1}
+.modal .x{background:#f5f3ff;border:0;border-radius:10px;width:34px;height:34px;cursor:pointer;display:grid;place-items:center;color:var(--violet)}
+.modal .x svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.modal .about{color:var(--muted);font-size:14px;margin-bottom:14px}
+.modal label.f{display:block;font-weight:700;font-size:14px;margin-bottom:12px}
+.modal label.f .hint{display:block;font-weight:500;font-size:12.5px;color:var(--muted);margin-top:2px}
+.modal input[type=text],.modal textarea,.modal select,.modal input[type=file]{display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px;font-family:inherit;background:#fff}
+.modal textarea{min-height:110px;resize:vertical}
+.modal .or{text-align:center;color:var(--muted);font-size:12.5px;margin:-4px 0 8px}
+.modal .pricebar{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#f7f5ff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:6px 0 12px;font-weight:700}
+.modal .pricebar b{font-size:20px;color:var(--violet)}
+.modal .msg{font-size:14px;margin-top:10px;min-height:20px}
+.modal .msg.err{color:#b42318}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.chips button{padding:8px 14px;border-radius:999px;border:2px solid var(--line);background:#fff;font:inherit;font-weight:700;font-size:14px;cursor:pointer}
+.chips button.on{border-color:var(--violet);background:#f5f3ff;color:var(--violet)}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#1e1b2e;color:#fff;padding:12px 20px;border-radius:14px;font-weight:700;font-size:14px;z-index:80;max-width:90vw;box-shadow:0 12px 30px rgba(0,0,0,.3);display:none}
+.toast.show{display:block}
+/* Analitika */
+.an-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px;margin-bottom:16px}
+.an-kpis .k{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.an-kpis .k b{display:block;font-size:22px;line-height:1.25}
+.an-kpis .k span{font-size:12.5px;color:var(--muted)}
+.an-kpis .k em{font-style:normal;font-size:12px;font-weight:800;color:#1a7a33}
+.an-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-bottom:14px}
+@media(max-width:860px){.an-grid{grid-template-columns:1fr}}
+.an-box{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0}
+.an-box h4{font-size:15px;margin-bottom:2px}
+.an-box .sub2{font-size:12.5px;color:var(--muted);margin-bottom:10px}
+.an-box svg.ch{width:100%;height:auto;display:block}
+.hb{display:grid;grid-template-columns:minmax(90px,150px) 1fr auto;gap:10px;align-items:center;font-size:13px;margin:7px 0}
+.hb .bar{height:10px;border-radius:99px;background:#f1edfd;overflow:hidden}
+.hb .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--violet),var(--violet2))}
+.hb b{font-variant-numeric:tabular-nums}
+.an-tbl{width:100%;font-size:13.5px}.an-tbl th,.an-tbl td{padding:8px 10px}
+.stbar{display:flex;height:14px;border-radius:99px;overflow:hidden;background:#f1edfd;margin:6px 0 10px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+@media(max-width:520px){.nav{gap:8px}.logo{flex:none;gap:8px;font-size:17px}.logo .mark{width:34px;height:34px}.navr{gap:6px}.balpill{font-size:13px}}
+.logo{flex:none}.navr{margin-left:auto}
 </style>
 </head>
 <body>
@@ -149,15 +253,44 @@ section[id]{scroll-margin-top:84px}
   <a class="link" href="#narxlar">Narxlar</a>
   <a class="link" href="#qanday">Qanday ishlaydi</a>
   <a class="link" href="https://t.me/MaximusXkanal" target="_blank" rel="noopener">Kanal</a>
-  <span id="userChip" class="chip hidden"><span class="av"><b id="userInit"></b><img id="userPhoto" alt="" referrerpolicy="no-referrer"></span><span id="userName"></span><button id="logoutBtn" class="btn ghost small" style="padding:4px 12px">Chiqish</button></span>
-  <button id="installBtn" class="btn ghost small hidden" type="button">📲 Ilovani o'rnatish</button>
-  <a id="loginBtn" class="btn" href="#kirish">Kirish</a>
+  <div class="navr">
+    <button id="installBtn" class="btn ghost small hidden" type="button">Ilovani o'rnatish</button>
+    <a id="loginBtn" class="btn" href="#kirish">Kirish</a>
+    <button type="button" class="balpill" id="balPill" aria-label="Balans"><span id="balPillTxt">—</span><span class="plus"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span></button>
+    <div class="acct hidden" id="acct">
+      <button type="button" class="acctbtn" id="acctBtn" aria-haspopup="true"><span class="av"><b id="userInit"></b><img id="userPhoto" alt="" referrerpolicy="no-referrer"></span><span class="nm" id="userNm"></span><svg viewBox="0 0 24 24"><path d="M6.5 9.5l5.5 5.5 5.5-5.5"/></svg></button>
+      <div class="acctmenu" id="acctMenu">
+        <div class="head"><b id="amName"></b><span id="amUser"></span><div class="idrow"><span id="amId"></span><button type="button" id="amCopy" aria-label="ID ni nusxalash"><span class="ico2"><svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.7a2 2 0 0 0-2-2H6.7a2 2 0 0 0-2 2v6.8a2 2 0 0 0 2 2h1.8"/></svg></span></button></div></div>
+        <button type="button" class="it" data-go="orders"><span class="ico2"><svg viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="2.2"/><path d="M9 8h6M9 12h6M9 16h3.4"/><path d="M5 7H3.5M5 12H3.5M5 17H3.5"/><circle class="a" cx="16" cy="16.2" r="1.1"/></svg></span>Buyurtmalarim</button>
+        <button type="button" class="it" id="amTop" data-go="topup"><span class="ico2"><svg viewBox="0 0 24 24"><path d="M4.5 7.5V6.2A2.2 2.2 0 0 1 6.7 4h9.6v3.5"/><rect x="3.5" y="7.5" width="17" height="12.5" rx="2.6"/><path d="M20.5 12.2h-3.6a2 2 0 0 0 0 4h3.6"/><circle class="a" cx="17.2" cy="14.2" r="1"/></svg></span>Hisobni to'ldirish</button>
+        <button type="button" class="it hidden" id="amAdmin" data-go="admin"><span class="ico2"><svg viewBox="0 0 24 24"><path d="M12 3.2l7 2.6v5.5c0 4.3-2.9 7.6-7 9.5-4.1-1.9-7-5.2-7-9.5V5.8z"/><path d="M8.8 12l2.2 2.2 4.2-4.4"/></svg></span>Admin panel va analitika</button>
+        <a class="it" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener" style="text-decoration:none"><span class="ico2"><svg viewBox="0 0 24 24"><rect x="4" y="7.5" width="16" height="12" rx="3.2"/><path d="M12 7.5V4.4"/><circle cx="12" cy="3.6" r="1.2"/><path d="M9 12.6v1.6M15 12.6v1.6"/><path d="M9.4 16.8h5.2"/><circle class="a" cx="4" cy="13.5" r=".01"/></svg></span>Telegram bot</a>
+        <button type="button" class="it out" id="logoutBtn"><span class="ico2"><svg viewBox="0 0 24 24"><path d="M10 4.5H6.8A1.8 1.8 0 0 0 5 6.3v11.4a1.8 1.8 0 0 0 1.8 1.8H10"/><path d="M14 8l4 4-4 4M18 12H9.5"/></svg></span>Chiqish</button>
+      </div>
+    </div>
+  </div>
 </div></header>
 
 <main class="wrap">
+<section id="dash" class="dash hidden">
+  <div class="dashgrid">
+    <div class="hello">
+      <h1>Salom, <span id="dashName"></span></h1>
+      <p>MaximusX: bugun nima tayyorlaymiz? Bot va sayt bitta hisobda ishlaydi, balans ikkalasida ham bir xil.</p>
+      <div class="row"><a class="btn" href="#xizmatlar">Xizmatlarni ko'rish</a><a class="btn ghost" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Telegram bot</a></div>
+      <div class="mini"><div><b id="dsAll">0</b><span>buyurtmalar</span></div><div><b id="dsDone">0</b><span>tayyor</span></div><div><b id="dsWait">0</b><span>jarayonda</span></div></div>
+    </div>
+    <div class="balcard">
+      <div><small>BALANS</small><div class="sum" id="dashBal">—</div></div>
+      <p>Hisob botdagi balans bilan bir xil: qayerdan to'ldirsangiz, ikkalasida ko'rinadi.</p>
+      <button class="btn" type="button" id="dashTop">Hisobni to'ldirish</button>
+    </div>
+  </div>
+</section>
+
 <section id="admin" class="hidden">
   <div class="panel">
-    <h2>🛡 Admin panel</h2>
+    <h2>Admin panel</h2>
     <p class="sub">Foydalanuvchilar, ishlar va to'lovlar — hammasini shu yerda ko'rasiz.</p>
     <div class="kpi">
       <div><b id="kpiUsers">—</b><span>foydalanuvchilar</span></div>
@@ -167,26 +300,27 @@ section[id]{scroll-margin-top:84px}
       <div><b id="kpiSum">—</b><span>jami summa</span></div>
     </div>
     <div class="tabs">
-      <button class="tab active" data-tab="users">👥 Foydalanuvchilar</button>
-      <button class="tab" data-tab="works">📁 Ishlar</button>
-      <button class="tab" data-tab="payments">💳 To'lovlar</button>
-      <button class="tab" data-tab="jobs">🧾 Buyurtmalar</button>
-      <button class="tab" data-tab="income">💰 Daromad</button>
+      <button class="tab active" data-tab="analytics">Analitika</button>
+      <button class="tab" data-tab="users">Foydalanuvchilar</button>
+      <button class="tab" data-tab="works">Ishlar</button>
+      <button class="tab" data-tab="payments">To'lovlar</button>
+      <button class="tab" data-tab="jobs">Buyurtmalar</button>
+      <button class="tab" data-tab="income">Daromad</button>
     </div>
     <div class="tablewrap"><div id="adminTable"></div></div>
   </div>
 </section>
 
-<section class="hero">
-  <a class="badge" href="#taklif" style="cursor:pointer">🎁 Do'stingni taklif qil — bonus ol →</a>
+<section class="hero" id="hero">
+  <a class="badge" href="#taklif" style="cursor:pointer">Do'stingni taklif qil — bonus ol →</a>
   <div id="promo" class="promo hidden"></div>
   <h1>Talaba ishlaringni <span>tez va sifatli</span> tayyorlab beramiz</h1>
-  <p>Referat, prezentatsiya, mustaqil ish, amaliy ish, tezis va misol yechish — mavzuni yozasan, tayyor faylni olasan. Yana PDF vositalari, fayl konvertor va boshqa foydali xizmatlar.</p>
+  <p>Referat, prezentatsiya, mustaqil ish, DTM testlari, tarjima, misol yechish va yana ko'p xizmat — mavzuni yozasiz, tayyor faylni olasiz. Bot va sayt bitta hisobda ishlaydi.</p>
   <div class="cta">
-    <a class="btn" href="#buyurtma">🚀 Saytda buyurtma berish</a>
+    <a class="btn" href="#buyurtma">Saytda buyurtma berish</a>
     <a class="btn ghost" href="#xizmatlar">Xizmatlarni ko'rish</a>
-    <a class="btn ghost" href="https://t.me/MaximusXkanal" target="_blank" rel="noopener">📢 Telegram kanal</a>
-    <a id="apkBtn" class="btn ghost hidden" href="/optimus.apk" download>📱 Android ilovasini yuklab olish</a>
+    <a class="btn ghost" href="https://t.me/MaximusXkanal" target="_blank" rel="noopener">Telegram kanal</a>
+    <a id="apkBtn" class="btn ghost hidden" href="/optimus.apk" download>Android ilovasini yuklab olish</a>
   </div>
   <div class="stats">
     <div class="stat"><b>.docx / .pptx</b><span>tayyor fayl formatlari</span></div>
@@ -198,25 +332,25 @@ section[id]{scroll-margin-top:84px}
 
 <section id="kirish">
   <div class="panel" id="authPanel">
-    <h2>🔐 Saytga kirish</h2>
+    <h2>Saytga kirish</h2>
     <p class="sub">Bot orqali tasdiqlash — parol kerak emas. Kodni olib, botda tasdiqlaysiz.</p>
     <div id="loginStep1">
-      <button class="btn" id="getCodeBtn" type="button">🔑 Kirish kodini olish</button>
+      <button class="btn" id="getCodeBtn" type="button">Kirish kodini olish</button>
     </div>
     <div id="loginStep2" class="hidden">
       <p style="font-size:15px">Sizning kodingiz:</p>
       <p id="loginCode" style="font-size:34px;font-weight:900;letter-spacing:6px;color:var(--violet)"></p>
-      <a class="btn" id="openBotBtn" href="#" target="_blank" rel="noopener">🤖 Botni ochish va tasdiqlash</a>
+      <a class="btn" id="openBotBtn" href="#" target="_blank" rel="noopener">Botni ochish va tasdiqlash</a>
       <p class="muted" style="margin-top:12px">Botda «Start» ni bosing — tasdiqlash kutilmoqda...</p>
       <p class="muted" id="loginTimer"></p>
     </div>
     <p class="muted" id="authMsg"></p>
   </div>
   <div class="panel hidden" id="myPanel">
-    <h2>📁 Mening ishlarim</h2>
+    <h2>Mening ishlarim</h2>
     <p class="sub">Botda ham, saytda ham qilgan ishlaringiz shu yerda saqlanadi.</p>
     <div id="worksList"></div>
-    <h3 style="font-size:17px;margin:18px 0 8px">📦 Buyurtmalarim (barcha tayyor fayllar)</h3>
+    <h3 style="font-size:17px;margin:18px 0 8px">Buyurtmalarim (barcha tayyor fayllar)</h3>
     <p class="muted" style="margin:0 0 8px">Bot, sayt va ilovada tayyor bo'lgan hamma fayllar shu yerda doimiy saqlanadi.</p>
     <div id="filesList"></div>
   </div>
@@ -224,7 +358,7 @@ section[id]{scroll-margin-top:84px}
 
 <section id="balansSec" class="hidden">
   <div class="panel">
-    <h2>💳 Balansni to'ldirish</h2>
+    <h2>Balansni to'ldirish</h2>
     <p class="sub">Kartaga pul o'tkazing, chekni (skrinshot yoki PDF) shu yerga yuklang. Admin tasdiqlagach balansingizga tushadi — bot bilan sayt balansi bitta.</p>
     <div id="payCard" style="background:#f6f3ff;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-weight:700;white-space:pre-line"></div>
     <div id="payTiers" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
@@ -244,20 +378,20 @@ section[id]{scroll-margin-top:84px}
 
 <section id="buyurtma">
   <div class="panel" id="orderPanel">
-    <h2>📝 Buyurtma berish</h2>
-    <p class="sub">Buyurtma balansingizdan to'lanadi (yuqoridagi «Balansni to'ldirish» yoki botdagi «💳 Balans va to'lov» orqali to'ldiring). To'ldirib yuboring, tayyor fayl shu yerda chiqadi.</p>
+    <h2>Buyurtma berish</h2>
+    <p class="sub">Buyurtma balansingizdan to'lanadi (yuqoridagi «Balansni to'ldirish» yoki botdagi «Balans va to'lov» orqali to'ldiring). To'ldirib yuboring, tayyor fayl shu yerda chiqadi.</p>
     <div style="display:grid;gap:12px;max-width:640px">
       <label style="font-weight:700;font-size:14px">Xizmat turi
         <select id="orderKind" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
-          <option value="referat">📝 Referat</option>
-          <option value="mustaqil">📚 Mustaqil ish</option>
-          <option value="amaliy">🔧 Amaliy ish</option>
-          <option value="tezis">✍️ Tezis</option>
-          <option value="prezentatsiya">📊 Prezentatsiya</option>
-          <option value="konspekt">✍️ Qo'l konspekti (2 000 so'm)</option>
-          <option value="misol">🧮 Misol / masala yechish</option>
-          <option value="kurs">🎓 Kurs ishi / loyiha</option>
-          <option value="test">📝 Savol va test</option>
+          <option value="referat">Referat</option>
+          <option value="mustaqil">Mustaqil ish</option>
+          <option value="amaliy">Amaliy ish</option>
+          <option value="tezis">Tezis</option>
+          <option value="prezentatsiya">Prezentatsiya</option>
+          <option value="konspekt">Qo'l konspekti (2 000 so'm)</option>
+          <option value="misol">Misol / masala yechish</option>
+          <option value="kurs">Kurs ishi / loyiha</option>
+          <option value="test">Savol va test</option>
         </select>
       </label>
       <label style="font-weight:700;font-size:14px">Fan
@@ -324,12 +458,12 @@ section[id]{scroll-margin-top:84px}
       </div></div>
       <label id="paperRow" class="hidden" style="font-weight:700;font-size:14px">Daftar turi
         <select id="orderPaper" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
-          <option value="chiziq">📏 Chiziqli</option>
+          <option value="chiziq">Chiziqli</option>
           <option value="katak">▦ Katakli</option>
         </select>
       </label>
       <div id="themeRow" class="hidden">
-        <div style="font-weight:700;font-size:14px">🎨 Slayd dizayni <span class="muted" id="themeName"></span></div>
+        <div style="font-weight:700;font-size:14px">Slayd dizayni <span class="muted" id="themeName"></span></div>
         <div id="themeGrid" role="radiogroup" aria-label="Slayd dizayni"></div>
       </div>
       <label style="font-weight:700;font-size:14px">Til
@@ -354,49 +488,30 @@ section[id]{scroll-margin-top:84px}
 
 <section id="xizmatlar">
   <h2>Xizmatlar</h2>
-  <p class="sub">Keraklisini tanla — saytning o'zida buyurtma berasan.</p>
-  <div class="grid">
-    <div class="card"><div class="ico">📝</div><h3>Referat</h3><p>Mavzu bo'yicha tuzilgan, rasmlar bilan tayyor referat (.docx).</p><div class="price">Narx — bet soniga qarab</div><a class="go order-link" data-kind="referat" href="#buyurtma">Buyurtma berish →</a></div>
-    <div class="card"><div class="ico">📊</div><h3>Prezentatsiya</h3><p>Chiroyli slaydlar bilan tayyor taqdimot (.pptx).</p><div class="price">3 000 – 6 000 so'm (10–30 slayd)</div><a class="go order-link" data-kind="prezentatsiya" href="#buyurtma">Buyurtma berish →</a></div>
-    <div class="card"><div class="ico">📚</div><h3>Mustaqil ish</h3><p>Mustaqil ta'lim ishi — reja, kirish, xulosa bilan.</p><div class="price">3 000 – 6 000 so'm (10–30 bet)</div><a class="go order-link" data-kind="mustaqil" href="#buyurtma">Buyurtma berish →</a></div>
-    <div class="card"><div class="ico">🔧</div><h3>Amaliy ish</h3><p>Amaliy mashg'ulot ishi — topshiriq va yechim bilan.</p><div class="price">Narx — bet soniga qarab</div><a class="go order-link" data-kind="amaliy" href="#buyurtma">Buyurtma berish →</a></div>
-    <div class="card"><div class="ico">✍️</div><h3>Tezis</h3><p>Qisqa va lo'nda tezis — konferensiya va dars uchun.</p><div class="price">Narx — bet soniga qarab</div><a class="go order-link" data-kind="tezis" href="#buyurtma">Buyurtma berish →</a></div>
-    <div class="card"><div class="ico">🧩</div><h3>Viktorina / Test</h3><p>Mavzu bo'yicha savollar va javoblar — viktorina va test uchun.</p><div class="price">Narx — savol soniga qarab</div><a class="go" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Buyurtma berish →</a></div>
-    <div class="card"><div class="ico">🏆</div><h3>DTM blok test</h3><p>Abituriyentlar uchun to'liq blok test: 3 majburiy fan + 2 yo'nalish fani, jami 90 ta savol, javoblar kaliti bilan.</p><div class="price">10 000 so'm</div><a class="go" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Botda ochish →</a></div>
-    <div class="card"><div class="ico">🎯</div><h3>DTM mashq testi</h3><p>Bitta fandan DTM formatidagi mashq testi: matematika, fizika, kimyo, biologiya, ona tili, tarix, ingliz tili va boshqalar.</p><div class="price">2 000 so'mdan (10–30 savol)</div><a class="go" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Botda ochish →</a></div>
-    <div class="card"><div class="ico">🎒</div><h3>Maktab o'quvchilari uchun</h3><p>Insho, asar tahlili, ingliz tili matni (tarjima va yangi so'zlar bilan).</p><div class="price">2 000 so'mdan</div><a class="go" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Botda ochish →</a></div>
-    <div class="card"><div class="ico">👩‍🏫</div><h3>O'qituvchilar uchun</h3><p>Kalendar-tematik reja, ma'ruza matni, fan dasturi, amaliy topshiriqlar, tezis, annotatsiya.</p><div class="price">2 000 so'mdan</div><a class="go" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Botda ochish →</a></div>
-    <div class="card"><div class="ico">🧮</div><h3>Misol yechish</h3><p>Matematika, fizika, kimyo, informatika — misolni yuborasan, yechimini olasan.</p><div class="price">8 000 so'mdan, qiyinlikka qarab</div><a class="go" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Botda buyurtma berish →</a></div>
-    <div class="card"><div class="ico">🗂️</div><h3>Ish rejasi</h3><p>Ishing uchun to'g'ri tuzilgan reja — boshlashdan oldin.</p><div class="price">Botda hisoblanadi</div><a class="go" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Buyurtma berish →</a></div>
-    <div class="card"><div class="ico">📄</div><h3>PDF vositalari</h3><p>PDF larni birlashtirish, betlarni ajratish, hajmini kamaytirish, PDF ↔ Word.</p><div class="price">Botda</div><a class="go" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Botda ochish →</a></div>
-    <div class="card"><div class="ico">🔠</div><h3>PDF shrifti</h3><p>PDF yoki Word faylni Times New Roman, 14, interval 1.5, abzas bilan qayta tayyorlash.</p><div class="price">Botda</div><a class="go" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Botda ochish →</a></div>
-    <div class="card"><div class="ico">🖼️</div><h3>Rasmdan matn va PDF</h3><p>Rasmdagi matnni ajratib olish yoki rasmlarni bitta PDF qilish. Fayldan rasmlarni ham ajratib beradi.</p><div class="price">Botda</div><a class="go" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Botda ochish →</a></div>
-    <div class="card"><div class="ico">🔄</div><h3>Fayl konvertor</h3><p>Fayllarni bir formatdan boshqasiga o'tkazish va ZIP arxiv yaratish.</p><div class="price">Botda</div><a class="go" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Botda ochish →</a></div>
-    <div class="card"><div class="ico">🧠</div><h3>Tayyor testlar</h3><p>Fanlar bo'yicha tayyor test savollari bazasi.</p><div class="price">Botda</div><a class="go" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Botda ochish →</a></div>
-    <div class="card"><div class="ico">📋</div><h3>Obyektivka</h3><p>Obyektivka (ma'lumotnoma) Word va PDF shaklida tayyorlab beriladi.</p><div class="price">Botda</div><a class="go" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Botda ochish →</a></div>
-  </div>
+  <p class="sub">Botdagi hamma xizmat saytda ham bor. Keraklisini tanlang, ma'lumotni to'ldiring, tayyor faylni shu yerda oling.</p>
+  <div id="svcRoot"><p class="muted">Yuklanmoqda...</p></div>
 </section>
 
 <section>
   <h2>Nega MaximusX?</h2>
   <p class="sub">Talabalar uchun sodda va tez.</p>
   <div class="why">
-    <div>⚡<b>Tez</b><span>Odatda bir necha daqiqada tayyor fayl.</span></div>
-    <div>✏️<b>Tahrirlash mumkin</b><span>Word va PowerPoint'da o'zingiz o'zgartirasiz.</span></div>
-    <div>💸<b>Hamyonbop</b><span>Narx 3 000 so'mdan. Faqat ishlatganingiz uchun to'laysiz.</span></div>
-    <div>🕒<b>24/7</b><span>Bot doim ochiq, kechasi ham ishlaydi.</span></div>
+    <div><span class="ico2" style="color:var(--violet)"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg></span><b>Tez</b><span>Odatda bir necha daqiqada tayyor fayl.</span></div>
+    <div><span class="ico2" style="color:var(--violet)"><svg viewBox="0 0 24 24"><path d="M4 20.5l1-4.2L16.6 4.7a1.8 1.8 0 0 1 2.6 0l.1.1a1.8 1.8 0 0 1 0 2.6L7.7 19z"/><path d="M14.6 6.7l2.7 2.7"/><path d="M10.5 20.5h9.5"/><circle class="a" cx="5.3" cy="18.7" r="1"/></svg></span><b>Tahrirlash mumkin</b><span>Word va PowerPoint'da o'zingiz o'zgartirasiz.</span></div>
+    <div><span class="ico2" style="color:var(--violet)"><svg viewBox="0 0 24 24"><path d="M4.5 7.5V6.2A2.2 2.2 0 0 1 6.7 4h9.6v3.5"/><rect x="3.5" y="7.5" width="17" height="12.5" rx="2.6"/><path d="M20.5 12.2h-3.6a2 2 0 0 0 0 4h3.6"/><circle class="a" cx="17.2" cy="14.2" r="1"/></svg></span><b>Hamyonbop</b><span>Narx 3 000 so'mdan. Faqat ishlatganingiz uchun to'laysiz.</span></div>
+    <div><span class="ico2" style="color:var(--violet)"><svg viewBox="0 0 24 24"><rect x="4" y="7.5" width="16" height="12" rx="3.2"/><path d="M12 7.5V4.4"/><circle cx="12" cy="3.6" r="1.2"/><path d="M9 12.6v1.6M15 12.6v1.6"/><path d="M9.4 16.8h5.2"/><circle class="a" cx="4" cy="13.5" r=".01"/></svg></span><b>24/7</b><span>Bot doim ochiq, kechasi ham ishlaydi.</span></div>
   </div>
 </section>
 
 <section id="taklif">
   <div class="refbox">
-    <h2>🎁 Do'stingni taklif qil — bonus ol</h2>
+    <h2>Do'stingni taklif qil — bonus ol</h2>
     <p>Botda «Do'st taklif qilish» tugmasini bos va shaxsiy havolangni do'stingga yubor. U birinchi to'lovini qilganda sen bonus olasan.</p>
     <a class="btn" id="refBotBtn" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Botni ochish →</a>
     <div id="refMine" class="hidden" style="margin-top:18px">
       <p style="margin-bottom:8px"><b>Sizning shaxsiy havolangiz:</b></p>
       <input id="refLink" readonly style="width:100%;max-width:460px;padding:11px 14px;border-radius:12px;border:0;font-size:14px;text-align:center">
-      <div style="margin-top:10px"><button class="btn" id="refCopy" type="button" style="font-size:14px;padding:10px 20px">📋 Nusxalash</button></div>
+      <div style="margin-top:10px"><button class="btn" id="refCopy" type="button" style="font-size:14px;padding:10px 20px">Nusxalash</button></div>
       <p id="refStat" style="margin-top:12px;font-size:14px"></p>
     </div>
   </div>
@@ -415,26 +530,26 @@ section[id]{scroll-margin-top:84px}
   <p class="sub">Misol yechish botda bajariladi, narxi fan va qiyinchilikka qarab belgilanadi:</p>
   <div class="pricebox"><table>
     <tr><th>Fan</th><th>Oson</th><th>O'rta</th><th>Qiyin</th></tr>
-    <tr><td>📐 Matematika</td><td>8 000 so'm</td><td>12 000 so'm</td><td>18 000 so'm</td></tr>
-    <tr><td>⚛️ Fizika</td><td colspan="3">8 000 so'm — har qanday qiyinchilik</td></tr>
-    <tr><td>🧪 Kimyo</td><td>8 000 so'm</td><td>12 000 so'm</td><td>18 000 so'm</td></tr>
-    <tr><td>💻 Informatika</td><td>10 000 so'm</td><td>15 000 so'm</td><td>20 000 so'm</td></tr>
-    <tr><td>📖 Boshqa fanlar</td><td colspan="3">8 000 so'm</td></tr>
+    <tr><td>Matematika</td><td>8 000 so'm</td><td>12 000 so'm</td><td>18 000 so'm</td></tr>
+    <tr><td>Fizika</td><td colspan="3">8 000 so'm — har qanday qiyinchilik</td></tr>
+    <tr><td>Kimyo</td><td>8 000 so'm</td><td>12 000 so'm</td><td>18 000 so'm</td></tr>
+    <tr><td>Informatika</td><td>10 000 so'm</td><td>15 000 so'm</td><td>20 000 so'm</td></tr>
+    <tr><td>Boshqa fanlar</td><td colspan="3">8 000 so'm</td></tr>
   </table></div>
   <p class="sub" style="margin-top:18px">Maktab o'quvchilari, abituriyentlar va o'qituvchilar uchun (botda):</p>
   <div class="pricebox" style="margin-bottom:18px"><table>
     <tr><th>Xizmat</th><th>Narxi</th></tr>
-    <tr><td>🏆 DTM blok test (90 ta savol)</td><td>10 000 so'm</td></tr>
-    <tr><td>🎯 DTM mashq testi (10 / 20 / 30 ta)</td><td>2 000 / 3 000 / 4 000 so'm</td></tr>
-    <tr><td>✍️ Insho · 📖 Asar tahlili</td><td>3 000 so'm</td></tr>
-    <tr><td>🇬🇧 Ingliz tili matni · 🔤 Annotatsiya</td><td>2 000 so'm</td></tr>
-    <tr><td>🗓 Kalendar-tematik reja</td><td>5 000 so'm</td></tr>
-    <tr><td>📘 Ma'ruza matni (3 / 5 / 8 bet)</td><td>4 000 / 6 000 / 8 000 so'm</td></tr>
-    <tr><td>🧪 Amaliy topshiriqlar (5 / 10 / 15 ta)</td><td>4 000 / 6 000 / 8 000 so'm</td></tr>
-    <tr><td>📰 Tezis</td><td>6 000 so'm</td></tr>
-    <tr><td>📋 Fan dasturi</td><td>8 000 so'm</td></tr>
+    <tr><td>DTM blok test (90 ta savol)</td><td>10 000 so'm</td></tr>
+    <tr><td>DTM mashq testi (10 / 20 / 30 ta)</td><td>2 000 / 3 000 / 4 000 so'm</td></tr>
+    <tr><td>Insho · Asar tahlili</td><td>3 000 so'm</td></tr>
+    <tr><td>Ingliz tili matni · Annotatsiya</td><td>2 000 so'm</td></tr>
+    <tr><td>Kalendar-tematik reja</td><td>5 000 so'm</td></tr>
+    <tr><td>Ma'ruza matni (3 / 5 / 8 bet)</td><td>4 000 / 6 000 / 8 000 so'm</td></tr>
+    <tr><td>Amaliy topshiriqlar (5 / 10 / 15 ta)</td><td>4 000 / 6 000 / 8 000 so'm</td></tr>
+    <tr><td>Tezis</td><td>6 000 so'm</td></tr>
+    <tr><td>Fan dasturi</td><td>8 000 so'm</td></tr>
   </table></div>
-  <div class="note">💡 <b>Referat, prezentatsiya va boshqa ishlar</b> narxi bet/slayd soniga qarab belgilanadi. Aniq narxni botda buyurtma berayotganda ko'rasan — <a href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener"><b>botni ochish →</b></a></div>
+  <div class="note"><b>Referat, prezentatsiya va boshqa ishlar</b> narxi bet/slayd soniga qarab belgilanadi. Aniq narxni botda buyurtma berayotganda ko'rasan — <a href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener"><b>botni ochish →</b></a></div>
 </section>
 
 <section id="qanday">
@@ -462,15 +577,17 @@ section[id]{scroll-margin-top:84px}
 <section style="text-align:center">
   <h2>Tayyormisan?</h2>
   <p class="sub">Mavzuni yoz — qolganini MaximusX hal qiladi.</p>
-  <a class="btn" style="font-size:17px;padding:15px 32px" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">🚀 @samostayatelnayabot — botni ochish</a>
+  <a class="btn" style="font-size:17px;padding:15px 32px" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">@samostayatelnayabot — botni ochish</a>
 </section>
 </main>
+<div class="mback" id="xzBack"><div class="modal" id="xzBox" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status"></div>
 
 <footer><div class="wrap f">
   <span><b style="color:var(--ink)">MAXIMUSX</b> — Talaba yordamchisi · © 2026</span>
-  <span class="soc">Bot: <a href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener"><b>@samostayatelnayabot</b></a><a href="https://t.me/MaximusXkanal" target="_blank" rel="noopener">📢 Kanal</a><a id="igLink" class="hidden" href="#" target="_blank" rel="noopener">📷 Instagram</a></span>
+  <span class="soc">Bot: <a href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener"><b>@samostayatelnayabot</b></a><a href="https://t.me/MaximusXkanal" target="_blank" rel="noopener">Kanal</a><a id="igLink" class="hidden" href="#" target="_blank" rel="noopener">Instagram</a></span>
 </div></footer>
-<a class="btn sticky-cta" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">🚀 Botni ochish</a>
+<a class="btn sticky-cta" href="https://t.me/samostayatelnayabot" target="_blank" rel="noopener">Botni ochish</a>
 <script>
 (function(){
   var IG_URL = "https://instagram.com/maximusx.uz";   // Instagram ochilgach shu yerga havolani yozing, masalan "https://instagram.com/nom"
@@ -487,14 +604,14 @@ section[id]{scroll-margin-top:84px}
         document.getElementById("refCopy").addEventListener("click", function(){
           var i=document.getElementById("refLink"); i.select();
           try{ navigator.clipboard.writeText(i.value); }catch(e){ try{ document.execCommand("copy"); }catch(e2){} }
-          this.textContent = "✅ Nusxalandi";
+          this.textContent = "Nusxalandi";
         });
       }).catch(function(){});
     }
   }catch(e){}
   try{
     fetch("/api/public").then(function(r){return r.json();}).then(function(d){
-      if(d && d.aksiya){ var p=document.getElementById("promo"); p.innerHTML="🎉 AKSIYA: hisobni to'ldirsang +"+d.aksiya.pct+"% bonus! "+d.aksiya.until+" gacha. <a href=\"https://t.me/samostayatelnayabot\" target=\"_blank\" rel=\"noopener\">Botni ochish →</a>"; p.classList.remove("hidden"); }
+      if(d && d.aksiya){ var p=document.getElementById("promo"); p.innerHTML="AKSIYA: hisobni to'ldirsang +"+d.aksiya.pct+"% bonus! "+d.aksiya.until+" gacha. <a href=\"https://t.me/samostayatelnayabot\" target=\"_blank\" rel=\"noopener\">Botni ochish →</a>"; p.classList.remove("hidden"); }
       if(d && d.users && d.users>=50){ var s=document.getElementById("statUsers"); s.querySelector("b").textContent=d.users+"+"; s.classList.remove("hidden"); }
     }).catch(function(){});
   }catch(e){}
@@ -520,39 +637,6 @@ async function api(path, opts){
   if(!res.ok) throw new Error(data.error || ("Xato: " + res.status));
   return data;
 }
-function refreshMe(){
-  if(!session) return;
-  api("/me").then(function(d){
-    var u = d.user || {};
-    var nm = u.first_name || ("@" + (u.username || ""));
-    document.getElementById("userName").textContent = nm + " · " + (d.is_admin ? "♾ Cheksiz" : ("💰 " + fmtMoney(u.balance)));
-  }).catch(function(){});
-}
-setInterval(function(){ if(session && !document.hidden) refreshMe(); }, 20000);
-function showLoggedIn(user, isAdmin){
-  document.getElementById("authPanel").classList.add("hidden");
-  document.getElementById("myPanel").classList.remove("hidden");
-  document.getElementById("loginBtn").classList.add("hidden");
-  var chip = document.getElementById("userChip");
-  chip.classList.remove("hidden");
-  var nm = user.first_name || ("@" + (user.username || ""));
-  document.getElementById("userName").textContent = nm + " · " + (isAdmin ? "♾ Cheksiz" : ("💰 " + fmtMoney(user.balance)));
-  var init = document.getElementById("userInit");
-  init.textContent = (String(nm).replace(/^@/, "").charAt(0) || "U").toUpperCase();
-  var ph = document.getElementById("userPhoto");
-  ph.style.display = "none";
-  ph.onload = function(){ ph.style.display = "block"; };
-  ph.onerror = function(){ ph.style.display = "none"; };
-  if(user.photo_url) ph.src = user.photo_url;
-  if(isAdmin){
-    document.getElementById("balansSec").classList.add("hidden");
-    document.getElementById("admin").classList.remove("hidden");
-    loadAdminSummary();
-  } else {
-    document.getElementById("balansSec").classList.remove("hidden");
-    loadPay();
-  }
-}
 async function loadFiles(){
   var el = document.getElementById("filesList");
   if(!el) return;
@@ -572,12 +656,13 @@ async function loadWorks(){
   try{
     var jobs = [];
     try{ var jd = await api("/jobs"); jobs = jd.jobs || []; }catch(e){}
+    dashStats(jobs);
     var works = [];
     try{ var wd = await api("/my-works"); works = wd.works || []; }catch(e){}
     var out = "";
     if(jobs.length){
       out += "<h3 style='font-size:17px;margin:6px 0 8px'>Saytdagi buyurtmalarim</h3><div class='tablewrap'><table><tr><th>Tur</th><th>Mavzu</th><th>Hajm</th><th>Holat</th><th>Natija</th></tr>" + jobs.map(function(j){
-        var lbl = (ORDER_KINDS[j.kind] || {}).label || j.kind || "—";
+        var lbl = kindLabel(j.kind);
         var st = j.status === "done" ? "<span class='pill ok'>Tayyor</span>" : j.status === "working" ? "<span class='pill wait'>Yasalmoqda</span>" : j.status === "failed" ? "<span class='pill bad'>Xato</span>" : j.status === "need_payment" ? "<span class='pill bad'>To'lov kerak</span>" : "<span class='pill wait'>Navbatda</span>";
         var act = "";
         if(j.status === "done" && j.file_name) act = "<button type='button' class='go dlbtn' data-id='" + esc(j.id) + "'>Yuklab olish ↓</button>";
@@ -623,13 +708,15 @@ function jobStatus(j){
   return j.status === "done" ? "<span class='pill ok'>Tayyor</span>" : j.status === "working" ? "<span class='pill wait'>Yasalmoqda</span>" : j.status === "failed" ? "<span class='pill bad'>Xato</span>" : j.status === "need_payment" ? "<span class='pill bad'>To'lov kerak</span>" : "<span class='pill wait'>Navbatda</span>";
 }
 async function loadAdmin(tab){
-  tab = tab || "users";
+  tab = tab || "analytics";
   document.querySelectorAll(".tab").forEach(function(b){ b.classList.toggle("active", b.dataset.tab === tab); });
   var el = document.getElementById("adminTable");
   el.innerHTML = "<p class='muted'>Yuklanmoqda...</p>";
   try{
     var d = await api("/admin/" + tab);
-    if(tab === "users"){
+    if(tab === "analytics"){
+      el.innerHTML = renderAnalytics(d);
+    } else if(tab === "users"){
       el.innerHTML = "<table><tr><th>ID</th><th>Ism</th><th>Username</th><th>Oxirgi kirish</th><th>Ro'yxatdan o'tgan</th></tr>" + (d.users||[]).map(function(u){
         return "<tr><td>" + u.telegram_id + "</td><td>" + esc(u.first_name||"—") + "</td><td>" + (u.username ? "@"+esc(u.username) : "—") + "</td><td>" + fmtDate(u.last_seen) + "</td><td>" + fmtDate(u.created_at) + "</td></tr>";
       }).join("") + "</table>";
@@ -639,7 +726,7 @@ async function loadAdmin(tab){
       }).join("") + "</table>";
     } else if(tab === "jobs"){
       el.innerHTML = "<table><tr><th>Foydalanuvchi</th><th>Tur</th><th>Mavzu</th><th>Hajm</th><th>Holat</th><th>Fayl</th><th>Sana</th></tr>" + (d.jobs||[]).map(function(j){
-        var lbl = (ORDER_KINDS[j.kind] || {}).label || j.kind || "—";
+        var lbl = kindLabel(j.kind);
         var file = j.file_name ? "<button type='button' class='go dlbtn' data-id='" + esc(j.id) + "'>Yuklab olish ↓</button>" : "—";
         return "<tr><td>" + j.telegram_id + "</td><td>" + esc(lbl) + "</td><td>" + esc((j.topic || "—").slice(0, 60)) + "</td><td>" + esc(String(j.size == null ? "—" : j.size)) + "</td><td>" + jobStatus(j) + "</td><td>" + file + "</td><td>" + fmtDate(j.created_at) + "</td></tr>";
       }).join("") + "</table>";
@@ -651,16 +738,16 @@ async function loadAdmin(tab){
         return "<tr><td>" + esc(nm) + "</td><td>" + fmtMoney(m.sum) + "</td><td>" + m.count + "</td></tr>";
       }).join("") + "</table>";
       var fl = (d.recent||[]).filter(function(r){ return r.flag; });
-      if(fl.length) h += "<h3 style='font-size:16px;margin:16px 0 6px'>⚠️ Tekshirish kerak</h3><table><tr><th>#</th><th>Sana</th><th>Summa</th><th>Izoh</th></tr>" + fl.map(function(r){ return "<tr><td>" + r.id + "</td><td>" + esc(r.paid_at) + "</td><td>" + fmtMoney(r.amount) + "</td><td>" + esc(r.flag) + (r.counted ? "" : " (sanalmagan)") + "</td></tr>"; }).join("") + "</table>";
-      h += "<p class='muted' style='margin-top:10px'>Cheklarni o'qitish va o'chirish botdagi «🛡 Admin hisob-kitob» menyusida.</p>";
+      if(fl.length) h += "<h3 style='font-size:16px;margin:16px 0 6px'>Tekshirish kerak</h3><table><tr><th>#</th><th>Sana</th><th>Summa</th><th>Izoh</th></tr>" + fl.map(function(r){ return "<tr><td>" + r.id + "</td><td>" + esc(r.paid_at) + "</td><td>" + fmtMoney(r.amount) + "</td><td>" + esc(r.flag) + (r.counted ? "" : " (sanalmagan)") + "</td></tr>"; }).join("") + "</table>";
+      h += "<p class='muted' style='margin-top:10px'>Cheklarni o'qitish va o'chirish botdagi «Admin hisob-kitob» menyusida.</p>";
       el.innerHTML = h;
     } else {
       el.innerHTML = "<table><tr><th>Foydalanuvchi</th><th>Summa</th><th>Usul</th><th>Holat</th><th>Sana</th><th>Amal</th></tr>" + (d.payments||[]).map(function(p){
         var okp = (p.status === "approved" || p.status === "paid");
         var badge = okp ? "<span class='pill ok'>Tasdiqlangan</span>" : p.status === "rejected" ? "<span class='pill bad'>Rad etilgan</span>" : "<span class='pill wait'>Kutilmoqda</span>";
-        var act = (p.status === "pending" && /^\d+$/.test(String(p.ext_id||""))) ? "<button type='button' class='go payact' data-ext='" + esc(p.ext_id) + "' data-act='approve'>✅ Tasdiqlash</button> <button type='button' class='go payact' data-ext='" + esc(p.ext_id) + "' data-act='reject'>❌ Rad</button>" : "—";
+        var act = (p.status === "pending" && /^\d+$/.test(String(p.ext_id||""))) ? "<button type='button' class='go payact' data-ext='" + esc(p.ext_id) + "' data-act='approve'>Tasdiqlash</button> <button type='button' class='go payact' data-ext='" + esc(p.ext_id) + "' data-act='reject'>Rad</button>" : "—";
         return "<tr><td>" + p.telegram_id + "</td><td>" + fmtMoney(p.amount) + "</td><td>" + esc(p.method||"—") + "</td><td>" + badge + "</td><td>" + fmtDate(p.created_at) + "</td><td>" + act + "</td></tr>";
-      }).join("") + "</table><p class='muted' style='margin-top:8px'>Chek rasmini ko'rish uchun botdagi «🛡 Admin hisob-kitob → Kutilayotgan to'lovlar» ni oching.</p>";
+      }).join("") + "</table><p class='muted' style='margin-top:8px'>Chek rasmini ko'rish uchun botdagi «Admin hisob-kitob → Kutilayotgan to'lovlar» ni oching.</p>";
     }
   }catch(e){ adminErr(e); }
 }
@@ -707,10 +794,10 @@ document.getElementById("paySubmit").addEventListener("click", function(){
     try{
       var b64 = String(rd.result).split(",")[1] || "";
       var r = await api("/topup", {method:"POST", body:{amount: amount, data: b64}});
-      msg.textContent = "✅ Chek qabul qilindi (#" + r.id + "). Admin tasdiqlagach balansingizga tushadi.";
+      msg.textContent = "Chek qabul qilindi (#" + r.id + "). Admin tasdiqlagach balansingizga tushadi.";
       document.getElementById("payFile").value = ""; document.getElementById("payAmount").value = "";
       loadPay();
-    }catch(e){ msg.textContent = "❌ " + e.message; }
+    }catch(e){ msg.textContent = "" + e.message; }
     btn.disabled = false;
   };
   rd.onerror = function(){ msg.textContent = "Faylni o'qib bo'lmadi."; btn.disabled = false; };
@@ -727,7 +814,7 @@ function finishLogin(s){
   try{ sessionStorage.removeItem("optimus_login"); }catch(e){}
   showLoggedIn(s.user, s.is_admin);
   loadWorks(); loadFiles();
-  if(s.is_admin) loadAdmin("users");
+  if(s.is_admin) loadAdmin("analytics");
   document.getElementById("myPanel").scrollIntoView({behavior:"smooth"});
 }
 function startPolling(code, poll, left){
@@ -939,7 +1026,7 @@ document.getElementById("orderSubmit").addEventListener("click", async function(
       theme: kind === "prezentatsiya" ? themeKey : ""
     }, extra)});
     document.getElementById("orderTopic").value = "";
-    document.getElementById("orderMsg").textContent = "✅ " + (res.count > 1 ? res.count + " ta buyurtma qabul qilindi (har biri alohida fayl)." : "Buyurtma qabul qilindi!") + " Summa balansingizdan yechiladi. Balans yetmasa, «Balansni to\'ldirish» bo\'limidan to\'ldiring. Tayyor fayllar «Mening ishlarim» va «Buyurtmalarim» da chiqadi.";
+    document.getElementById("orderMsg").textContent = "" + (res.count > 1 ? res.count + " ta buyurtma qabul qilindi (har biri alohida fayl)." : "Buyurtma qabul qilindi!") + " Summa balansingizdan yechiladi. Balans yetmasa, «Balansni to\'ldirish» bo\'limidan to\'ldiring. Tayyor fayllar «Mening ishlarim» va «Buyurtmalarim» da chiqadi.";
     loadWorks();
     document.getElementById("myPanel").scrollIntoView({behavior:"smooth"});
   }catch(e){ document.getElementById("orderMsg").textContent = "Xato: " + e.message; }
@@ -958,12 +1045,308 @@ document.addEventListener("click", async function(ev){
     catch(e){ alert(e.message); }
   }
 });
+/* ===== MaximusX 2.0 ===== */
+var ICONS = {"prez": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"12\" rx=\"2.2\"/><path d=\"M12 16v4M8 20h8\"/><path d=\"M7.5 13v-2.2M11 13V8.4M14.5 13v-3.4\"/><circle class=\"a\" cx=\"17\" cy=\"7.6\" r=\"1.3\"/>", "mustaqil": "<path d=\"M7 3h7.5L19 7.5V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z\"/><path d=\"M14 3v5h5\"/><path d=\"M9 12h6M9 15.5h6M9 19h3.5\"/><circle class=\"a\" cx=\"17.4\" cy=\"17.6\" r=\"1.3\"/>", "referat": "<rect x=\"8\" y=\"3\" width=\"12\" height=\"15\" rx=\"1.8\"/><path d=\"M5 7v12a2 2 0 0 0 2 2h9\"/><path d=\"M11.5 8h5M11.5 11.5h5M11.5 15h2.5\"/><circle class=\"a\" cx=\"17.5\" cy=\"15.5\" r=\"1.2\"/>", "amaliy": "<rect x=\"5\" y=\"4.5\" width=\"14\" height=\"16.5\" rx=\"2\"/><path d=\"M9 4.5V3.6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v.9\"/><path d=\"M8.5 12.2l2 2 3.6-4\"/><path d=\"M8.5 17.5h7\"/><circle class=\"a\" cx=\"16.2\" cy=\"9.2\" r=\"1.1\"/>", "tezis": "<path d=\"M6 3h12a1 1 0 0 1 1 1v17l-7-4.2L5 21V4a1 1 0 0 1 1-1z\"/><path d=\"M8.8 8h6.4M8.8 11.5h6.4\"/><circle class=\"a\" cx=\"12\" cy=\"14.2\" r=\"1.2\"/>", "kurs": "<path d=\"M2.5 9.2L12 4.5l9.5 4.7L12 14z\"/><path d=\"M6.5 11.4v4.3c0 1.6 2.5 3 5.5 3s5.5-1.4 5.5-3v-4.3\"/><path d=\"M21.5 9.2v5.6\"/><circle class=\"a\" cx=\"21.5\" cy=\"16.4\" r=\"1.2\"/>", "misol": "<rect x=\"5\" y=\"2.8\" width=\"14\" height=\"18.4\" rx=\"2.4\"/><rect x=\"8\" y=\"5.8\" width=\"8\" height=\"3.8\" rx=\"1\"/><path d=\"M8.5 13.2h.01M12 13.2h.01M15.5 13.2h.01M8.5 16.6h.01M12 16.6h.01\"/><circle class=\"a\" cx=\"15.5\" cy=\"16.6\" r=\"1.3\"/>", "test": "<rect x=\"4\" y=\"3.5\" width=\"16\" height=\"17\" rx=\"2.2\"/><path d=\"M7.6 8.4l1.3 1.3 2.2-2.4M7.6 14.4l1.3 1.3 2.2-2.4\"/><path d=\"M13.6 8.5H17M13.6 14.5H17\"/><circle class=\"a\" cx=\"17\" cy=\"18\" r=\"1.1\"/>", "konspekt": "<rect x=\"5.5\" y=\"3.5\" width=\"13\" height=\"17.5\" rx=\"2\"/><path d=\"M3.5 7.5h3M3.5 12h3M3.5 16.5h3\"/><path d=\"M10 9h5.5M10 12.5h5.5M10 16h3\"/><circle class=\"a\" cx=\"16.6\" cy=\"16.2\" r=\"1.1\"/>", "dtmblok": "<path d=\"M8 3.5h8v5.2a4 4 0 0 1-8 0z\"/><path d=\"M8 5.2H5.2a1 1 0 0 0-1 1.1c.2 2 1.5 3.4 3.8 3.6M16 5.2h2.8a1 1 0 0 1 1 1.1c-.2 2-1.5 3.4-3.8 3.6\"/><path d=\"M12 12.7v3.5M8.6 20.5h6.8M9.8 16.2h4.4\"/><circle class=\"a\" cx=\"12\" cy=\"7.4\" r=\"1.2\"/>", "dtm": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><circle cx=\"12\" cy=\"12\" r=\"4.6\"/><path d=\"M12 12l6.6-6.6\"/><path d=\"M15.6 3.4V6l2.6.3\"/><circle class=\"a\" cx=\"12\" cy=\"12\" r=\"1.35\"/>", "insho": "<path d=\"M4 20.5l1-4.2L16.6 4.7a1.8 1.8 0 0 1 2.6 0l.1.1a1.8 1.8 0 0 1 0 2.6L7.7 19z\"/><path d=\"M14.6 6.7l2.7 2.7\"/><path d=\"M10.5 20.5h9.5\"/><circle class=\"a\" cx=\"5.3\" cy=\"18.7\" r=\"1\"/>", "asar": "<path d=\"M12 6.2C10.2 4.8 7.6 4.2 4.5 4.4v13.8c3.1-.2 5.7.4 7.5 1.8 1.8-1.4 4.4-2 7.5-1.8V4.4c-3.1-.2-5.7.4-7.5 1.8z\"/><path d=\"M12 6.2V20\"/><circle class=\"a\" cx=\"8\" cy=\"9.6\" r=\"1.1\"/>", "english": "<path d=\"M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-4.4 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z\"/><path d=\"M8.6 12.6L12 6.2l3.4 6.4M9.8 10.6h4.4\"/><circle class=\"a\" cx=\"17.2\" cy=\"18.4\" r=\"1.2\"/>", "kalendar": "<rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15.5\" rx=\"2.4\"/><path d=\"M3.5 10h17M8 3v4M16 3v4\"/><path d=\"M7.8 13.6h.01M12 13.6h.01M16.2 13.6h.01M7.8 17h.01M12 17h.01\"/><circle class=\"a\" cx=\"16.2\" cy=\"17\" r=\"1.3\"/>", "maruza": "<rect x=\"3\" y=\"3.5\" width=\"18\" height=\"11\" rx=\"2\"/><path d=\"M7 8h6M7 11h4\"/><path d=\"M12 14.5V17M8 21l4-4 4 4\"/><circle class=\"a\" cx=\"17\" cy=\"8.4\" r=\"1.3\"/>", "dastur": "<rect x=\"4.5\" y=\"3.5\" width=\"15\" height=\"17\" rx=\"2.2\"/><path d=\"M8.2 8.2h.01M8.2 12h.01M8.2 15.8h.01\"/><path d=\"M11.2 8.2h5M11.2 12h5M11.2 15.8h3\"/><circle class=\"a\" cx=\"16.6\" cy=\"15.8\" r=\"1.1\"/>", "amaliy2": "<path d=\"M9.5 3.5h5M10.5 3.5v5.6L5.4 17.6A2.3 2.3 0 0 0 7.4 21h9.2a2.3 2.3 0 0 0 2-3.4l-5.1-8.5V3.5\"/><path d=\"M7.4 15.2h9.2\"/><circle class=\"a\" cx=\"11\" cy=\"18.3\" r=\"1.1\"/>", "annot": "<rect x=\"3.5\" y=\"4\" width=\"17\" height=\"16\" rx=\"2.2\"/><path d=\"M7 9h10M7 12.5h10M7 16h5.5\"/><rect class=\"a\" x=\"14.2\" y=\"14.6\" width=\"3.2\" height=\"2.8\" rx=\"1\"/>", "tarjima": "<rect x=\"3\" y=\"3.5\" width=\"11\" height=\"11\" rx=\"2.2\"/><path d=\"M6.2 11.4l2.3-5.2 2.3 5.2M7 9.6h3\"/><path d=\"M10 20.5h8.5a2.5 2.5 0 0 0 2.5-2.5v-6\"/><path d=\"M18.3 14.7L21 12l2.7 2.7\" transform=\"translate(-1.6 -1.4)\"/><circle class=\"a\" cx=\"15.6\" cy=\"9\" r=\"1.2\"/>", "unik": "<path d=\"M4.5 12a7.5 7.5 0 0 1 12.7-5.4L19 8.4\"/><path d=\"M19 4v4.4h-4.4\"/><path d=\"M19.5 12a7.5 7.5 0 0 1-12.7 5.4L5 15.6\"/><path d=\"M5 20v-4.4h4.4\"/><circle class=\"a\" cx=\"12\" cy=\"12\" r=\"1.6\"/>", "fayl": "<path d=\"M3.5 7.2A2.2 2.2 0 0 1 5.7 5h3.6l2 2.2h7a2.2 2.2 0 0 1 2.2 2.2v8.4a2.2 2.2 0 0 1-2.2 2.2H5.7a2.2 2.2 0 0 1-2.2-2.2z\"/><path d=\"M8.5 13.8h7\"/><circle class=\"a\" cx=\"16.4\" cy=\"13.8\" r=\"1.2\"/>", "obyektivka": "<rect x=\"4.5\" y=\"3\" width=\"15\" height=\"18\" rx=\"2.2\"/><circle cx=\"9.4\" cy=\"9.2\" r=\"2\"/><path d=\"M6.6 14.4c.6-1.4 1.6-2 2.8-2s2.2.6 2.8 2\"/><path d=\"M14 8.4h3M14 11.6h3M8 18h8\"/><circle class=\"a\" cx=\"16.6\" cy=\"15.4\" r=\"1.1\"/>", "bot": "<rect x=\"4\" y=\"7.5\" width=\"16\" height=\"12\" rx=\"3.2\"/><path d=\"M12 7.5V4.4\"/><circle cx=\"12\" cy=\"3.6\" r=\"1.2\"/><path d=\"M9 12.6v1.6M15 12.6v1.6\"/><path d=\"M9.4 16.8h5.2\"/><circle class=\"a\" cx=\"4\" cy=\"13.5\" r=\".01\"/>", "wallet": "<path d=\"M4.5 7.5V6.2A2.2 2.2 0 0 1 6.7 4h9.6v3.5\"/><rect x=\"3.5\" y=\"7.5\" width=\"17\" height=\"12.5\" rx=\"2.6\"/><path d=\"M20.5 12.2h-3.6a2 2 0 0 0 0 4h3.6\"/><circle class=\"a\" cx=\"17.2\" cy=\"14.2\" r=\"1\"/>", "orders": "<rect x=\"5\" y=\"3.5\" width=\"14\" height=\"17\" rx=\"2.2\"/><path d=\"M9 8h6M9 12h6M9 16h3.4\"/><path d=\"M5 7H3.5M5 12H3.5M5 17H3.5\"/><circle class=\"a\" cx=\"16\" cy=\"16.2\" r=\"1.1\"/>", "logout": "<path d=\"M10 4.5H6.8A1.8 1.8 0 0 0 5 6.3v11.4a1.8 1.8 0 0 0 1.8 1.8H10\"/><path d=\"M14 8l4 4-4 4M18 12H9.5\"/>", "user": "<circle cx=\"12\" cy=\"8.4\" r=\"3.6\"/><path d=\"M5 20c.6-3.7 3.4-5.6 7-5.6s6.4 1.9 7 5.6\"/>", "idcard": "<rect x=\"3\" y=\"5.5\" width=\"18\" height=\"13\" rx=\"2.4\"/><circle cx=\"8.6\" cy=\"11\" r=\"1.8\"/><path d=\"M5.8 15.6c.5-1.2 1.5-1.8 2.8-1.8s2.3.6 2.8 1.8M14 10h4M14 13.4h3\"/>", "chart": "<path d=\"M4 20.5h16\"/><path d=\"M7 17V11M12 17V6.5M17 17v-4.6\"/><circle class=\"a\" cx=\"17\" cy=\"8.6\" r=\"1.4\"/>", "pdf": "<path d=\"M7 3h7.5L19 7.5V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z\"/><path d=\"M14 3v5h5\"/><path d=\"M8.6 17.4v-3.2h1.2a1 1 0 0 1 0 2H8.6M12.6 14.2v3.2h.7a1.6 1.6 0 0 0 0-3.2z\"/><circle class=\"a\" cx=\"17\" cy=\"17.6\" r=\"1.1\"/>", "font": "<path d=\"M4.5 19.5L10 5l5.5 14.5M6.6 14.5h6.8\"/><path d=\"M17 8.5h3.5M17 12h3.5M17 15.5h3.5\"/><circle class=\"a\" cx=\"19.8\" cy=\"19.4\" r=\"1.1\"/>", "rasm": "<rect x=\"3.5\" y=\"4.5\" width=\"17\" height=\"15\" rx=\"2.6\"/><path d=\"M3.5 16l4.6-4.4a1.6 1.6 0 0 1 2.2 0L15 16.2l2-2a1.6 1.6 0 0 1 2.2 0l1.3 1.4\"/><circle class=\"a\" cx=\"16.3\" cy=\"8.9\" r=\"1.5\"/>", "konvert": "<path d=\"M4.5 8.5h13.2M14.4 5l3.5 3.5-3.5 3.5\"/><path d=\"M19.5 15.5H6.3M9.6 12l-3.5 3.5L9.6 19\"/><circle class=\"a\" cx=\"12\" cy=\"12\" r=\"1.1\"/>", "baza": "<ellipse cx=\"12\" cy=\"6\" rx=\"7\" ry=\"2.8\"/><path d=\"M5 6v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6\"/><path d=\"M5 12v6c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-6\"/><circle class=\"a\" cx=\"16.4\" cy=\"9.6\" r=\"1\"/>", "check": "<path d=\"M5 12.5l4.4 4.4L19 7.5\"/>", "copy": "<rect x=\"8.5\" y=\"8.5\" width=\"11\" height=\"11\" rx=\"2.2\"/><path d=\"M15.5 8.5V6.7a2 2 0 0 0-2-2H6.7a2 2 0 0 0-2 2v6.8a2 2 0 0 0 2 2h1.8\"/>", "chev": "<path d=\"M6.5 9.5l5.5 5.5 5.5-5.5\"/>", "shield": "<path d=\"M12 3.2l7 2.6v5.5c0 4.3-2.9 7.6-7 9.5-4.1-1.9-7-5.2-7-9.5V5.8z\"/><path d=\"M8.8 12l2.2 2.2 4.2-4.4\"/>", "arrow": "<path d=\"M5 12h13M13 6.5l5.5 5.5-5.5 5.5\"/>", "close": "<path d=\"M6 6l12 12M18 6L6 18\"/>", "plus": "<path d=\"M12 5v14M5 12h14\"/>"};
+function ico(n, cls){ return '<span class="ti ' + (cls || "") + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[n] || ICONS.fayl) + '</svg></span>'; }
+function ico2(n){ return '<span class="ico2"><svg viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[n] || "") + '</svg></span>'; }
+function $(id){ return document.getElementById(id); }
+var toastT = null;
+function toast(t){ var e = $("toast"); e.textContent = t; e.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(function(){ e.classList.remove("show"); }, 4200); }
+var BOT_URL = "https://t.me/samostayatelnayabot";
+var XZ = {};
+function kindLabel(k){
+  k = String(k || "");
+  if(ORDER_KINDS[k]) return ORDER_KINDS[k].label;
+  if(k.indexOf("xz_") === 0 && XZ[k.slice(3)]) return XZ[k.slice(3)].title;
+  return k || "—";
+}
+var ME = {user: null, admin: false};
+function applyUser(u, isAdmin){
+  u = u || {}; ME.user = u; ME.admin = !!isAdmin;
+  var nm = u.first_name || (u.username ? "@" + u.username : "Foydalanuvchi");
+  $("userInit").textContent = (String(nm).replace(/^@/, "").charAt(0) || "U").toUpperCase();
+  var ph = $("userPhoto"); ph.style.display = "none";
+  ph.onload = function(){ ph.style.display = "block"; }; ph.onerror = function(){ ph.style.display = "none"; };
+  if(u.photo_url && ph.getAttribute("src") !== u.photo_url) ph.src = u.photo_url;
+  $("userNm").textContent = nm;
+  $("amName").textContent = nm;
+  $("amUser").textContent = u.username ? "@" + u.username : "";
+  $("amId").textContent = "ID: " + (u.telegram_id || "—");
+  var bal = isAdmin ? "Cheksiz" : fmtMoney(u.balance);
+  $("balPillTxt").textContent = bal;
+  $("dashName").textContent = nm;
+  $("dashBal").innerHTML = isAdmin ? "Cheksiz" : (Number(u.balance || 0).toLocaleString("uz-UZ") + "<i>so'm</i>");
+  $("dashTop").classList.toggle("hidden", !!isAdmin);
+}
+function refreshMe(){
+  if(!session) return;
+  api("/me").then(function(d){ applyUser(d.user, d.is_admin); }).catch(function(){});
+}
+setInterval(function(){ if(session && !document.hidden) refreshMe(); }, 20000);
+function showLoggedIn(user, isAdmin){
+  $("authPanel").classList.add("hidden");
+  $("myPanel").classList.remove("hidden");
+  $("loginBtn").classList.add("hidden");
+  $("acct").classList.remove("hidden");
+  $("balPill").style.display = "inline-flex";
+  $("dash").classList.remove("hidden");
+  $("hero").classList.add("hidden");
+  applyUser(user, isAdmin);
+  $("amAdmin").classList.toggle("hidden", !isAdmin);
+  $("amTop").classList.toggle("hidden", !!isAdmin);
+  if(isAdmin){
+    $("balansSec").classList.add("hidden");
+    $("admin").classList.remove("hidden");
+    loadAdminSummary();
+  } else {
+    $("balansSec").classList.remove("hidden");
+    loadPay();
+  }
+}
+function dashStats(jobs){
+  var t = jobs.length, d = 0, w = 0;
+  jobs.forEach(function(j){ if(j.status === "done") d++; else if(j.status === "pending" || j.status === "working") w++; });
+  $("dsAll").textContent = t; $("dsDone").textContent = d; $("dsWait").textContent = w;
+}
+(function acctMenu(){
+  var b = $("acctBtn"), m = $("acctMenu");
+  b.addEventListener("click", function(e){ e.stopPropagation(); m.classList.toggle("open"); });
+  document.addEventListener("click", function(e){ if(!m.contains(e.target)) m.classList.remove("open"); });
+  m.addEventListener("click", function(e){
+    var it = e.target.closest("[data-go]"); if(!it) return;
+    m.classList.remove("open");
+    var t = it.dataset.go;
+    var target = t === "orders" ? $("myPanel") : t === "topup" ? $("balansSec") : t === "admin" ? $("admin") : null;
+    if(target) target.scrollIntoView({behavior: "smooth"});
+  });
+  $("amCopy").addEventListener("click", function(){
+    try{ navigator.clipboard.writeText(String((ME.user || {}).telegram_id || "")); toast("ID nusxalandi"); }catch(e){}
+  });
+  $("balPill").addEventListener("click", function(){ var t = ME.admin ? $("admin") : $("balansSec"); t.scrollIntoView({behavior: "smooth"}); });
+  $("dashTop").addEventListener("click", function(){ var t = $("balansSec"); t.scrollIntoView({behavior: "smooth"}); var inp = $("payAmount"); if(inp) setTimeout(function(){ inp.focus({preventScroll: true}); }, 500); });
+})();
+
+/* ---- xizmatlar katalogi ---- */
+var CORE = [
+  {kind:"prezentatsiya", icon:"prez", title:"Prezentatsiya", text:"Chiroyli dizayndagi slaydlar, tayyor taqdimot (.pptx).", price:"3 000 – 6 000 so'm"},
+  {kind:"referat", icon:"referat", title:"Referat", text:"Mavzu bo'yicha tuzilgan, rasmlar bilan tayyor referat (.docx).", price:"Bet soniga qarab"},
+  {kind:"mustaqil", icon:"mustaqil", title:"Mustaqil ish", text:"Reja, kirish, asosiy qism va xulosa bilan mustaqil ta'lim ishi.", price:"3 000 – 6 000 so'm"},
+  {kind:"amaliy", icon:"amaliy", title:"Amaliy ish", text:"Amaliy mashg'ulot ishi: topshiriq va yechim bilan.", price:"Bet soniga qarab"},
+  {kind:"tezis", icon:"tezis", title:"Tezis", text:"Konferensiya va dars uchun qisqa, lo'nda tezis.", price:"Bet soniga qarab"},
+  {kind:"kurs", icon:"kurs", title:"Kurs ishi va loyiha", text:"Hisob-kitobli, dasturlash yoki nazariy kurs ishi.", price:"60 000 so'mdan"},
+  {kind:"misol", icon:"misol", title:"Misol yechish", text:"Matematika, fizika, informatika va boshqa fanlardan masala yechimi.", price:"8 000 so'mdan"},
+  {kind:"test", icon:"test", title:"Savol va test", text:"Mavzu bo'yicha test yoki ochiq savollar, javoblar bilan.", price:"Savol soniga qarab"},
+  {kind:"konspekt", icon:"konspekt", title:"Qo'l konspekti", text:"Daftarga qo'lda yozilgandek chiroyli konspekt (PDF).", price:"2 000 so'm"}
+];
+var BOTONLY = [
+  {icon:"pdf", title:"PDF vositalari", text:"PDF larni birlashtirish, ajratish, hajmini kamaytirish, PDF va Word o'zaro."},
+  {icon:"font", title:"PDF shrifti", text:"Faylni Times New Roman, 14, interval 1.5 ko'rinishiga keltirish."},
+  {icon:"rasm", title:"Rasmdan matn va PDF", text:"Rasmdagi matnni ajratish, rasmlarni bitta PDF qilish."},
+  {icon:"konvert", title:"Fayl konvertor", text:"Fayllarni bir formatdan boshqasiga o'tkazish, ZIP arxiv."},
+  {icon:"baza", title:"Tayyor testlar", text:"Fanlar bo'yicha tayyor test savollari bazasi."},
+  {icon:"obyektivka", title:"Obyektivka", text:"Obyektivka (ma'lumotnoma) Word va PDF shaklida."}
+];
+var XICON = {amaliy: "amaliy2"};
+function goArrow(){ return '<span class="go2">Buyurtma <svg viewBox="0 0 24 24">' + ICONS.arrow + '</svg></span>'; }
+function sCard(attr, icon, title, text, price, tag, cls){
+  return '<button type="button" class="scard ' + (cls || "") + '" ' + attr + '><div class="top">' + ico(icon) + (tag ? '<span class="tag">' + tag + '</span>' : '') + '</div><h4>' + esc(title) + '</h4><p>' + esc(text) + '</p><div class="foot"><span class="pr">' + esc(price || "") + '</span>' + (cls === "bot" ? '<span class="go2">Botda <svg viewBox="0 0 24 24">' + ICONS.arrow + '</svg></span>' : goArrow()) + '</div></button>';
+}
+function grp(t, s, cards){ return cards.length ? '<div class="group-h"><h3>' + esc(t) + '</h3><span>' + esc(s || "") + '</span></div><div class="sgrid">' + cards.join("") + '</div>' : ""; }
+function renderServices(){
+  var el = $("svcRoot"); if(!el) return;
+  var by = {maktab: [], oqituvchi: [], qoshimcha: [], other: []};
+  Object.keys(XZ).forEach(function(k){
+    var s = XZ[k], g = by[s.group] ? s.group : "other";
+    by[g].push(sCard('data-xz="' + esc(k) + '"', XICON[k] || k, s.title, s.about, s.from_price ? s.from_price.toLocaleString("uz-UZ") + " so'mdan" : "", ""));
+  });
+  var core = CORE.map(function(c){ return sCard('data-core="' + c.kind + '"', c.icon, c.title, c.text, c.price, ""); });
+  var bot = BOTONLY.map(function(c){ return sCard('data-bot="1"', c.icon, c.title, c.text, "", "Botda", "bot"); });
+  el.innerHTML = grp("Asosiy xizmatlar", "Saytning o'zida buyurtma berasiz", core)
+    + grp("Maktab o'quvchilari va abituriyentlar", "DTM testlari, insho, asar tahlili, ingliz tili", by.maktab)
+    + grp("O'qituvchilar uchun", "Reja, ma'ruza, dastur, topshiriqlar, tezis", by.oqituvchi)
+    + grp("Qo'shimcha xizmatlar", "Tarjima, matnni qayta yozish va fayl vositalari", by.qoshimcha.concat(by.other).concat(bot));
+}
+async function loadXz(){
+  try{
+    var d = await api("/xz/schema");
+    XZ = {}; (d.services || []).forEach(function(s){ XZ[s.key] = s; });
+  }catch(e){}
+  renderServices();
+}
+$("svcRoot").addEventListener("click", function(ev){
+  var c = ev.target.closest(".scard"); if(!c) return;
+  if(c.dataset.bot){ window.open(BOT_URL, "_blank", "noopener"); return; }
+  if(c.dataset.core){
+    $("orderKind").value = c.dataset.core; syncOrderKind();
+    $("buyurtma").scrollIntoView({behavior: "smooth"}); return;
+  }
+  if(c.dataset.xz) openXz(c.dataset.xz);
+});
+
+/* ---- botdagi xizmatlar uchun avtomatik forma ---- */
+var XS = null, quoteT = null;
+function closeXz(){ $("xzBack").classList.remove("open"); document.body.style.overflow = ""; XS = null; }
+function fileToB64(f){
+  return new Promise(function(res, rej){ var r = new FileReader(); r.onerror = function(){ rej(new Error("Fayl o'qilmadi")); }; r.onload = function(){ res(String(r.result).split(",")[1] || ""); }; r.readAsDataURL(f); });
+}
+function openXz(key){
+  var s = XZ[key]; if(!s) return;
+  if(!session){ toast("Avval saytga kiring"); $("kirish").scrollIntoView({behavior: "smooth"}); return; }
+  XS = {key: key, s: s, v: {}, file: "", fname: "", price: 0};
+  var h = '<div class="mh">' + ico(XICON[key] || key, "sm") + '<h3>' + esc(s.title) + '</h3><button type="button" class="x" id="xzClose" aria-label="Yopish"><svg viewBox="0 0 24 24">' + ICONS.close + '</svg></button></div><p class="about">' + esc(s.about) + '</p>';
+  s.fields.forEach(function(f){
+    if(f.type === "text"){
+      var ph = f.hint ? ' placeholder="' + esc(f.hint) + '"' : "";
+      h += '<label class="f">' + esc(f.label) + (f.long ? '<textarea data-f="' + f.name + '"' + ph + ' maxlength="' + f.max + '"></textarea>' : '<input type="text" data-f="' + f.name + '"' + ph + ' maxlength="' + f.max + '">') + '</label>';
+      if(s.file && f.name === "topic") h += '<div class="or">yoki fayl yuklang: .docx yoki .txt</div><label class="f"><input type="file" id="xzFile" accept=".docx,.txt"></label>';
+    } else if(f.options.length > 6){
+      h += '<label class="f">' + esc(f.label) + '<select data-f="' + f.name + '"><option value="">Tanlang</option>' + f.options.map(function(o){ return '<option value="' + esc(o.v) + '">' + esc(o.t) + '</option>'; }).join("") + '</select></label>';
+    } else {
+      XS.v[f.name] = f.options[0].v;
+      h += '<div class="f" style="font-weight:700;font-size:14px;margin-bottom:12px">' + esc(f.label) + '<div class="chips" data-c="' + f.name + '">' + f.options.map(function(o, i){ return '<button type="button" data-v="' + esc(o.v) + '"' + (i === 0 ? ' class="on"' : '') + '>' + esc(o.t) + '</button>'; }).join("") + '</div></div>';
+    }
+  });
+  h += '<div class="pricebar"><span>Narxi</span><b id="xzPrice">—</b></div><button class="btn" id="xzGo" type="button" style="width:100%">Buyurtma berish</button><p class="msg" id="xzMsg"></p><p class="muted">Summa balansingizdan yechiladi. Bot va sayt balansi bitta.</p>';
+  $("xzBox").innerHTML = h;
+  $("xzBack").classList.add("open"); document.body.style.overflow = "hidden";
+  $("xzClose").onclick = closeXz;
+  var fi = $("xzFile");
+  if(fi) fi.addEventListener("change", async function(){
+    var f = fi.files[0]; XS.file = ""; XS.fname = "";
+    if(f){
+      if(f.size > 15 * 1024 * 1024){ $("xzMsg").className = "msg err"; $("xzMsg").textContent = "Fayl 15 MB dan oshmasin."; fi.value = ""; return; }
+      try{ XS.file = await fileToB64(f); XS.fname = f.name; }catch(e){}
+    }
+    quoteSoon();
+  });
+  $("xzBox").addEventListener("input", function(e){ var n = e.target.dataset && e.target.dataset.f; if(n){ XS.v[n] = e.target.value; quoteSoon(); } });
+  $("xzBox").addEventListener("change", function(e){ var n = e.target.dataset && e.target.dataset.f; if(n && e.target.tagName === "SELECT"){ XS.v[n] = e.target.value; quoteSoon(); } });
+  $("xzBox").addEventListener("click", function(e){
+    var b = e.target.closest(".chips button"); if(!b) return;
+    var c = b.parentNode; c.querySelectorAll("button").forEach(function(x){ x.classList.remove("on"); }); b.classList.add("on");
+    XS.v[c.dataset.c] = b.dataset.v; quoteSoon();
+  });
+  $("xzGo").onclick = submitXz;
+  quoteSoon(true);
+}
+function xzBody(){ return {key: XS.key, v: XS.v, file: XS.file || undefined, file_name: XS.fname || undefined}; }
+function quoteSoon(now){
+  clearTimeout(quoteT);
+  quoteT = setTimeout(async function(){
+    if(!XS) return; var cur = XS;
+    try{
+      var d = await api("/xz/quote", {method: "POST", body: xzBody()});
+      if(XS !== cur) return;
+      XS.price = d.price; $("xzPrice").textContent = fmtMoney(d.price); $("xzMsg").textContent = "";
+    }catch(e){
+      if(XS !== cur) return;
+      $("xzPrice").textContent = (cur.s.from_price ? cur.s.from_price.toLocaleString("uz-UZ") + " so'mdan" : "—");
+    }
+  }, now ? 0 : 450);
+}
+async function submitXz(){
+  if(!XS) return;
+  var msg = $("xzMsg"), btn = $("xzGo"); msg.className = "msg"; msg.textContent = "";
+  btn.disabled = true;
+  try{
+    var q = await api("/xz/quote", {method: "POST", body: xzBody()});
+    var bal = Number((ME.user || {}).balance || 0);
+    if(!ME.admin && q.price > bal){
+      msg.className = "msg err";
+      msg.innerHTML = "Balans yetarli emas: kerak " + fmtMoney(q.price) + ", balansda " + fmtMoney(bal) + ". <a href='#balansSec' id='xzTop' style='color:var(--violet);font-weight:800;text-decoration:underline'>Balansni to'ldirish</a>";
+      var a = $("xzTop"); if(a) a.onclick = function(){ closeXz(); $("balansSec").scrollIntoView({behavior: "smooth"}); };
+      btn.disabled = false; return;
+    }
+    await api("/xz/order", {method: "POST", body: xzBody()});
+    closeXz(); toast("Buyurtma qabul qilindi. Tayyor bo'lgach «Buyurtmalarim»da chiqadi.");
+    loadWorks(); refreshMe();
+    $("myPanel").scrollIntoView({behavior: "smooth"});
+  }catch(e){ msg.className = "msg err"; msg.textContent = e.message; btn.disabled = false; }
+}
+$("xzBack").addEventListener("mousedown", function(e){ if(e.target === $("xzBack")) closeXz(); });
+document.addEventListener("keydown", function(e){ if(e.key === "Escape" && XS) closeXz(); });
+
+/* ---- admin analitika ---- */
+function shortMoney(n){ n = Number(n || 0); return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + " mln" : n >= 1e3 ? Math.round(n / 1e3) + " ming" : String(n); }
+function barChart(vals, days, color, money){
+  var W = 640, H = 190, L = money ? 66 : 44, B = 24, T = 10, R = 6, n = vals.length;
+  var mx = Math.max.apply(null, vals.concat([1])), bw = (W - L - R) / n;
+  var s = '<svg class="ch" viewBox="0 0 ' + W + ' ' + H + '" role="img">';
+  [0, .5, 1].forEach(function(f){
+    var y = T + (H - B - T) * (1 - f);
+    s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="#e7e2f5" stroke-width="1"/><text x="' + (L - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#5b5670">' + (money ? shortMoney(mx * f) : Math.round(mx * f)) + '</text>';
+  });
+  vals.forEach(function(v, i){
+    var h = (H - B - T) * v / mx, x = L + i * bw + bw * .18, y = H - B - h;
+    s += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + (bw * .64).toFixed(1) + '" height="' + Math.max(h, v ? 2 : 0).toFixed(1) + '" rx="3" fill="' + color + '"><title>' + days[i].slice(5).replace("-", ".") + ": " + (money ? fmtMoney(v) : v) + '</title></rect>';
+  });
+  [0, Math.floor(n / 2), n - 1].forEach(function(i){
+    s += '<text x="' + (L + i * bw + bw / 2) + '" y="' + (H - 6) + '" text-anchor="' + (i === 0 ? "start" : i === n - 1 ? "end" : "middle") + '" font-size="11" fill="#5b5670">' + days[i].slice(8) + "." + days[i].slice(5, 7) + '</text>';
+  });
+  return s + '</svg>';
+}
+function hbars(rows, fmt){
+  var mx = Math.max.apply(null, rows.map(function(r){ return r.v; }).concat([1]));
+  return rows.length ? rows.map(function(r){ return '<div class="hb"><span>' + esc(r.l) + '</span><div class="bar"><i style="width:' + Math.max(3, Math.round(100 * r.v / mx)) + '%"></i></div><b>' + (fmt ? fmt(r.v) : r.v) + '</b></div>'; }).join("") : "<p class='muted'>Ma'lumot yo'q</p>";
+}
+function box(t, sub, body){ return '<div class="an-box"><h4>' + t + '</h4><div class="sub2">' + (sub || "") + '</div>' + body + '</div>'; }
+function renderAnalytics(d){
+  var u = d.users || {}, j = d.jobs || {}, p = d.pay || {}, st = j.status || {};
+  var k = function(v, l, em){ return '<div class="k"><b>' + v + '</b><span>' + l + '</span>' + (em ? '<br><em>' + em + '</em>' : '') + '</div>'; };
+  var h = '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px"><span class="muted">Sayt bo\'yicha oxirgi 30 kun. Har daqiqada yangilanadi.</span><button class="btn ghost small" type="button" id="anRef">Yangilash</button></div>';
+  h += '<div class="an-kpis">' +
+    k(u.total, "foydalanuvchilar", "+" + u.today + " bugun · +" + u.d7 + " 7 kunda") +
+    k(u.active7, "faol (7 kun)") +
+    k(j.total, "buyurtmalar", "+" + j.today + " bugun · +" + j.d7 + " 7 kunda") +
+    k(fmtMoney(j.revenue), "sayt aylanmasi", "bugun " + fmtMoney(j.revenue_today)) +
+    k(fmtMoney(p.sum), "to'ldirilgan balans", p.count + " ta chek") +
+    k(p.pending, "kutilayotgan chek", p.rejected + " ta rad etilgan") +
+    k(j.ok_rate + "%", "muvaffaqiyatli buyurtmalar") +
+    k(fmtMoney(u.balance_sum), "foydalanuvchilar balansi (jami)") + '</div>';
+  h += '<div class="an-grid">' +
+    box("Yangi foydalanuvchilar", "kunlar bo'yicha", barChart(d.signups, d.days, "#7c3aed")) +
+    box("Buyurtmalar", "kunlar bo'yicha", barChart(d.jobs_daily, d.days, "#5b21b6")) +
+    box("Aylanma", "bajarilgan buyurtmalar summasi", barChart(d.revenue_daily, d.days, "#f59e0b", true)) +
+    box("Balans to'ldirish", "tasdiqlangan cheklar", barChart(d.topup_daily, d.days, "#16a34a", true)) + '</div>';
+  var tot = j.total || 1, seg = [["done", "Tayyor", "#16a34a"], ["working", "Jarayonda", "#f59e0b"], ["pending", "Navbatda", "#a78bfa"], ["need_payment", "Balans kutilmoqda", "#fb923c"], ["failed", "Xato", "#dc2626"]];
+  var bar = '<div class="stbar">' + seg.map(function(s){ var c = st[s[0]] || 0; return c ? '<i style="width:' + (100 * c / tot) + '%;background:' + s[2] + '" title="' + s[1] + ': ' + c + '"></i>' : ""; }).join("") + '</div><div class="legend">' + seg.map(function(s){ return '<span><i style="background:' + s[2] + '"></i>' + s[1] + ': <b>' + (st[s[0]] || 0) + '</b></span>'; }).join("") + '</div>';
+  h += '<div class="an-grid">' +
+    box("Buyurtmalar holati", "jami " + j.total + " ta", bar) +
+    box("Xizmatlar kesimida", "buyurtmalar soni", hbars((d.kinds || []).slice(0, 10).map(function(x){ return {l: kindLabel(x.kind), v: x.count}; }))) +
+    box("Xizmatlar daromadi", "bajarilgan buyurtmalar summasi", hbars((d.kinds || []).filter(function(x){ return x.sum > 0; }).sort(function(a, b){ return b.sum - a.sum; }).slice(0, 10).map(function(x){ return {l: kindLabel(x.kind), v: x.sum}; }), shortMoney)) +
+    box("Eng faol foydalanuvchilar", "sayt buyurtmalari", (d.top_users || []).length ? '<table class="an-tbl"><tr><th>Foydalanuvchi</th><th>Buyurtma</th><th>Summa</th></tr>' + d.top_users.map(function(x){ return '<tr><td>' + esc(x.name) + '</td><td>' + x.jobs + '</td><td>' + fmtMoney(x.sum) + '</td></tr>'; }).join("") + '</table>' : "<p class='muted'>Ma'lumot yo'q</p>") + '</div>';
+  var b = d.bot;
+  if(b){
+    var rows = [["new_users", "Yangi foydalanuvchi"], ["active_users", "Faol foydalanuvchi"], ["works", "Tayyorlangan ish"], ["sales", "Sotuvlar"], ["topup", "Balans to'ldirish"], ["refund", "Qaytarilgan"], ["revenue", "Sof daromad"]];
+    var moneyK = {sales: 1, topup: 1, refund: 1, revenue: 1};
+    var tb = '<table class="an-tbl"><tr><th></th><th>Bugun</th><th>7 kun</th><th>30 kun</th></tr>' + rows.map(function(r){
+      return '<tr><td>' + r[1] + '</td>' + ["today", "d7", "d30"].map(function(pk){ var v = ((b[pk] || {})[r[0]]) || 0; return '<td>' + (moneyK[r[0]] ? fmtMoney(v) : v) + '</td>'; }).join("") + '</tr>';
+    }).join("") + '</table>';
+    var ov = b.overall || {}, okeys = Object.keys(ov);
+    var kinds = (b.kinds || []).slice(0, 10).map(function(x){ return {l: String(x[0] || "—"), v: Number(x[1] || 0)}; });
+    var tops = (b.top_users || []).slice(0, 8).map(function(x){ return {l: String(x[0] || "—"), v: Number(x[1] || 0)}; });
+    h += '<h3 style="font-size:17px;margin:20px 0 10px">Telegram bot bo\'yicha</h3><div class="an-grid">' +
+      box("Davrlar bo'yicha", "bot ichidagi hisob", tb) +
+      box("Botdagi xizmatlar", "jami tayyorlangan ishlar", hbars(kinds)) +
+      box("Botning eng faol foydalanuvchilari", "ishlar soni", hbars(tops)) +
+      (okeys.length ? box("Umumiy", "bot boshlanganidan beri", okeys.map(function(x){ return '<div class="hb" style="grid-template-columns:1fr auto"><span>' + esc(x.replace(/_/g, " ")) + '</span><b>' + esc(String(ov[x])) + '</b></div>'; }).join("")) : "") + '</div>';
+  }
+  if((d.failed || []).length){
+    h += box("So'nggi xatolar", "bajarilmagan buyurtmalar (pul qaytarilgan)", '<table class="an-tbl"><tr><th>Xizmat</th><th>Sabab</th><th>Sana</th></tr>' + d.failed.map(function(x){ return '<tr><td>' + esc(kindLabel(x.kind)) + '</td><td>' + esc(x.error || "—") + '</td><td>' + fmtDate(x.at) + '</td></tr>'; }).join("") + '</table>');
+  }
+  return h;
+}
+var anTimer = null;
+document.addEventListener("click", function(e){ if(e.target && e.target.id === "anRef") loadAdmin("analytics"); });
+
+setInterval(function(){ var t = document.querySelector('.tab.active'); if(ME.admin && !document.hidden && t && t.dataset.tab === 'analytics') loadAdmin('analytics'); }, 60000);
+loadXz();
 (function init(){
   if(session){
     api("/me").then(function(d){
       showLoggedIn(d.user, d.is_admin);
       loadWorks(); loadFiles();
-      if(d.is_admin) loadAdmin("users");
+      if(d.is_admin) loadAdmin("analytics");
     }).catch(function(){ session = ""; try{ localStorage.removeItem("optimus_session"); }catch(e){} });
   }
 })();

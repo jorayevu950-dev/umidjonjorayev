@@ -146,6 +146,14 @@ def install(B, application):
     def quote(kind, topic, info, lang):
         """(narx, holat). Misolda narx qiyinchilikka bog'liq, shuning uchun avval yechiladi."""
         m = (info or {}).get("_meta") or {}
+        if kind.startswith("xz_"):
+            import xizmat
+            key = kind[3:]
+            raw, fname = None, ""
+            if m.get("file_key"):
+                raw, fname = _stor_get(m["file_key"]), m.get("file_name") or ""
+            v, price = xizmat.site_clean(key, m.get("xz") or {}, raw, fname)
+            return int(price), {"v": v}
         if kind == "test":
             return 0, None
         if kind == "kurs":
@@ -266,7 +274,21 @@ def install(B, application):
 
     _gen_doc = generate
 
+    def gen_xz(kind, info):
+        import xizmat
+        st = (info or {}).get("_state") or {}
+        v = st.get("v")
+        if not v:
+            raise RuntimeError("Xizmat ma'lumoti yo'q")
+        blob, name = xizmat.site_build(kind[3:], v)
+        pth = _out(re.sub(r"[^A-Za-z0-9._-]+", "_", name) if name else "ish.docx")
+        with open(pth, "wb") as fh:
+            fh.write(blob)
+        return pth
+
     def generate(kind, topic, info, size, lang):      # noqa: F811
+        if kind.startswith("xz_"):
+            return gen_xz(kind, info), ""
         if kind == "misol":
             return gen_misol(topic, info, lang), ""
         if kind == "kurs":
@@ -283,6 +305,7 @@ def install(B, application):
         get_balance=B.payments.get_balance, active_orders=getattr(B, "_ACTIVE_ORDERS", None),
         send_file=send_file, send_text=send_text, notify_admin=notify_admin, log_work=log_work,
         konspekt_price=__import__("konspekt").PRICE, quote=quote,
+        xz_timeout=__import__("xizmat").site_timeout,
         today_count=B.storage.today_count, daily_limit=int(B.config.DAILY_LIMIT))
 
     # ------------------------------------------------------------------ saytga kirish tasdiqlash
@@ -511,6 +534,34 @@ def install(B, application):
         import income
         return income.summary_dict()
 
+    def bot_stats():
+        out = {}
+        ov = reports.overall()
+        if ov:
+            out["overall"] = {k: v for k, v in ov.items() if isinstance(v, (int, float, str))}
+            out["kinds"] = ov.get("kinds") or []
+            out["top_users"] = ov.get("top_users") or []
+        try:
+            import datetime as _dt
+            now = _dt.datetime.now(reports.TZ)
+            mid = reports._midnight(now.date())
+            for nm, a in (("today", mid), ("d7", mid - _dt.timedelta(days=6)), ("d30", mid - _dt.timedelta(days=29))):
+                c = reports.collect(a, now + _dt.timedelta(minutes=1))
+                out[nm] = {k: c.get(k, 0) for k in ("new_users", "works", "active_users", "sales", "topup", "refund", "revenue")}
+        except Exception:  # noqa: BLE001
+            log.warning("Bot davr statistikasi olinmadi", exc_info=True)
+        return out
+
+    def xz_clean(key, v, raw, fname):
+        import xizmat
+        cv, price = xizmat.site_clean(key, v or {}, raw, fname)
+        out = {k: val for k, val in cv.items() if k != "_raw"}
+        if raw:
+            out["topic"] = "(fayl) " + (fname or "hujjat")[:120]
+        return out, price
+
+    import xizmat as _xz
+    webapp.CFG.update(xz_schema_fn=_xz.site_schema, xz_clean_fn=xz_clean, stats_fn=bot_stats)
     webapp.CFG.update(upload_fn=sitebridge.upload, topup_fn=site_topup, decide_fn=site_decide, payinfo_fn=pay_info, income_fn=income_summary)
 
     application.create_task(sitebridge.worker())

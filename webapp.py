@@ -364,6 +364,10 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         except Exception:  # noqa: BLE001
             raise ApiError(500, "Yuklash havolasini yaratib bo'lmadi")
 
+    if path == "/xz/schema" and method == "GET":
+        fn = CFG.get("xz_schema_fn")
+        return 200, {"services": fn() if fn else []}
+
     if path == "/themes" and method == "GET":
         return 200, {"themes": theme_list()}
 
@@ -429,6 +433,8 @@ def handle_api(method, path, query, headers, body_bytes, ip):
             out.update(paid=len(ok), paid_sum=sum(int(p.get("amount") or 0) for p in ok),
                        pending=sum(1 for p in pay if p.get("status") == "pending"))
             return 200, out
+        if path == "/admin/analytics" and method == "GET":
+            return 200, build_analytics(rows_of)
         if path == "/admin/income" and method == "GET":
             fn = CFG.get("income_fn")
             if not fn:
@@ -499,6 +505,45 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         except ValueError as exc:
             raise ApiError(409, str(exc))
         return 200, {"ok": True, "id": tid}
+
+    # ---- botdagi barcha xizmatlar (xizmat.py) — forma sxemadan avtomatik quriladi
+    if path in ("/xz/quote", "/xz/order") and method == "POST":
+        clean = CFG.get("xz_clean_fn")
+        if not clean:
+            raise ApiError(503, "Xizmat hozircha ishlamaydi")
+        b = jbody(limit=21_000_000)
+        key = str(b.get("key") or "")
+        fraw, fname = None, str(b.get("file_name") or "")[:150]
+        if b.get("file"):
+            try:
+                fraw = base64.b64decode(str(b.get("file")), validate=False)
+            except Exception:  # noqa: BLE001
+                raise ApiError(400, "Fayl o'qilmadi")
+            if len(fraw) > 15 * 1024 * 1024:
+                raise ApiError(413, "Fayl 15 MB dan oshmasin")
+        try:
+            v, price = clean(key, b.get("v") or {}, fraw, fname)
+        except ValueError as exc:
+            raise ApiError(400, str(exc))
+        if path == "/xz/quote":
+            return 200, {"price": price}
+        meta = {"xz": v, "xz_key": key}
+        if fraw:
+            up = CFG.get("upload_fn")
+            if not up:
+                raise ApiError(503, "Fayl yuklash hozircha ishlamaydi")
+            fkey = "in/%d/%s.bin" % (tg, secrets.token_hex(8))
+            up(fkey, fraw, "application/octet-stream")
+            meta.update(file_key=fkey, file_name=fname)
+        active = sb("optimus_jobs", "GET", "?telegram_id=eq.%d&status=in.(%s)&select=id" % (tg, ",".join(ACTIVE)))
+        if len(active or []) >= MAX_ACTIVE_JOBS:
+            raise ApiError(429, "Tugallanmagan buyurtmalar ko'p. Avval oldingilari tugasin.")
+        topic = str(v.get("topic") or v.get("fan") or v.get("fan1") or key)
+        topic = (topic if len(topic) >= 3 else topic + "   ")[:300]
+        lang = v.get("lang") if v.get("lang") in ("uz", "ru") else "uz"
+        created = sb("optimus_jobs", "POST", "", {"telegram_id": tg, "kind": "xz_" + key, "topic": topic, "size": 1,
+                                                  "lang": lang, "meta": meta, "status": "pending"})
+        return 200, {"job": (created or [None])[0], "price": price}
 
     if path == "/jobs" and method == "POST":
         b = jbody(limit=8_000_000)
@@ -630,6 +675,93 @@ def handle_api(method, path, query, headers, body_bytes, ip):
             return 200, {"job": job}
 
     raise ApiError(404, "Topilmadi")
+
+
+def _day(x):
+    return str(x or "")[:10]
+
+
+def build_analytics(rows_of):
+    """Admin analitikasi: foydalanuvchilar, buyurtmalar, to'lovlar, xizmatlar kesimida."""
+    import datetime as _dt
+    today = _dt.datetime.now(_dt.timezone.utc).date()
+    days = [(today - _dt.timedelta(days=i)).isoformat() for i in range(29, -1, -1)]
+    users = rows_of("optimus_users", "*", 10000)
+    jobs = rows_of("optimus_jobs", "*", 10000)
+    pays = rows_of("optimus_payments", "*", 10000)
+    d7, d30 = (today - _dt.timedelta(days=7)).isoformat(), (today - _dt.timedelta(days=30)).isoformat()
+    td = today.isoformat()
+    out = {"days": days}
+    sign = {d: 0 for d in days}
+    for u in users:
+        d = _day(u.get("created_at"))
+        if d in sign:
+            sign[d] += 1
+    out["signups"] = [sign[d] for d in days]
+    out["users"] = {"total": len(users),
+                    "today": sum(1 for u in users if _day(u.get("created_at")) == td),
+                    "d7": sum(1 for u in users if _day(u.get("created_at")) >= d7),
+                    "d30": sum(1 for u in users if _day(u.get("created_at")) >= d30),
+                    "active7": sum(1 for u in users if _day(u.get("last_seen")) >= d7),
+                    "balance_sum": sum(int(u.get("balance") or 0) for u in users)}
+    st = {}
+    for j in jobs:
+        st[j.get("status") or "?"] = st.get(j.get("status") or "?", 0) + 1
+    done = [j for j in jobs if j.get("status") == "done"]
+    out["jobs"] = {"total": len(jobs), "status": st, "today": sum(1 for j in jobs if _day(j.get("created_at")) == td),
+                   "d7": sum(1 for j in jobs if _day(j.get("created_at")) >= d7),
+                   "revenue": sum(int(j.get("price") or 0) for j in done),
+                   "revenue7": sum(int(j.get("price") or 0) for j in done if _day(j.get("created_at")) >= d7),
+                   "revenue_today": sum(int(j.get("price") or 0) for j in done if _day(j.get("created_at")) == td),
+                   "ok_rate": round(100.0 * len(done) / len(jobs), 1) if jobs else 0}
+    jd = {d: 0 for d in days}
+    rv = {d: 0 for d in days}
+    for j in jobs:
+        d = _day(j.get("created_at"))
+        if d in jd:
+            jd[d] += 1
+            if j.get("status") == "done":
+                rv[d] += int(j.get("price") or 0)
+    out["jobs_daily"] = [jd[d] for d in days]
+    out["revenue_daily"] = [rv[d] for d in days]
+    kinds = {}
+    for j in jobs:
+        k = j.get("kind") or "?"
+        e = kinds.setdefault(k, {"kind": k, "count": 0, "done": 0, "sum": 0})
+        e["count"] += 1
+        if j.get("status") == "done":
+            e["done"] += 1
+            e["sum"] += int(j.get("price") or 0)
+    out["kinds"] = sorted(kinds.values(), key=lambda x: -x["count"])
+    ok = [p for p in pays if p.get("status") in ("approved", "paid")]
+    pd_ = {d: 0 for d in days}
+    for p in ok:
+        d = _day(p.get("created_at"))
+        if d in pd_:
+            pd_[d] += int(p.get("amount") or 0)
+    out["topup_daily"] = [pd_[d] for d in days]
+    out["pay"] = {"count": len(ok), "sum": sum(int(p.get("amount") or 0) for p in ok),
+                  "sum30": sum(int(p.get("amount") or 0) for p in ok if _day(p.get("created_at")) >= d30),
+                  "pending": sum(1 for p in pays if p.get("status") == "pending"),
+                  "rejected": sum(1 for p in pays if p.get("status") == "rejected")}
+    names = {u["telegram_id"]: (u.get("first_name") or ("@" + u["username"] if u.get("username") else str(u["telegram_id"])))
+             for u in users}
+    cnt = {}
+    for j in jobs:
+        e = cnt.setdefault(j.get("telegram_id"), [0, 0])
+        e[0] += 1
+        e[1] += int(j.get("price") or 0) if j.get("status") == "done" else 0
+    out["top_users"] = [{"id": k, "name": names.get(k, str(k)), "jobs": v[0], "sum": v[1]}
+                        for k, v in sorted(cnt.items(), key=lambda kv: -kv[1][0])[:8]]
+    out["failed"] = [{"kind": j.get("kind"), "error": (j.get("error") or "")[:120], "at": j.get("created_at")}
+                     for j in jobs if j.get("status") == "failed"][:8]
+    fn = CFG.get("stats_fn")
+    if fn:
+        try:
+            out["bot"] = fn()
+        except Exception:  # noqa: BLE001
+            log.warning("Bot statistikasi olinmadi", exc_info=True)
+    return out
 
 
 # ---------------------------------------------------------------- HTTP qatlami
@@ -773,7 +905,7 @@ class Handler(BaseHTTPRequestHandler):
             body = b""
             if method == "POST":
                 n = int(hdrs.get("content-length") or 0)
-                if n > (8_000_000 if path in ("/api/topup", "/api/jobs") else 20000):
+                if n > (21_000_000 if path in ("/api/xz/order", "/api/xz/quote") else 8_000_000 if path in ("/api/topup", "/api/jobs") else 20000):
                     return self._json(413, {"error": "So'rov juda katta"})
                 body = self.rfile.read(n) if n else b""
             ip = client_ip(hdrs, self.client_address[0])
