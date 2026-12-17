@@ -386,7 +386,7 @@ section[id]{scroll-margin-top:84px}
           <option value="amaliy">Amaliy ish</option>
           <option value="tezis">Tezis</option>
           <option value="prezentatsiya">Prezentatsiya</option>
-          <option value="konspekt">Qo'l konspekti (2 000 so'm)</option>
+          <option value="konspekt">Qo'l konspekti (2 000 so'mdan)</option>
           <option value="misol">Misol / masala yechish</option>
           <option value="kurs">Kurs ishi / loyiha</option>
           <option value="test">Savol va test</option>
@@ -894,7 +894,7 @@ var ORDER_KINDS = {
   amaliy: {label:"Amaliy ish", min:5, max:20, topicLabel:"Mavzu"},
   tezis: {label:"Tezis", min:3, max:10, topicLabel:"Mavzu"},
   prezentatsiya: {label:"Prezentatsiya", min:10, max:30, topicLabel:"Mavzu", paid:true},
-  konspekt: {label:"Qo'l konspekti", min:2, max:6, topicLabel:"Mavzu", flat:2000},
+  konspekt: {label:"Qo'l konspekti", min:2, max:150, topicLabel:"Mavzu", konsp:true},
   misol: {label:"Misol yechish", min:1, max:1, topicLabel:"Mavzu (masalan: Cho'zilish-siqilish)", nosize:true, single:true},
   kurs: {label:"Kurs ishi", min:1, max:1, topicLabel:"Mavzu", nosize:true, single:true},
   test: {label:"Savol va test", min:5, max:40, topicLabel:"Mavzu", unit:"savol"}
@@ -903,7 +903,7 @@ function paidPrice(n){ n = Number(n) || 0; return n < 10 ? 0 : n <= 11 ? 3000 : 
 function updateSizeHint(){
   var k = document.getElementById("orderKind").value, cfg = ORDER_KINDS[k] || ORDER_KINDS.referat;
   var hint = cfg.min + "–" + cfg.max + (cfg.unit ? " " + cfg.unit : "");
-  if(cfg.flat){ hint += " bet · narx: " + fmtMoney(cfg.flat) + " (hajmdan qat'i nazar)"; }
+  if(cfg.konsp){ var nn = Number(document.getElementById("orderSize").value || 0); hint += " bet · narx: " + fmtMoney(nn <= 6 ? 2000 : 2000 + (nn - 6) * 300) + " (6 betgacha 2 000, keyin har bet +300). Kitobdan konspekt va 150 betdan ko'p hajm botda (1000 betgacha)."; }
   else if(cfg.paid){ var pr = paidPrice(document.getElementById("orderSize").value); hint += pr ? " · narx: " + fmtMoney(pr) + " (bot balansidan)" : ""; }
   document.getElementById("sizeHint").textContent = hint;
 }
@@ -1134,7 +1134,7 @@ var CORE = [
   {kind:"kurs", icon:"kurs", title:"Kurs ishi va loyiha", text:"Hisob-kitobli, dasturlash yoki nazariy kurs ishi.", price:"60 000 so'mdan"},
   {kind:"misol", icon:"misol", title:"Misol yechish", text:"Matematika, fizika, informatika va boshqa fanlardan masala yechimi.", price:"8 000 so'mdan"},
   {kind:"test", icon:"test", title:"Savol va test", text:"Mavzu bo'yicha test yoki ochiq savollar, javoblar bilan.", price:"Savol soniga qarab"},
-  {kind:"konspekt", icon:"konspekt", title:"Qo'l konspekti", text:"Daftarga qo'lda yozilgandek chiroyli konspekt (PDF).", price:"2 000 so'm"}
+  {kind:"konspekt", icon:"konspekt", title:"Qo'l konspekti", text:"Daftarga qo'lda yozilgandek chiroyli konspekt (PDF).", price:"2 000 so'mdan"}
 ];
 var BOTONLY = [
   {icon:"pdf", title:"PDF vositalari", text:"PDF larni birlashtirish, ajratish, hajmini kamaytirish, PDF va Word o'zaro."},

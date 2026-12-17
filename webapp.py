@@ -40,7 +40,7 @@ CODE_TTL = 10 * 60
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
 JOB_KINDS = {"referat": (5, 25), "mustaqil": (10, 30), "amaliy": (5, 20),
-             "tezis": (3, 10), "prezentatsiya": (10, 30), "konspekt": (2, 6),
+             "tezis": (3, 10), "prezentatsiya": (10, 30), "konspekt": (2, 150),
              "misol": (1, 1), "kurs": (1, 1), "test": (5, 40)}
 SINGLE_KINDS = ("misol", "kurs")
 SOLVE_CODES = ("oliymat", "matqar", "nazmex", "fizika", "inform", "other")

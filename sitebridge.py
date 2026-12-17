@@ -279,7 +279,7 @@ async def _process(job):
     if is_custom:
         size = max(1, size or 1)
     elif is_kons:
-        size = max(2, min(6, size or 3))
+        size = max(2, min(150, size or 3))
     elif paid:
         size = max(10, min(30, size or 10))      # botdagi pullik ishlar 10–30
     order = ""
@@ -309,7 +309,8 @@ async def _process(job):
             if is_custom:
                 price = int(price_c)
             else:
-                price = int(_cfg["konspekt_price"]) if is_kons and _cfg.get("konspekt_price") else int(_cfg["price_for"](size))
+                price = (int(_cfg["konspekt_price"](size) if callable(_cfg["konspekt_price"]) else _cfg["konspekt_price"])
+                         if is_kons and _cfg.get("konspekt_price") else int(_cfg["price_for"](size)))
             order = _cfg["reserve"](uid, price, 1)
             if order is None:
                 try:
@@ -334,7 +335,7 @@ async def _process(job):
 
         path, _note = await asyncio.wait_for(
             asyncio.to_thread(_cfg["generate"], bot_kind, topic, info, size, lang),
-            kto if is_xz else KIND_TIMEOUT.get(bot_kind, JOB_TIMEOUT))
+            kto if is_xz else (900 + size * 8 if is_kons else KIND_TIMEOUT.get(bot_kind, JOB_TIMEOUT)))
         name = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(path))[:80] or "ish"
         ctype = ("application/zip" if name.lower().endswith(".zip") else
                  "application/pdf" if name.lower().endswith(".pdf") else

@@ -1,5 +1,5 @@
 // MaximusX service worker: sahifa qobig'ini keshlaydi; /api/ hech qachon keshlanmaydi.
-var CACHE = "maximusx-v12";
+var CACHE = "maximusx-v13";
 var SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 self.addEventListener("install", function(e){
   e.waitUntil(caches.open(CACHE).then(function(c){ return c.addAll(SHELL); }).then(function(){ return self.skipWaiting(); }));

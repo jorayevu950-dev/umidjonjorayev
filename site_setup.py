@@ -304,7 +304,7 @@ def install(B, application):
         price_for=B.payments.price_for, reserve=B.payments.reserve, settle=B.payments.settle,
         get_balance=B.payments.get_balance, active_orders=getattr(B, "_ACTIVE_ORDERS", None),
         send_file=send_file, send_text=send_text, notify_admin=notify_admin, log_work=log_work,
-        konspekt_price=__import__("konspekt").PRICE, quote=quote,
+        konspekt_price=__import__("konspekt").price_for, quote=quote,
         xz_timeout=__import__("xizmat").site_timeout,
         today_count=B.storage.today_count, daily_limit=int(B.config.DAILY_LIMIT))
 
