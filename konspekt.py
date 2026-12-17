@@ -340,6 +340,8 @@ def _paper(kind, rng, side="l", noise=True):
     if kind == "katak":
         for k in range(0, 43):
             x = int(round(k * CELL))
+            if side == "r":                        # orqa tomon: ko'zgudagi akslanish (ikki tomonlama chop etishda kataklar ustma-ust tushadi)
+                x = W - 1 - x
             d.line([(x, 0), (x, H)], fill=blue, width=1)
         for k in range(0, int(H / CELL) + 2):
             y = int(round(k * CELL))
@@ -350,8 +352,11 @@ def _paper(kind, rng, side="l", noise=True):
             d.line([(0, int(round(y))), (W, int(round(y)))], fill=blue, width=2)
             y += LINED
     red = (226, 104, 104)
-    mx = int(round(MARG)) if side == "l" else int(round(W - MARG))
-    d.line([(mx, 0), (mx, H)], fill=red, width=2)
+    if side == "l":
+        d.line([(int(round(MARG)), 0), (int(round(MARG)), H)], fill=red, width=2)
+    else:                                          # chap tomondagi chiziqning aniq akslanishi
+        mx = W - 1 - int(round(MARG))
+        d.line([(mx - 1, 0), (mx - 1, H)], fill=red, width=2)
     if not noise:
         return img
     arr = np.asarray(img).astype("int16")
@@ -545,7 +550,7 @@ def iter_pages(items, pages_cap, paper="katak", seed=None, cyr=False):
                 line += 1
             continue
         base = y0 + line * line_h + rng.uniform(-0.7, 0.7)
-        xmin = (MARG + 0.4 * CELL) if side == "l" else CELL
+        xmin = (MARG + 0.4 * CELL) if side == "l" else (W - MARG - 0.4 * CELL - maxw)   # orqa betda chap sahifaning aksi
         x0 = xmin + indent + rng.uniform(-1.2, 1.2)
         if kind == "t":
             tw = _width(text, size)
