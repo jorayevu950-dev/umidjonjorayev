@@ -279,7 +279,7 @@ async def _process(job):
     if is_custom:
         size = max(1, size or 1)
     elif is_kons:
-        size = max(2, min(150, size or 3))
+        size = max(1, min(1000, size or 3))
     elif paid:
         size = max(10, min(30, size or 10))      # botdagi pullik ishlar 10–30
     order = ""
@@ -345,12 +345,26 @@ async def _process(job):
         with open(path, "rb") as f:
             data = f.read()
         await asyncio.to_thread(upload, "jobs/%s/%s" % (jid, name), data, ctype)
-        await asyncio.to_thread(_set, jid, status="done", file_name=name, finished_at=_now())
+        extra = [x for x in (info.get("_parts") or []) if x and os.path.exists(x)]
+        names = [name]
+        for xp in extra:                      # katta konspekt: bir nechta PDF bo'lagi
+            xn = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(xp))[:80]
+            with open(xp, "rb") as xf:
+                await asyncio.to_thread(upload, "jobs/%s/%s" % (jid, xn), xf.read(), "application/pdf")
+            names.append(xn)
+        upd = dict(status="done", file_name=name, finished_at=_now())
+        if len(names) > 1:
+            m_ = dict(job.get("meta") or {})
+            m_["parts"] = names
+            upd["meta"] = m_
+        await asyncio.to_thread(lambda: _set(jid, **upd))
         delivered = 1
         fn = _cfg.get("send_file")
         if fn:
             try:
-                await fn(uid, path, "✅ Saytdan buyurtma qilgan ishingiz tayyor: %s" % topic[:120])
+                for i_, pp in enumerate([path] + extra, 1):
+                    await fn(uid, pp, "✅ Saytdan buyurtma qilgan ishingiz tayyor: %s%s" % (
+                        topic[:100], (" (%d/%d qism)" % (i_, len(extra) + 1)) if extra else ""))
             except Exception:  # noqa: BLE001
                 log.info("Faylni Telegramga yuborib bo'lmadi (sayt orqali yuklab olinadi)")
         if _cfg.get("log_work"):
@@ -379,11 +393,12 @@ async def _process(job):
                 _cfg["settle"](order, delivered)
             except Exception:  # noqa: BLE001
                 log.exception("Hisob-kitob xatosi: %s", order)
-        if path and os.path.exists(path):
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+        for pp in [path] + list(info.get("_parts") or []):
+            if pp and os.path.exists(pp):
+                try:
+                    os.remove(pp)
+                except OSError:
+                    pass
         _inflight.discard(jid)
         try:
             await asyncio.to_thread(sync_balance_of, uid)

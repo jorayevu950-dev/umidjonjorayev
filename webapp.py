@@ -40,7 +40,7 @@ CODE_TTL = 10 * 60
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
 JOB_KINDS = {"referat": (5, 25), "mustaqil": (10, 30), "amaliy": (5, 20),
-             "tezis": (3, 10), "prezentatsiya": (10, 30), "konspekt": (2, 150),
+             "tezis": (3, 10), "prezentatsiya": (10, 30), "konspekt": (1, 1000),
              "misol": (1, 1), "kurs": (1, 1), "test": (5, 40)}
 SINGLE_KINDS = ("misol", "kurs")
 SOLVE_CODES = ("oliymat", "matqar", "nazmex", "fizika", "inform", "other")
@@ -331,13 +331,17 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         tg = read_dl(str(qs.get("dl", "")), jid)
         if not tg:
             raise ApiError(401, "Havola eskirgan. Sahifadan qayta bosing.")
-        rows = sb("optimus_jobs", "GET", "?id=eq.%s&select=telegram_id,status,file_name" % jid)
+        rows = sb("optimus_jobs", "GET", "?id=eq.%s&select=telegram_id,status,file_name,meta" % jid)
         job = (rows or [None])[0]
         if not job or (job["telegram_id"] != tg and tg != CFG["admin_id"]):
             raise ApiError(404, "Topilmadi")
         if job.get("status") != "done":
             raise ApiError(400, "Fayl hali tayyor emas")
         name = job.get("file_name") or ""
+        parts_ = ((job.get("meta") or {}).get("parts") or []) if isinstance(job.get("meta"), dict) else []
+        pi = str(qs.get("p", ""))
+        if pi.isdigit() and int(pi) < len(parts_):
+            name = str(parts_[int(pi)])
         if not name or ".." in name or "/" in name:
             raise ApiError(404, "Fayl topilmadi")
         key = "/".join(q(p) for p in ("jobs", jid, name))
@@ -546,7 +550,7 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         return 200, {"job": (created or [None])[0], "price": price}
 
     if path == "/jobs" and method == "POST":
-        b = jbody(limit=8_000_000)
+        b = jbody(limit=21_000_000)
         kind = str(b.get("kind") or "")
         if kind not in JOB_KINDS:
             raise ApiError(400, "Noto'g'ri xizmat turi")
@@ -576,6 +580,23 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         meta = {k: (str(b.get(k) or "")[:100] or None) for k in ("student_name", "group_name", "subject")}
         if kind == "konspekt":
             meta["paper"] = "katak" if b.get("paper") == "katak" else "chiziq"
+            if b.get("book"):
+                try:
+                    braw = base64.b64decode(str(b.get("book")), validate=False)
+                except Exception:  # noqa: BLE001
+                    raise ApiError(400, "Kitob fayli o'qilmadi")
+                bname = str(b.get("book_name") or "kitob")[:150]
+                if len(braw) > 15 * 1024 * 1024:
+                    raise ApiError(413, "Kitob 15 MB dan oshmasin")
+                if not (bname.lower().endswith((".pdf", ".docx", ".txt")) or braw[:5] == b"%PDF-"):
+                    raise ApiError(400, "Kitob PDF, Word (.docx) yoki .txt bo'lsin")
+                up = CFG.get("upload_fn")
+                if not up:
+                    raise ApiError(503, "Fayl yuklash hozircha ishlamaydi")
+                bkey = "in/%d/%s.bin" % (tg, secrets.token_hex(8))
+                up(bkey, braw, "application/octet-stream")
+                meta.update(book_key=bkey, book_name=bname)
+                topics = topics[:1]
         if kind == "test":
             meta["mode"] = "ochiq" if b.get("mode") == "ochiq" else "test"
         if kind == "misol":
@@ -647,7 +668,7 @@ def handle_api(method, path, query, headers, body_bytes, ip):
 
     if path == "/jobs" and method == "GET":
         jobs = sb("optimus_jobs", "GET", "?telegram_id=eq.%d&select=id,kind,topic,size,status,price,error,"
-                  "result_text,file_name,created_at&order=created_at.desc&limit=100" % tg)
+                  "result_text,file_name,meta,created_at&order=created_at.desc&limit=100" % tg)
         return 200, {"jobs": jobs or []}
 
     m = re.fullmatch(r"/jobs/([^/]+)(?:/(download-link|retry))?", path)
@@ -662,7 +683,14 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         if action == "download-link" and method == "POST":
             if job.get("status") != "done" or not job.get("file_name"):
                 raise ApiError(400, "Fayl hali tayyor emas")
-            return 200, {"url": "/api/jobs/%s/download?dl=%s" % (jid, make_dl(jid, tg))}
+            pq = ""
+            try:
+                pn = int((jbody() or {}).get("part"))
+                if pn >= 0:
+                    pq = "&p=%d" % pn
+            except (TypeError, ValueError):
+                pass
+            return 200, {"url": "/api/jobs/%s/download?dl=%s%s" % (jid, make_dl(jid, tg), pq)}
         if action == "retry" and method == "POST":
             if job["telegram_id"] != tg:
                 raise ApiError(403, "Ruxsat yo'q")
@@ -905,7 +933,7 @@ class Handler(BaseHTTPRequestHandler):
             body = b""
             if method == "POST":
                 n = int(hdrs.get("content-length") or 0)
-                if n > (21_000_000 if path in ("/api/xz/order", "/api/xz/quote") else 8_000_000 if path in ("/api/topup", "/api/jobs") else 20000):
+                if n > (21_000_000 if path in ("/api/xz/order", "/api/xz/quote", "/api/jobs") else 8_000_000 if path in ("/api/topup",) else 20000):
                     return self._json(413, {"error": "So'rov juda katta"})
                 body = self.rfile.read(n) if n else b""
             ip = client_ip(hdrs, self.client_address[0])

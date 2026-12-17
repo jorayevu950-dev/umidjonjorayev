@@ -47,12 +47,22 @@ def install(B, application):
     def generate(kind, topic, info, size, lang):
         if kind == "konspekt":
             import konspekt
-            pdf, _n = konspekt.build(topic, (info or {}).get("fan") or "Fan", int(size or 3), lang or "uz",
-                                     (info or {}).get("paper") or "chiziq")
-            pth = os.path.join(B.config.OUT_DIR, "konspekt_%s.pdf" % datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
-            with open(pth, "wb") as fh:
-                fh.write(pdf)
-            return pth, ""
+            m = (info or {}).get("_meta") or {}
+            book = None
+            if m.get("book_key"):
+                book = konspekt.book_text(_stor_get(m["book_key"]), m.get("book_name") or "kitob.pdf")
+            parts = konspekt.build_parts(topic, (info or {}).get("fan") or topic or "Fan", int(size or 3), lang or "uz",
+                                         (info or {}).get("paper") or "chiziq", book)
+            stamp_ = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+            paths = []
+            for i_, (pdf, _n) in enumerate(parts, 1):
+                pth = os.path.join(B.config.OUT_DIR, "konspekt_%s%s.pdf" % (stamp_, "" if len(parts) == 1 else "_%d" % i_))
+                with open(pth, "wb") as fh:
+                    fh.write(pdf)
+                paths.append(pth)
+            if info is not None:
+                info["_parts"] = paths[1:]
+            return paths[0], ""
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S") + "_site%d" % (int(time.time() * 1000) % 100000)
         B.ai_engine.progress_new()
         B.ai_engine.progress_reset("reja va bo'limlar tuzilmoqda")
@@ -289,6 +299,8 @@ def install(B, application):
     def generate(kind, topic, info, size, lang):      # noqa: F811
         if kind.startswith("xz_"):
             return gen_xz(kind, info), ""
+        if kind == "konspekt":
+            return _gen_doc(kind, topic, info, size, lang)
         if kind == "misol":
             return gen_misol(topic, info, lang), ""
         if kind == "kurs":

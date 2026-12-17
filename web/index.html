@@ -445,6 +445,18 @@ section[id]{scroll-margin-top:84px}
         </label>
         <p class="muted">Tayyorlash 8–15 daqiqa. Natija Word fayl (IT bo'lsa ZIP). Chizmali (DXF) kurs ishi hozircha faqat botda.</p>
       </div></div>
+      <div id="konspRows" class="hidden"><div style="display:grid;gap:12px">
+        <label style="font-weight:700;font-size:14px">Konspekt nimadan tuzilsin?
+          <select id="konspSrc" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
+            <option value="topic">Mavzu bo'yicha</option>
+            <option value="book">Kitobdan (fayl yuklayman)</option>
+          </select>
+        </label>
+        <label id="konspBookRow" class="hidden" style="font-weight:700;font-size:14px">Kitob fayli <span class="muted">(PDF, Word yoki .txt, 15 MB gacha)</span>
+          <input id="konspBook" type="file" accept=".pdf,.docx,.txt" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
+        </label>
+        <p class="muted">Katakli daftar 5 mm katak, A4 o'lchamida (1:1). Skan qilingan (rasm) PDF ni o'qib bo'lmaydi.</p>
+      </div></div>
       <div id="testRows" class="hidden"><div style="display:grid;gap:12px">
         <label style="font-weight:700;font-size:14px">Turi
           <select id="testMode" style="display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font-size:15px">
@@ -663,7 +675,9 @@ async function loadWorks(){
         var lbl = kindLabel(j.kind);
         var st = j.status === "done" ? "<span class='pill ok'>Tayyor</span>" : j.status === "working" ? "<span class='pill wait'>Yasalmoqda</span>" : j.status === "failed" ? "<span class='pill bad'>Xato</span>" : j.status === "need_payment" ? "<span class='pill bad'>To'lov kerak</span>" : "<span class='pill wait'>Navbatda</span>";
         var act = "";
-        if(j.status === "done" && j.file_name) act = "<button type='button' class='go dlbtn' data-id='" + esc(j.id) + "'>Yuklab olish ↓</button>";
+        var pts = (j.meta && j.meta.parts) || [];
+        if(j.status === "done" && pts.length > 1) act = pts.map(function(_n, i){ return "<button type='button' class='go dlbtn' data-id='" + esc(j.id) + "' data-part='" + i + "'>" + (i + 1) + "-qism ↓</button>"; }).join(" ");
+        else if(j.status === "done" && j.file_name) act = "<button type='button' class='go dlbtn' data-id='" + esc(j.id) + "'>Yuklab olish ↓</button>";
         else if(j.status === "done" && j.result_text) act = "<details><summary class='go' style='cursor:pointer'>Natijani ko'rish</summary><pre style='white-space:pre-wrap;font-size:13px;margin-top:8px'>" + esc(j.result_text) + "</pre></details>";
         else if(j.status === "need_payment") act = "<span class='muted'>" + esc(j.error || "Balans yetarli emas") + "</span> <button type='button' class='go retrybtn' data-id='" + esc(j.id) + "'>Qayta urinish</button>";
         else if(j.status === "failed") act = "<span class='muted'>" + esc(j.error || "Xato bo'ldi") + "</span> <button type='button' class='go retrybtn' data-id='" + esc(j.id) + "'>Qayta urinish</button>";
@@ -894,7 +908,7 @@ var ORDER_KINDS = {
   amaliy: {label:"Amaliy ish", min:5, max:20, topicLabel:"Mavzu"},
   tezis: {label:"Tezis", min:3, max:10, topicLabel:"Mavzu"},
   prezentatsiya: {label:"Prezentatsiya", min:10, max:30, topicLabel:"Mavzu", paid:true},
-  konspekt: {label:"Qo'l konspekti", min:2, max:150, topicLabel:"Mavzu", konsp:true},
+  konspekt: {label:"Qo'l konspekti", min:1, max:1000, topicLabel:"Mavzu", konsp:true},
   misol: {label:"Misol yechish", min:1, max:1, topicLabel:"Mavzu (masalan: Cho'zilish-siqilish)", nosize:true, single:true},
   kurs: {label:"Kurs ishi", min:1, max:1, topicLabel:"Mavzu", nosize:true, single:true},
   test: {label:"Savol va test", min:5, max:40, topicLabel:"Mavzu", unit:"savol"}
@@ -903,7 +917,7 @@ function paidPrice(n){ n = Number(n) || 0; return n < 10 ? 0 : n <= 11 ? 3000 : 
 function updateSizeHint(){
   var k = document.getElementById("orderKind").value, cfg = ORDER_KINDS[k] || ORDER_KINDS.referat;
   var hint = cfg.min + "–" + cfg.max + (cfg.unit ? " " + cfg.unit : "");
-  if(cfg.konsp){ var nn = Number(document.getElementById("orderSize").value || 0); hint += " bet · narx: " + fmtMoney(nn <= 6 ? 2000 : 2000 + (nn - 6) * 300) + " (6 betgacha 2 000, keyin har bet +300). Kitobdan konspekt va 150 betdan ko'p hajm botda (1000 betgacha)."; }
+  if(cfg.konsp){ var nn = Number(document.getElementById("orderSize").value || 0); hint += " bet · narx: " + fmtMoney(nn <= 6 ? 2000 : 2000 + (nn - 6) * 300) + " (6 betgacha 2 000, keyin har bet +300). Eng ko'pi 1000 bet; katta hajm bir nechta PDF bo'lib chiqadi."; }
   else if(cfg.paid){ var pr = paidPrice(document.getElementById("orderSize").value); hint += pr ? " · narx: " + fmtMoney(pr) + " (bot balansidan)" : ""; }
   document.getElementById("sizeHint").textContent = hint;
 }
@@ -944,7 +958,7 @@ function syncOrderKind(){
   document.getElementById("topicLabel").textContent = cfg.topicLabel;
   var sizeRow = document.getElementById("sizeRow");
   if(cfg.nosize) sizeRow.classList.add("hidden"); else sizeRow.classList.remove("hidden");
-  [["solveRows","misol"],["kursRows","kurs"],["testRows","test"]].forEach(function(p){
+  [["solveRows","misol"],["kursRows","kurs"],["testRows","test"],["konspRows","konspekt"]].forEach(function(p){
     var el = document.getElementById(p[0]); if(el){ if(k === p[1]) el.classList.remove("hidden"); else el.classList.add("hidden"); }
   });
   var tp = document.getElementById("orderTopic"); tp.rows = cfg.single ? 2 : 4;
@@ -973,6 +987,11 @@ function readPhoto(file){
 }
 document.getElementById("orderSize").addEventListener("input", function(){ updateSizeHint(); });
 document.getElementById("orderKind").addEventListener("change", syncOrderKind);
+document.getElementById("konspSrc").addEventListener("change", function(){
+  var b = this.value === "book";
+  document.getElementById("konspBookRow").classList.toggle("hidden", !b);
+  document.getElementById("orderTopic").closest("label").classList.toggle("hidden", b);
+});
 syncOrderKind();
 document.querySelectorAll(".order-link").forEach(function(a){
   a.addEventListener("click", function(){
@@ -988,6 +1007,13 @@ document.getElementById("orderSubmit").addEventListener("click", async function(
   }
   var kind = document.getElementById("orderKind").value;
   var raw = document.getElementById("orderTopic").value;
+  var konBook = (kind === "konspekt" && document.getElementById("konspSrc").value === "book");
+  if(konBook){
+    var bf = document.getElementById("konspBook").files[0];
+    if(!bf){ document.getElementById("orderMsg").textContent = "Kitob faylini tanlang."; return; }
+    raw = bf.name.replace(/\.(pdf|docx|txt)$/i, "").replace(/_/g, " ").trim() || "Kitob konspekti";
+    if(raw.length < 3) raw = "Kitob konspekti " + raw;
+  }
   var topics = raw.split(/\n+/).map(function(x){ return x.replace(/^\s*\d+[\.\)]\s*/, "").trim(); }).filter(function(x){ return x.length > 0; });
   if(!topics.length || topics.some(function(x){ return x.length < 3; })){ document.getElementById("orderMsg").textContent = "Mavzuni yozing (har biri kamida 3 belgi)."; return; }
   var scfg = ORDER_KINDS[kind] || {};
@@ -1012,6 +1038,10 @@ document.getElementById("orderSubmit").addEventListener("click", async function(
       if(extra.sample.length > 0 && extra.sample.length < 20){ document.getElementById("orderMsg").textContent = "Namuna juda qisqa. To'liqroq yozing yoki bo'sh qoldiring."; return; }
     } else if(kind === "test"){
       extra.mode = document.getElementById("testMode").value;
+    } else if(konBook){
+      var bf2 = document.getElementById("konspBook").files[0];
+      if(bf2.size > 15 * 1024 * 1024){ document.getElementById("orderMsg").textContent = "Kitob 15 MB dan oshmasin."; return; }
+      extra.book = await fileToB64(bf2); extra.book_name = bf2.name;
     }
     var res = await api("/jobs", {method:"POST", body:Object.assign({
       kind: kind, topics: topics,
@@ -1033,7 +1063,7 @@ document.addEventListener("click", async function(ev){
   var t = ev.target;
   if(!t || !t.classList) return;
   if(t.classList.contains("dlbtn")){
-    try{ var d = await api("/jobs/" + encodeURIComponent(t.dataset.id) + "/download-link", {method:"POST", body:{}}); window.location.href = d.url; }
+    try{ var d = await api("/jobs/" + encodeURIComponent(t.dataset.id) + "/download-link", {method:"POST", body: (t.dataset.part !== undefined ? {part: Number(t.dataset.part)} : {})}); window.location.href = d.url; }
     catch(e){ alert(e.message); }
   } else if(t.classList.contains("mfdl")){
     try{ var d2 = await api("/myfiles/" + encodeURIComponent(t.dataset.id) + "/download-link", {method:"POST", body:{}}); window.location.href = d2.url; }
