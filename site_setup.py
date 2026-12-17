@@ -282,7 +282,8 @@ def install(B, application):
         price_for=B.payments.price_for, reserve=B.payments.reserve, settle=B.payments.settle,
         get_balance=B.payments.get_balance, active_orders=getattr(B, "_ACTIVE_ORDERS", None),
         send_file=send_file, send_text=send_text, notify_admin=notify_admin, log_work=log_work,
-        konspekt_price=__import__("konspekt").PRICE, quote=quote)
+        konspekt_price=__import__("konspekt").PRICE, quote=quote,
+        today_count=B.storage.today_count, daily_limit=int(B.config.DAILY_LIMIT))
 
     # ------------------------------------------------------------------ saytga kirish tasdiqlash
     async def login_start(update, context):

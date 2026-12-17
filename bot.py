@@ -402,6 +402,10 @@ def bottom_menu():
 def extra_menu():
     """🧰 Qo'shimcha xizmatlar pastki menyusi."""
     labels = [lbl for lbl in EXTRA_LABELS if lbl in BOTTOM_LABELS and lbl not in FILE_LABELS and lbl != _BACK_EXTRA]
+    # xizmat.py dagi «qoshimcha» guruhi (Tarjima, Matnni qayta yozish ...) — «Savol va test» dan keyin
+    extra_svc = [x for x in xizmat.EXTRA_SVC_LABELS if x not in labels]
+    pos = labels.index("📝 Savol va test") + 1 if "📝 Savol va test" in labels else len(labels)
+    labels = labels[:pos] + extra_svc + labels[pos:]
     rows = []
     for i in range(0, len(labels), 2):
         rows.append([KeyboardButton(lbl) for lbl in labels[i:i + 2]])
@@ -4385,6 +4389,15 @@ def main():
                 "log_work": lambda uid, kind, topic, fname: storage.log_work(uid, kind, topic, fname)})
         except Exception:  # noqa: BLE001
             log.exception("Maktab/o'qituvchi xizmatlarini ulab bo'lmadi")
+
+        try:
+            import menusync
+            menusync.install(application, {
+                "menus": {"main": bottom_menu, "extra": extra_menu, "files": files_menu,
+                          "maktab": xizmat.maktab_menu, "oqituvchi": xizmat.oqituvchi_menu},
+                "track": _CUR_UID})
+        except Exception:  # noqa: BLE001
+            log.exception("Menyu avto-yangilanishini ulab bo'lmadi")
 
         try:
             import konspekt

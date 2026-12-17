@@ -520,6 +520,15 @@ async function api(path, opts){
   if(!res.ok) throw new Error(data.error || ("Xato: " + res.status));
   return data;
 }
+function refreshMe(){
+  if(!session) return;
+  api("/me").then(function(d){
+    var u = d.user || {};
+    var nm = u.first_name || ("@" + (u.username || ""));
+    document.getElementById("userName").textContent = nm + " · " + (d.is_admin ? "♾ Cheksiz" : ("💰 " + fmtMoney(u.balance)));
+  }).catch(function(){});
+}
+setInterval(function(){ if(session && !document.hidden) refreshMe(); }, 20000);
 function showLoggedIn(user, isAdmin){
   document.getElementById("authPanel").classList.add("hidden");
   document.getElementById("myPanel").classList.remove("hidden");
@@ -558,6 +567,7 @@ async function loadFiles(){
 }
 var worksTimer = null;
 async function loadWorks(){
+  refreshMe();
   var el = document.getElementById("worksList");
   try{
     var jobs = [];

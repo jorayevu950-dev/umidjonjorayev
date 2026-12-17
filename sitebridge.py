@@ -33,7 +33,7 @@ PARALLEL = max(1, int(os.environ.get("SITE_JOBS_PARALLEL") or 2))
 JOB_TIMEOUT = 480           # bitta ish uchun eng ko'p vaqt (soniya)
 STUCK_MINUTES = 25
 
-_cfg = {"generate": None, "is_free": None, "paid_kinds": (), "price_for": None,
+_cfg = {"today_count": None, "daily_limit": 0, "generate": None, "is_free": None, "paid_kinds": (), "price_for": None,
         "active_orders": None, "send_file": None, "send_text": None, "notify_admin": None,
         "log_work": None}
 _inflight = set()
@@ -284,6 +284,17 @@ async def _process(job):
     price = 0
     delivered = 0
     path = None
+    # Bepul turlar (referat, amaliy, tezis...): botdagi kabi kunlik limit
+    if not paid and not free and _cfg.get("today_count") and _cfg.get("daily_limit"):
+        try:
+            used = int(await asyncio.to_thread(_cfg["today_count"], uid))
+        except Exception:  # noqa: BLE001
+            used = 0
+        if used >= int(_cfg["daily_limit"]):
+            msg = "Bugungi bepul limit tugadi (%d ta). Ertaga urinib ko'ring yoki pullik xizmatdan foydalaning." % int(_cfg["daily_limit"])
+            await asyncio.to_thread(_set, jid, status="failed", finished_at=_now(), error=msg)
+            _inflight.discard(jid)
+            return
     try:
         if is_custom:
             if not _cfg.get("quote"):
@@ -313,6 +324,10 @@ async def _process(job):
                 return
             if _cfg.get("active_orders") is not None and order:
                 _cfg["active_orders"].add(order)
+            try:
+                await asyncio.to_thread(sync_balance_of, uid)      # sayt balansi darhol kamaysin
+            except Exception:  # noqa: BLE001
+                pass
         await asyncio.to_thread(_set, jid, price=price, order_id=order or None, size=size)
 
         path, _note = await asyncio.wait_for(

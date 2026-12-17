@@ -353,7 +353,7 @@ SERVICES = {
                ("lang",)],
         price=lambda v: _env("XIZMAT_TEZIS", 6000)),
     "tarjima": dict(
-        label="🌐 Tarjima", group="ikkala", title="Tarjima",
+        label="🌐 Tarjima", group="qoshimcha", title="Tarjima",
         about="Matn yoki Word faylni o'zbek (lotin, yangi alifbo, kirill), rus va ingliz tillariga tarjima qiladi. Manba tili o'zi aniqlanadi.",
         steps=[("t", "topic", "🌐 Tarjima qilinadigan <b>matnni yozing</b> yoki <b>Word (.docx) / .txt fayl</b> yuboring.\n"
                 "Hajmi 40 varoqqacha (taxminan 70 000 belgi).", 10, MAX_TR_CHARS),
@@ -361,7 +361,7 @@ SERVICES = {
         price=lambda v: _tr_price(v),
         timeout=3600, wait="2–15 daqiqa (hajmga qarab)"),
     "unik": dict(
-        label="♻️ Matnni qayta yozish", group="ikkala", title="Qayta yozilgan matn",
+        label="♻️ Matnni qayta yozish", group="qoshimcha", title="Qayta yozilgan matn",
         about="Tayyor matningizni mazmunini saqlab, o'z so'zlarimiz bilan qayta yozib beradi (unikallik oshadi).",
         steps=[("t", "topic", "♻️ Qayta yozilishi kerak bo'lgan <b>matnni</b> shu yerga yuboring (200–3500 belgi).\n"
                 "Uzunroq matnni qismlarga bo'lib, har birini alohida buyurtma qiling.", 200, 3500),
@@ -373,8 +373,10 @@ SERVICES = {
         steps=[("t", "topic", "🔤 Maqola <b>mavzusini yoki qisqacha mazmunini</b> yozing.", 5, 2500)],
         price=lambda v: _env("XIZMAT_ANNOT", 2000)),
 }
-MAKTAB_KEYS = [k for k, s in SERVICES.items() if s["group"] in ("maktab", "ikkala")]
-OQ_KEYS = [k for k, s in SERVICES.items() if s["group"] in ("oqituvchi", "ikkala")]
+MAKTAB_KEYS = [k for k, s in SERVICES.items() if s["group"] == "maktab"]
+OQ_KEYS = [k for k, s in SERVICES.items() if s["group"] == "oqituvchi"]
+EXTRA_KEYS = [k for k, s in SERVICES.items() if s["group"] == "qoshimcha"]
+EXTRA_SVC_LABELS = [SERVICES[k]["label"] for k in EXTRA_KEYS]
 BY_LABEL = {s["label"]: k for k, s in SERVICES.items()}
 ALL_LABELS = [MAKTAB_LABEL, OQ_LABEL] + [s["label"] for s in SERVICES.values()]
 
@@ -388,13 +390,13 @@ def _kb_rows(labels):
 
 
 def maktab_menu():
-    labels = [SERVICES[k]["label"] for k in MAKTAB_KEYS] + [SHORT_SOLVE, SHORT_PREZ, SHORT_QUIZ, BACK_LABEL]
+    labels = [SERVICES[k]["label"] for k in MAKTAB_KEYS] + [BACK_LABEL]
     return ReplyKeyboardMarkup(_kb_rows(labels), resize_keyboard=True, is_persistent=True,
                                input_field_placeholder="Xizmatni tanlang...")
 
 
 def oqituvchi_menu():
-    labels = [SERVICES[k]["label"] for k in OQ_KEYS] + [SHORT_PREZ, SHORT_QUIZ, SHORT_OBY, BACK_LABEL]
+    labels = [SERVICES[k]["label"] for k in OQ_KEYS] + [BACK_LABEL]
     return ReplyKeyboardMarkup(_kb_rows(labels), resize_keyboard=True, is_persistent=True,
                                input_field_placeholder="Xizmatni tanlang...")
 
@@ -406,12 +408,7 @@ def menu_text(group):
     for k in keys:
         s = SERVICES[k]
         lines.append("%s — %s" % (s["label"], s["about"]))
-    if group == "maktab":
-        lines += [SHORT_SOLVE + " — uy vazifasi, misol va masalalar", SHORT_PREZ + " — slaydlar",
-                  SHORT_QUIZ + " — mashq testlari (javoblari bilan)"]
-    else:
-        lines += [SHORT_PREZ + " — ma'ruza uchun slaydlar", SHORT_QUIZ + " — test va nazorat savollari",
-                  SHORT_OBY + " — obyektivka"]
+    lines += ["ℹ️ Prezentatsiya, misol yechish, tarjima, savol-javob va obyektivka — asosiy menyu va «🧰 Qo'shimcha xizmatlar» bo'limida."]
     lines += ["", "Kerakli xizmatni tanlang 👇"]
     return "\n".join(lines)
 
