@@ -32,6 +32,9 @@ SHORT_OBY = "📋 Obyektivka"
 LANGS = {"uz": "🇺🇿 O'zbekcha", "ru": "🇷🇺 Русский", "uzc": "🇺🇿 Ўзбекча (кирилл)", "uzn": "🇺🇿 Yangi alifbo"}
 LANG_TXT = {"uz": "O'zbek tilida (lotin yozuvi) yoz.", "uzc": "O'zbek tilida (lotin yozuvi) yoz.",
             "uzn": "O'zbek tilida (lotin yozuvi) yoz.", "ru": "Пиши на русском языке."}
+CHARS_PER_PAGE = 1800
+MAX_TR_CHARS = 75000          # ~40 varoq
+MAX_TR_PAGES = 40
 NOTE_REF = "Eslatma: adabiyotlar ro'yxatini ishlatishdan oldin tekshirib oling."
 
 
@@ -353,11 +356,10 @@ SERVICES = {
         label="🌐 Tarjima", group="ikkala", title="Tarjima",
         about="Matn yoki Word faylni o'zbek (lotin, yangi alifbo, kirill), rus va ingliz tillariga tarjima qiladi. Manba tili o'zi aniqlanadi.",
         steps=[("t", "topic", "🌐 Tarjima qilinadigan <b>matnni yozing</b> yoki <b>Word (.docx) / .txt fayl</b> yuboring.\n"
-                "Hajmi 15 000 belgigacha.", 10, 15000),
+                "Hajmi 40 varoqqacha (taxminan 70 000 belgi).", 10, MAX_TR_CHARS),
                ("c", "to", "🎯 Qaysi tilga tarjima qilinsin?", [("🇺🇿 O'zbekcha (lotin)", "uz"), ("🇺🇿 Yangi alifbo", "uzn"), ("🇺🇿 Ўзбекча (кирилл)", "uzc"), ("🇷🇺 Русский", "ru"), ("🇬🇧 English", "en")])],
-        price=lambda v: (_env("XIZMAT_TARJIMA_1", 3000) if len(v.get("topic") or "") <= 3500 else
-                         _env("XIZMAT_TARJIMA_2", 6000) if len(v.get("topic") or "") <= 8000 else _env("XIZMAT_TARJIMA_3", 10000)),
-        timeout=900, wait="1–4 daqiqa"),
+        price=lambda v: _tr_price(v),
+        timeout=3600, wait="2–15 daqiqa (hajmga qarab)"),
     "unik": dict(
         label="♻️ Matnni qayta yozish", group="ikkala", title="Qayta yozilgan matn",
         about="Tayyor matningizni mazmunini saqlab, o'z so'zlarimiz bilan qayta yozib beradi (unikallik oshadi).",
@@ -654,6 +656,28 @@ def gen_tezis(v):
             "adabiyot": [_str(x) for x in _list(d.get("adabiyot")) if _str(x)]}
 
 
+
+
+def _tr_pages(v):
+    """Hujjat hajmi (varoq): Word fayldagi sahifa soni, bo'lmasa belgilar soniga qarab."""
+    pg = v.get("_pg")
+    if isinstance(pg, int) and pg > 0:
+        return pg
+    return max(1, -(-len(v.get("topic") or "") // CHARS_PER_PAGE))
+
+
+def _tr_price(v):
+    n = len(v.get("topic") or "")
+    p = _tr_pages(v)
+    if v.get("_pg") is None and n <= 3500:
+        return _env("XIZMAT_TARJIMA_1", 3000)          # qisqa matn (2 varoqgacha)
+    if p <= 10:
+        return _env("XIZMAT_TARJIMA_2", 5000)
+    if p <= 15:
+        return _env("XIZMAT_TARJIMA_3", 8000)
+    return _env("XIZMAT_TARJIMA_4", 12000)
+
+
 TO_NAME = {"uz": "o'zbek tili (lotin yozuvi)", "uzn": "o'zbek tili (lotin yozuvi)", "uzc": "o'zbek tili (lotin yozuvi)",
            "ru": "rus tili", "en": "ingliz tili"}
 
@@ -702,7 +726,7 @@ def gen_tarjima(v):
     to = v.get("to", "uz")
     src = v["topic"].strip()
     chunks = _chunks(src)
-    with ThreadPoolExecutor(max_workers=4) as ex:
+    with ThreadPoolExecutor(max_workers=6) as ex:
         outs = list(ex.map(lambda c: _tr_one(c, to), chunks))
     text = "\n".join(outs)
     if to in ("uzc", "uzn"):
@@ -1092,6 +1116,8 @@ def _summary(st):
              "daraja": "Daraja", "fan1": "1-fan", "fan2": "2-fan", "level": "Qiyinlik"}
     lv = {"oddiy": "oddiy", "dtm": "DTM darajasi", "qiyin": "qiyin"}
     for k, val in v.items():
+        if k.startswith("_"):
+            continue
         if k == "lang":
             lines.append("Til: %s" % ({"uz": "🇺🇿 O'zbekcha", "ru": "🇷🇺 Русский"}.get(val) or LANGS.get(val, val)))
         elif k in ("fan", "fan1", "fan2") and val in SUBJ:
@@ -1108,6 +1134,8 @@ def _summary(st):
             if len(sv) > 300:
                 sv = sv[:300] + "… (jami %d belgi)" % len(sv)
             lines.append("%s: %s" % (names.get(k, k), html.escape(sv)))
+    if key == "tarjima":
+        lines.append("Hajmi: taxminan %d varoq" % _tr_pages(v))
     return "\n".join(lines)
 
 
@@ -1208,11 +1236,11 @@ async def _quiz_cb(update, context, arg):
 
 
 async def _read_doc(msg):
-    """Word (.docx) yoki .txt fayldan matn o'qish (Tarjima uchun)."""
+    """Word (.docx) yoki .txt fayldan matn o'qish (Tarjima uchun). (matn, varoq soni yoki None)"""
     d = msg.document
     name = (d.file_name or "").lower()
-    if d.file_size and d.file_size > 3 * 1024 * 1024:
-        raise ValueError("Fayl juda katta (3 MB gacha).")
+    if d.file_size and d.file_size > 15 * 1024 * 1024:
+        raise ValueError("Fayl juda katta (15 MB gacha).")
     if not name.endswith((".docx", ".txt")):
         raise ValueError("Faqat Word (.docx) yoki .txt fayl qabul qilinadi.")
     f = await d.get_file()
@@ -1220,9 +1248,25 @@ async def _read_doc(msg):
     text = _extract_text(raw, name)
     if len(text.strip()) < 10:
         raise ValueError("Fayldan matn o'qib bo'lmadi.")
-    if len(text) > 15000:
-        raise ValueError("Matn juda uzun (%d belgi). 15 000 belgigacha qismlarga bo'lib yuboring." % len(text))
-    return text.strip()
+    pages = _docx_pages(raw) if name.endswith(".docx") else None
+    est = -(-len(text) // CHARS_PER_PAGE)
+    if len(text) > MAX_TR_CHARS or (pages or 0) > MAX_TR_PAGES:
+        raise ValueError("Hujjat juda katta (taxminan %d varoq). 40 varoqgacha qismlarga bo'lib yuboring." % max(pages or 0, est))
+    # Word bo'lmagan dasturlar sahifa sonini noto'g'ri yozishi mumkin: matn hajmidan ham hisoblab, kattasini olamiz
+    pages = max(pages or 0, -(-len(text) // 2500))
+    return text.strip(), pages
+
+
+def _docx_pages(raw):
+    """Word faylining docProps/app.xml dagi sahifalar soni (bo'lmasa None)."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            xml = z.read("docProps/app.xml").decode("utf-8", "ignore")
+        m = re.search(r"<Pages>(\d+)</Pages>", xml)
+        return int(m.group(1)) if m and int(m.group(1)) > 0 else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _extract_text(raw, name):
@@ -1288,7 +1332,8 @@ class Flow:
         step = _steps(st["svc"])[st["i"]]
         if msg.document and step[0] == "t" and st["svc"] == "tarjima":
             try:
-                text = await _read_doc(msg)
+                text, pg = await _read_doc(msg)
+                st["v"]["_pg"] = pg
             except ValueError as exc:
                 await msg.reply_text("❌ %s" % exc)
                 raise ApplicationHandlerStop
@@ -1298,6 +1343,8 @@ class Flow:
         if len(text) < step[3]:
             await msg.reply_text("Biroz to'liqroq yozing.")
             raise ApplicationHandlerStop
+        if not msg.document:
+            st["v"].pop("_pg", None)
         st["v"][step[1]] = text[:step[4]]
         await self._next(msg, st, context)
         raise ApplicationHandlerStop
