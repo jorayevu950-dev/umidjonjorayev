@@ -96,7 +96,7 @@ def post_text(pct, until):
             "Masalan, 10 000 so'm to'ldirsangiz, hisobingizga <b>%s so'm</b> tushadi.\n\n"
             "⏳ Aksiya %s gacha amal qiladi.\n\n🤖 Botga o'tish: %s"
             % (pct, _fmt(10000 + 10000 * pct // 100), until.strftime("%d.%m.%Y"),
-               os.environ.get("BOT_URL", "t.me/samostayatelnayabot")))
+               os.environ.get("BOT_URL", "t.me/Maximus_Xbot")))
 
 
 async def announce(bot, pct, until):

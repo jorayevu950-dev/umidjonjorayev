@@ -67,7 +67,7 @@ def theme_list():
         return []
 
 
-CFG = {"secret": "", "bot_token": "", "admin_id": 0, "bot_username": "samostayatelnayabot", "public_url": "",
+CFG = {"secret": "", "bot_token": "", "admin_id": 0, "bot_username": "Maximus_Xbot", "public_url": "",
        "topup_fn": None, "decide_fn": None, "payinfo_fn": None, "income_fn": None}
 MAX_UPLOAD = 5 * 1024 * 1024
 
