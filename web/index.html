@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="uz">
 <head>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#5b21b6">
@@ -1372,6 +1373,18 @@ document.addEventListener("click", function(e){ if(e.target && e.target.id === "
 setInterval(function(){ var t = document.querySelector('.tab.active'); if(ME.admin && !document.hidden && t && t.dataset.tab === 'analytics') loadAdmin('analytics'); }, 60000);
 loadXz();
 (function init(){
+  var tw = window.Telegram && Telegram.WebApp;
+  if(tw && tw.initData){
+    try{ tw.ready(); tw.expand(); }catch(e){}
+    fetch(API + "/auth/webapp", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({initData: tw.initData})})
+      .then(function(r){ return r.json().then(function(d){ if(!r.ok) throw new Error(d.error || "xato"); return d; }); })
+      .then(function(d){
+        session = d.token; try{ localStorage.setItem("optimus_session", session); }catch(e){}
+        showLoggedIn(d.user, d.is_admin); loadWorks(); loadFiles();
+        if(d.is_admin) loadAdmin("analytics");
+      }).catch(function(){});
+    return;
+  }
   if(session){
     api("/me").then(function(d){
       showLoggedIn(d.user, d.is_admin);

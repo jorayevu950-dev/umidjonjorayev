@@ -303,6 +303,28 @@ def handle_api(method, path, query, headers, body_bytes, ip):
                     raise
         raise ApiError(500, "Kod yaratilmadi")
 
+    # ---- Telegram Mini App ichidan avtomatik kirish (initData imzosi tekshiriladi)
+    if path == "/auth/webapp" and method == "POST":
+        init = str((jbody() or {}).get("initData") or "")
+        if not init or not CFG.get("bot_token"):
+            raise ApiError(400, "Noto'g'ri so'rov")
+        pairs = dict(urllib.parse.parse_qsl(init, keep_blank_values=True))
+        got = pairs.pop("hash", "")
+        check = "\n".join("%s=%s" % (k, pairs[k]) for k in sorted(pairs))
+        skey = hmac.new(b"WebAppData", CFG["bot_token"].encode(), hashlib.sha256).digest()
+        calc = hmac.new(skey, check.encode(), hashlib.sha256).hexdigest()
+        if not got or not safe_eq(calc, got):
+            raise ApiError(403, "Telegram imzosi noto'g'ri")
+        try:
+            if time.time() - int(pairs.get("auth_date", "0")) > 86400:
+                raise ApiError(403, "Seans eskirgan, botdan qayta oching")
+            tg = int(json.loads(pairs.get("user", "{}")).get("id"))
+        except (ValueError, TypeError):
+            raise ApiError(400, "Noto'g'ri so'rov")
+        users = sb("optimus_users", "GET", "?telegram_id=eq.%d&select=%s" % (tg, PUBLIC_USER))
+        u = (users or [{"telegram_id": tg}])[0]
+        return 200, {"token": make_token(tg), "user": public_user(u), "is_admin": tg == CFG["admin_id"]}
+
     # ---- kod tasdiqlandimi
     if path == "/auth/status" and method == "GET":
         code, poll = str(qs.get("code", "")), str(qs.get("poll", ""))

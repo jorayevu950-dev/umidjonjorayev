@@ -4318,6 +4318,12 @@ def main():
 
     # concurrent_updates: bir foydalanuvchining uzoq ishi boshqalarni kutdirmasin
     async def _post_init(application):
+        try:  # Bot ichida sayt: chat pastidagi "Ochish" tugmasi
+            from telegram import MenuButtonWebApp, WebAppInfo
+            await application.bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(text="Ochish", web_app=WebAppInfo(url=NEW_SITE_URL)))
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).warning("Menyu tugmasini o'rnatib bo'lmadi", exc_info=True)
         # asyncio.to_thread uchun standart oqimlar soni kam (kichik serverda 5-6 ta):
         # ommaviy ishda hamma ish parallel yurishi uchun kattaroq hovuz beramiz
         from concurrent.futures import ThreadPoolExecutor
