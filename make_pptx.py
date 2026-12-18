@@ -301,6 +301,49 @@ def _bullets(slide, th, items, left=0.95, top=1.75, width=11.4, height=4.9, size
     return box
 
 
+def _fit_size(texts, width_in, height_in, start, minimum=10.0, spacing=1.05):
+    """Matn berilgan qutiga sig'adigan eng katta shrift o'lchamini (pt) topadi."""
+    try:
+        from PIL import ImageFont
+        import glob
+        cands = (glob.glob("/usr/share/fonts/truetype/liberation*/LiberationSans-Regular.ttf")
+                 + glob.glob("/usr/share/fonts/**/LiberationSans-Regular.ttf", recursive=True)
+                 + glob.glob("/usr/share/fonts/**/DejaVuSans.ttf", recursive=True))
+        fpath = cands[0] if cands else None
+        font_cache = {}
+
+        def width_of(t, size):
+            if fpath is None:
+                return len(t) * size * 0.55
+            key = int(size * 10)
+            if key not in font_cache:
+                font_cache[key] = ImageFont.truetype(fpath, key)
+            return font_cache[key].getlength(t) / 10.0
+    except Exception:  # noqa: BLE001
+        def width_of(t, size):
+            return len(t) * size * 0.55
+    max_w = width_in * 72 * 0.94          # 6% xavfsizlik zaxirasi (boshqa shriftlar kengroq)
+    max_h = height_in * 72
+
+    def lines_of(t, size):
+        n, cur = 1, ""
+        for w in str(t).split():
+            cand = (cur + " " + w).strip()
+            if width_of(cand, size) > max_w and cur:
+                n += 1
+                cur = w
+            else:
+                cur = cand
+        return n
+
+    size = float(start)
+    while size > minimum:
+        if all(lines_of(t, size) * size * spacing * 1.22 <= max_h for t in texts):
+            return size
+        size -= 0.5
+    return float(minimum)
+
+
 def _cards(slide, th, items, left=0.95, top=1.65, width=11.4, height=5.0, numbers=True):
     """Har bir punkt - rangli kartochka, chapda raqamli doira."""
     n = max(1, len(items))
@@ -309,6 +352,8 @@ def _cards(slide, th, items, left=0.95, top=1.65, width=11.4, height=5.0, number
     size = 18 if card_h >= 0.8 else 16
     if width < 8:
         size -= 2
+    _d0 = min(0.56, card_h - 0.2)
+    size = _fit_size([_plain(x) for x in items], width - (_d0 + 0.8), card_h - 0.08, size)
     for i, item in enumerate(items):
         y = top + i * (card_h + gap)
         _rect(slide, left, y, width, card_h, th["card_bg"], shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.18)
