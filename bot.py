@@ -431,7 +431,7 @@ SITE_IS_LOCAL = ("127.0.0.1" in SITE_URL) or ("localhost" in SITE_URL)
 
 # Yangi sayt manzili (Netlify). config.py dagi SITE_URL ham shu manzilga
 # o'zgartirilishi kerak.
-NEW_SITE_URL = (os.environ.get("SITE_PUBLIC_URL") or "https://optimustalababot.netlify.app").rstrip("/")
+NEW_SITE_URL = (os.environ.get("SITE_PUBLIC_URL") or "https://maximusx.uz").rstrip("/")
 
 
 def site_text():

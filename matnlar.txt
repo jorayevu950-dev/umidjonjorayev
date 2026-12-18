@@ -1,0 +1,25 @@
+MAXIMUSX - TAYYOR MATNLAR (nusxa olib qo'ying)
+
+1) BOT TAVSIFI (@BotFather -> /setdescription), 512 belgigacha
+Talaba yordamchisi: referat, prezentatsiya, mustaqil ish, kurs ishi, konspekt, test va tarjima. Tez, qulay, arzon. Sayt: maximusx.uz
+
+2) BOT HAQIDA (/setabouttext), 120 belgigacha
+Talabalar uchun tayyor ishlar. Sayt: maximusx.uz
+
+3) ESKI BOT TAVSIFI (ko'chish haqida)
+Botimiz yangi manzilga ko'chdi: @Maximus_Xbot. Sayt: maximusx.uz
+
+4) KANAL TAVSIFI
+MaximusX - talaba yordamchisi. Referat, prezentatsiya, mustaqil ish, kurs ishi, konspekt va testlar. Bot: @Maximus_Xbot | Sayt: maximusx.uz
+
+5) INSTAGRAM BIO
+MaximusX | Talaba yordamchisi
+Referat, prezentatsiya, kurs ishi, konspekt
+Bot: @Maximus_Xbot
+maximusx.uz (havola)
+
+6) INSTAGRAM POST MATNI
+Dars ko'p, vaqt kam? MaximusX yordamga tayyor.
+Referat, prezentatsiya, mustaqil ish, konspekt va testlar bir joyda. Botga kiring, mavzuni yozing, tayyor ishni oling.
+Bot: @Maximus_Xbot
+Sayt: maximusx.uz
