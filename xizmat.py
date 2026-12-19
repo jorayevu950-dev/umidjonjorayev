@@ -1440,12 +1440,16 @@ def _vision_call(content, max_tokens=3000, timeout=90):
     import config
     models = ai_engine._models_of(getattr(config, "ANTHROPIC_VISION_MODEL", ""), [config.ANTHROPIC_MODEL])
     last = None
-    for model in models[:2]:
+    models = list(models[:2])
+    fb = os.environ.get("ANTHROPIC_FALLBACK_MODEL", "claude-sonnet-5-5")
+    if fb and fb not in models:
+        models.append(fb)      # sozlangan model topilmasa (404), zaxira model bilan urinadi
+    for model in models:
         try:
             return _jparse(ai_engine._anthropic_raw(model, content, max_tokens, "Faqat JSON qaytar.", timeout))
         except Exception as exc:  # noqa: BLE001
             last = exc
-            log.warning("chizma vision xatosi (%s): %s", model, str(exc)[:150])
+            log.warning("chizma vision xatosi (%s): %s", model, str(exc)[:300])
     raise ValueError("Rasmni o'qib bo'lmadi: %s" % str(last)[:80])
 
 
