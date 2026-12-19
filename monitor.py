@@ -150,6 +150,20 @@ def status_text():
     return "\n".join(lines)
 
 
+async def _tools_check():
+    """Serverda kerakli dasturlar bormi (fayl vositalari uchun) - yo'q bo'lsa adminga bir marta aytadi."""
+    import shutil
+    await asyncio.sleep(75)
+    miss = []
+    if not (shutil.which("soffice") or shutil.which("libreoffice")):
+        miss.append("LibreOffice (Fayl konvertor, PDF vositalari, PDF shrifti ishlamaydi)")
+    if not shutil.which("pdftoppm"):
+        miss.append("poppler-utils (PDF rasmga/matnga o'tkazish ishlamaydi)")
+    if miss:
+        _push("\u26a0\ufe0f <b>Serverda dastur yo'q</b>\n" + "\n".join("\u2022 " + html.escape(x) for x in miss)
+              + "\nRailway Variables'ga RAILPACK_DEPLOY_APT_PACKAGES va NIXPACKS_APT_PKGS qo'shing.")
+
+
 async def _watch():
     _st["loop"] = asyncio.get_running_loop()
     await asyncio.sleep(120)
@@ -204,4 +218,5 @@ def install(application, helpers):
         h = _AlertHandler(level=logging.ERROR)
         root.addHandler(h)
     application.create_task(_watch())
+    application.create_task(_tools_check())
     log.info("Xatolar nazorati yoqildi (/holat)")
