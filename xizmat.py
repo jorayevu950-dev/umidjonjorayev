@@ -9,6 +9,7 @@ Narxlar muhit o'zgaruvchilari bilan o'zgartiriladi, masalan XIZMAT_INSHO=3000, X
 import asyncio
 import html
 import io
+import json
 import logging
 import os
 import re
@@ -386,12 +387,16 @@ SERVICES["excel"] = dict(
     price=lambda v: _env("XIZMAT_EXCEL", 3000), timeout=420, wait="1–3 daqiqa")
 SERVICES["chizma"] = dict(
     label="📐 Chizma (AutoCAD)", group="qoshimcha", title="Chizma",
-    about="Detalni so'z bilan tasvirlang (yoki ikki ko'rinishini yozing): 3 ta ko'rinish, o'lchamlar, GOST ramka va shtamp bilan AutoCAD (.dxf) fayl.",
+    about="Topshiriq rasmini yuboring (yoki detalni so'z bilan tasvirlang): 3 ta ko'rinish, o'lchamlar, GOST ramka va shtamp bilan AutoCAD (.dxf) fayl.",
     steps=[("t", "topic",
             "📐 <b>Detalni tasvirlang</b> (o'lchamlari mm da).\n"
             "Masalan: <i>Asosi 100x60x15 mm plita, markazida diametri 40 mm, balandligi 30 mm silindr, markazidan diametri 20 mm teshik o'tgan, "
             "ikki burchagida diametri 8 mm teshiklar</i>.\n"
-            "Yoki ikki ko'rinishni tasvirlab, <i>«chap ko'rinishini chizing»</i> deb yozing.", 15, 1800)],
+            "Yoki ikki ko'rinishni tasvirlab, <i>«chap ko'rinishini chizing»</i> deb yozing.\n\n"
+            "🖼 <b>Eng oson yo'l: topshiriq rasmini yuboring</b> (daftar yoki kitobdagi chizma, ikki ko'rinish berilgan). "
+            "Rasm tagiga qo'shimcha izoh yozsangiz bo'ladi. Bot rasmdagi detalni tushunib, uchinchi ko'rinishni chizadi. "
+            "Rasm aniq va to'g'ri tushirilgan bo'lsin.", 15, 1800),
+           ("c", "lang", "🌐 Ramka va shtamp tili:", [("🇺🇿 Lotin (o'zbekcha)", "uz"), ("🇷🇺 Русский (кирилл)", "ru")])],
     price=lambda v: _env("XIZMAT_CHIZMA", 7000), timeout=420, wait="1–3 daqiqa", ext=".dxf",
     caption="✅ Chizma tayyor. AutoCAD (yoki boshqa CAD dastur)da .dxf faylni oching. Pastdagi rasm oldindan ko'rinishi. "
             "Tekshirib chiqing: noto'g'ri bo'lsa, detalni aniqroq tasvirlab qayta buyurtma bering.")
@@ -1413,10 +1418,78 @@ CHIZMA_PROMPT = (
     "Agar matn detal tasviri bo'lmasa: {\"error\":\"sabab\"}.\n\nTASVIR:\n%s")
 
 
-def gen_chizma(v):
-    d = _call(CHIZMA_PROMPT % v["topic"], 2500, temperature=0.2)
+CHIZMA_IMG_EXTRA = (
+    "\n\nRASM: ilova qilingan rasmda detalning ikki ko'rinishi (odatda old va ust, GOST bo'yicha ust ko'rinish old ko'rinish tagida) berilgan; "
+    "talaba uchinchi (chap) ko'rinishni chizishi kerak. Rasmdagi hamma o'lchamlarni (mm) o'qi. Ikkala ko'rinishni birga tahlil qilib, 3D jismni tikla: "
+    "old ko'rinishdagi chiziqlar x va z ni, ust ko'rinishdagi chiziqlar x va y ni beradi; punktir (uzilgan) chiziqlar ko'rinmas teshik, "
+    "pog'ona yoki bo'shliq; ichma-ich aylanalar teshik yoki silindr; o'q-nuqta chiziqlar markazni bildiradi. "
+    "Rasmda o'lcham bo'lmasa, mutanosib yaxlit sonlarni tanla. Rasmdagi har bir chiziq sening jismingda ham bo'lsin."
+)
+
+
+def _jparse(out):
+    out = out or ""
+    a, b = out.find("{"), out.rfind("}")
+    if a < 0 or b <= a:
+        raise ValueError("JSON topilmadi")
+    return json.loads(out[a:b + 1])
+
+
+def _vision_call(content, max_tokens=3000, timeout=90):
+    import ai_engine
+    import config
+    models = ai_engine._models_of(getattr(config, "ANTHROPIC_VISION_MODEL", ""), [config.ANTHROPIC_MODEL])
+    last = None
+    for model in models[:2]:
+        try:
+            return _jparse(ai_engine._anthropic_raw(model, content, max_tokens, "Faqat JSON qaytar.", timeout))
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            log.warning("chizma vision xatosi (%s): %s", model, str(exc)[:150])
+    raise ValueError("Rasmni o'qib bo'lmadi: %s" % str(last)[:80])
+
+
+def _img_block(raw):
+    import base64
+    import visionread
+    return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                        "data": base64.b64encode(visionread._jpeg(raw)).decode("ascii")}}
+
+
+def _gen_chizma_img(v, tl):
+    import chizma
+    topic = v["topic"]
+    base = (CHIZMA_PROMPT % topic) + "\ntitle (detal nomi) tili: " + tl + "." + CHIZMA_IMG_EXTRA
+    d = _vision_call([{"type": "text", "text": base}, _img_block(v["_img"])])
     if d.get("error"):
-        raise ValueError("Detal tasviri tushunarsiz. Aniqroq yozing.")
+        raise ValueError("Rasmdagi detal tushunarsiz. Aniqroq rasm yuboring yoki so'z bilan tasvirlang.")
+    chizma.clean_spec(d)
+    # tekshiruv: yig'ilgan jismning old va ust ko'rinishi asl rasmga mos keladimi
+    try:
+        _dxf, png, _sz = chizma.make(d, d.get("title"), "uz")
+        chk = ("Birinchi rasm: talabaning asl topshirig'i. Ikkinchi rasm: men shu topshiriq bo'yicha tiklagan jismdan chizilgan chizma "
+               "(old ko'rinish chap-yuqorida, ust ko'rinish uning tagida, chap ko'rinish o'ngda). Mening old va ust ko'rinishlarim asl rasmdagi "
+               "ikki ko'rinishga to'liq mos keladimi (shakl, pog'onalar, teshiklar, punktirlar, o'lchamlar)? Mos bo'lsa, quyidagi JSON ni "
+               "o'zgartirmay qaytar. Mos kelmasa, farqni tuzatib, to'g'rilangan to'liq JSON ni qaytar (format o'sha). Faqat JSON.\n\n"
+               + json.dumps({"title": d.get("title"), "ops": d.get("ops")}, ensure_ascii=False))
+        d2 = _vision_call([{"type": "text", "text": chk}, _img_block(v["_img"]), _img_block(png)])
+        if not d2.get("error"):
+            chizma.clean_spec(d2)
+            chizma.make(d2, d2.get("title"), "uz")  # chizilishini tekshirish
+            d = d2
+    except Exception as exc:  # noqa: BLE001
+        log.warning("chizma tekshiruvi o'tmadi, birinchi variant ishlatiladi: %s", str(exc)[:150])
+    return d
+
+
+def gen_chizma(v):
+    tl = "RUSCHA, kirill harflarida" if v.get("lang") == "ru" else "o'zbekcha, lotin harflarida"
+    if v.get("_img"):
+        d = _gen_chizma_img(v, tl)
+    else:
+        d = _call((CHIZMA_PROMPT % v["topic"]) + "\ntitle (detal nomi) tili: " + tl + ".", 2500, temperature=0.2)
+        if d.get("error"):
+            raise ValueError("Detal tasviri tushunarsiz. Aniqroq yozing.")
     import chizma
     chizma.clean_spec(d)  # tekshiruv
     return {"title": _str(d.get("title"), "Detal")[:30], "ops": d.get("ops")}
@@ -1424,7 +1497,7 @@ def gen_chizma(v):
 
 def doc_chizma(d, v):
     import chizma
-    dxf, png, _size = chizma.make(d, d.get("title"))
+    dxf, png, _size = chizma.make(d, d.get("title"), "ru" if v.get("lang") == "ru" else "uz")
     d["_preview"] = png
     return dxf
 
@@ -1763,6 +1836,27 @@ class Flow:
             except ValueError as exc:
                 await msg.reply_text("❌ %s" % exc)
                 raise ApplicationHandlerStop
+        got_img = False
+        if st["svc"] == "chizma" and step[0] == "t" and msg and (
+                msg.photo or (msg.document and (msg.document.mime_type or "").startswith("image/"))):
+            try:
+                if msg.photo:
+                    f_ = await msg.photo[-1].get_file()
+                else:
+                    if msg.document.file_size and msg.document.file_size > 15 * 1024 * 1024:
+                        raise ValueError("Rasm juda katta (15 MB gacha).")
+                    f_ = await msg.document.get_file()
+                st["v"]["_img"] = bytes(await f_.download_as_bytearray())
+                got_img = True
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Chizma rasmi olinmadi", exc_info=True)
+                await msg.reply_text("❌ Rasmni olib bo'lmadi. %s" % (str(exc)[:80] if isinstance(exc, ValueError) else "Qayta yuboring."))
+                raise ApplicationHandlerStop
+            cap = (msg.caption or "").strip()
+            default = "Rasmdagi topshiriq bo'yicha uchinchi ko'rinishni chizing"
+            text = (cap + ". " + default) if cap and len(cap) < step[3] else (cap or default)
+        elif st["svc"] == "chizma":
+            st["v"].pop("_img", None)
         if step[0] != "t":
             await msg.reply_text("Yuqoridagi tugmalardan tanlang yoki /cancel bosing.")
             raise ApplicationHandlerStop
