@@ -4415,6 +4415,12 @@ def main():
             log.exception("Qo'l konspektini ulab bo'lmadi")
 
         try:
+            import monitor
+            monitor.install(application, {"admin_id": _admin_id})
+        except Exception:  # noqa: BLE001
+            log.exception("Xatolar nazoratini ulab bo'lmadi")
+
+        try:
             import broadcast
             broadcast.install(application, {"admin_id": _admin_id})
         except Exception:  # noqa: BLE001
