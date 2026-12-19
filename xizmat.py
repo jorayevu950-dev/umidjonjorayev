@@ -34,8 +34,8 @@ LANGS = {"uz": "🇺🇿 O'zbekcha", "ru": "🇷🇺 Русский", "uzc": "�
 LANG_TXT = {"uz": "O'zbek tilida (lotin yozuvi) yoz.", "uzc": "O'zbek tilida (lotin yozuvi) yoz.",
             "uzn": "O'zbek tilida (lotin yozuvi) yoz.", "ru": "Пиши на русском языке."}
 CHARS_PER_PAGE = 1800
-MAX_TR_CHARS = 75000          # ~40 varoq
-MAX_TR_PAGES = 40
+MAX_TR_CHARS = 185000         # ~100 varoq
+MAX_TR_PAGES = 100
 NOTE_REF = "Eslatma: adabiyotlar ro'yxatini ishlatishdan oldin tekshirib oling."
 
 
@@ -357,7 +357,7 @@ SERVICES = {
         label="🌐 Tarjima", group="qoshimcha", title="Tarjima",
         about="Matn yoki Word faylni o'zbek (lotin, yangi alifbo, kirill), rus va ingliz tillariga tarjima qiladi. Manba tili o'zi aniqlanadi.",
         steps=[("t", "topic", "🌐 Tarjima qilinadigan <b>matnni yozing</b> yoki <b>Word (.docx) / .txt fayl</b> yuboring.\n"
-                "Hajmi 40 varoqqacha (taxminan 70 000 belgi).", 10, MAX_TR_CHARS),
+                "Hajmi 100 varoqqacha. Varoq ko'p bo'lsa, har bir varoq narxi arzonlashadi.", 10, MAX_TR_CHARS),
                ("c", "to", "🎯 Qaysi tilga tarjima qilinsin?", [("🇺🇿 O'zbekcha (lotin)", "uz"), ("🇺🇿 Yangi alifbo", "uzn"), ("🇺🇿 Ўзбекча (кирилл)", "uzc"), ("🇷🇺 Русский", "ru"), ("🇬🇧 English", "en")])],
         price=lambda v: _tr_price(v),
         timeout=3600, wait="2–15 daqiqa (hajmga qarab)"),
@@ -710,7 +710,12 @@ def _tr_price(v):
         return _env("XIZMAT_TARJIMA_2", 5000)
     if p <= 15:
         return _env("XIZMAT_TARJIMA_3", 8000)
-    return _env("XIZMAT_TARJIMA_4", 12000)
+    base = _env("XIZMAT_TARJIMA_4", 12000)          # 16–40 varoq
+    if p <= 40:
+        return base
+    # 40 dan oshganda har bir qo'shimcha varoq arzonlashadi (o'rtacha varoq narxi kamayib boradi)
+    r1, r2 = _env("XIZMAT_TARJIMA_5", 250), _env("XIZMAT_TARJIMA_6", 200)
+    return base + r1 * (min(p, 60) - 40) + r2 * max(0, min(p, 100) - 60)
 
 
 TO_NAME = {"uz": "o'zbek tili (lotin yozuvi)", "uzn": "o'zbek tili (lotin yozuvi)", "uzc": "o'zbek tili (lotin yozuvi)",
@@ -1745,8 +1750,8 @@ async def _read_doc(msg):
     """Word (.docx) yoki .txt fayldan matn o'qish (Tarjima uchun). (matn, varoq soni, asl fayl baytlari, fayl nomi)"""
     d = msg.document
     name = (d.file_name or "").lower()
-    if d.file_size and d.file_size > 15 * 1024 * 1024:
-        raise ValueError("Fayl juda katta (15 MB gacha).")
+    if d.file_size and d.file_size > 20 * 1024 * 1024:
+        raise ValueError("Fayl juda katta (20 MB gacha).")
     if not name.endswith((".docx", ".txt")):
         raise ValueError("Faqat Word (.docx) yoki .txt fayl qabul qilinadi.")
     f = await d.get_file()
@@ -1757,7 +1762,7 @@ async def _read_doc(msg):
     pages = _docx_pages(raw) if name.endswith(".docx") else None
     est = -(-len(text) // CHARS_PER_PAGE)
     if len(text) > MAX_TR_CHARS or (pages or 0) > MAX_TR_PAGES:
-        raise ValueError("Hujjat juda katta (taxminan %d varoq). 40 varoqgacha qismlarga bo'lib yuboring." % max(pages or 0, est))
+        raise ValueError("Hujjat juda katta (taxminan %d varoq). 100 varoqgacha qismlarga bo'lib yuboring." % max(pages or 0, est))
     # Word bo'lmagan dasturlar sahifa sonini noto'g'ri yozishi mumkin: matn hajmidan ham hisoblab, kattasini olamiz
     pages = max(pages or 0, -(-len(text) // 2500))
     return text.strip(), pages, (raw if name.endswith(".docx") else None), (d.file_name or "")
@@ -2058,7 +2063,7 @@ def site_clean(key, raw, file_bytes=None, file_name=""):
                 pages = _docx_pages(file_bytes) if nm.endswith(".docx") else None
                 est = -(-len(val) // CHARS_PER_PAGE)
                 if len(val) > MAX_TR_CHARS or (pages or 0) > MAX_TR_PAGES:
-                    raise ValueError("Hujjat juda katta (taxminan %d varoq). 40 varoqgacha qismlarga bo'lib yuboring."
+                    raise ValueError("Hujjat juda katta (taxminan %d varoq). 100 varoqgacha qismlarga bo'lib yuboring."
                                      % max(pages or 0, est))
                 v["_pg"] = max(pages or 0, -(-len(val) // 2500))
                 v["_name"] = file_name or "hujjat.docx"
