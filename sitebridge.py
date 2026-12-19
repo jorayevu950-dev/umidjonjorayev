@@ -337,7 +337,9 @@ async def _process(job):
             asyncio.to_thread(_cfg["generate"], bot_kind, topic, info, size, lang),
             kto if is_xz else (900 + size * 8 if is_kons else KIND_TIMEOUT.get(bot_kind, JOB_TIMEOUT)))
         name = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(path))[:80] or "ish"
-        ctype = ("application/zip" if name.lower().endswith(".zip") else
+        ctype = ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" if name.lower().endswith(".xlsx") else
+                 "application/octet-stream" if name.lower().endswith((".dxf", ".drawio")) else
+                 "application/zip" if name.lower().endswith(".zip") else
                  "application/pdf" if name.lower().endswith(".pdf") else
                  "application/vnd.openxmlformats-officedocument.presentationml.presentation"
                  if name.lower().endswith(".pptx") else

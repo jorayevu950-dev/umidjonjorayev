@@ -373,6 +373,39 @@ SERVICES = {
         steps=[("t", "topic", "🔤 Maqola <b>mavzusini yoki qisqacha mazmunini</b> yozing.", 5, 2500)],
         price=lambda v: _env("XIZMAT_ANNOT", 2000)),
 }
+SERVICES["excel"] = dict(
+    label="📊 Excel jadval", group="qoshimcha", title="Excel jadval",
+    about="Topshiriq bo'yicha tayyor Excel (.xlsx) fayl: jadval, formulalar (jami, o'rtacha, ko'paytma), chiroyli dizayn va diagramma.",
+    steps=[("c", "tur", "📊 Qanday jadval kerak?", [("🧮 Hisob-kitob (formulalar)", "hisob"), ("📋 Ro'yxat / jadval", "jadval"),
+                                                   ("💰 Byudjet / xarajatlar", "byudjet"), ("🗓 Reja-jadval", "reja"),
+                                                   ("📈 Statistika + diagramma", "stat")]),
+           ("t", "topic", "📊 Jadval <b>mavzusi yoki topshirig'ini</b> yozing.\nMasalan: <i>Do'konning oylik savdo hisobi</i> yoki "
+            "<i>Talabalar guruhining baholari jadvali</i>", 5, 400),
+           ("c", "rows", "📏 Taxminan nechta qator bo'lsin?", [("10", "10"), ("20", "20"), ("30", "30"), ("50", "50")]),
+           ("lang",)],
+    price=lambda v: _env("XIZMAT_EXCEL", 3000), timeout=420, wait="1–3 daqiqa")
+SERVICES["chizma"] = dict(
+    label="📐 Chizma (AutoCAD)", group="qoshimcha", title="Chizma",
+    about="Detalni so'z bilan tasvirlang (yoki ikki ko'rinishini yozing): 3 ta ko'rinish, o'lchamlar, GOST ramka va shtamp bilan AutoCAD (.dxf) fayl.",
+    steps=[("t", "topic",
+            "📐 <b>Detalni tasvirlang</b> (o'lchamlari mm da).\n"
+            "Masalan: <i>Asosi 100x60x15 mm plita, markazida diametri 40 mm, balandligi 30 mm silindr, markazidan diametri 20 mm teshik o'tgan, "
+            "ikki burchagida diametri 8 mm teshiklar</i>.\n"
+            "Yoki ikki ko'rinishni tasvirlab, <i>«chap ko'rinishini chizing»</i> deb yozing.", 15, 1800)],
+    price=lambda v: _env("XIZMAT_CHIZMA", 7000), timeout=420, wait="1–3 daqiqa", ext=".dxf",
+    caption="✅ Chizma tayyor. AutoCAD (yoki boshqa CAD dastur)da .dxf faylni oching. Pastdagi rasm oldindan ko'rinishi. "
+            "Tekshirib chiqing: noto'g'ri bo'lsa, detalni aniqroq tasvirlab qayta buyurtma bering.")
+SERVICES["sxema"] = dict(
+    label="🧩 Sxema (Visio)", group="qoshimcha", title="Sxema",
+    about="Blok-sxema (algoritm), UML sinf, ER diagramma yoki tuzilma sxemasi: tahrirlanadigan fayl (Visio'ga o'tkaziladi) va tayyor rasm.",
+    steps=[("c", "tur", "🧩 Qanday sxema kerak?", [("🔷 Blok-sxema (algoritm)", "algoritm"), ("🧱 UML sinf diagrammasi", "sinf"),
+                                                  ("🗄 ER diagramma (ma'lumotlar bazasi)", "er"), ("🏢 Tuzilma / jarayon sxemasi", "tuzilma")]),
+           ("t", "topic", "🧩 Sxema <b>mavzusi yoki topshirig'ini</b> yozing.\nMasalan: <i>Ikki sondan kattasini topish algoritmi</i> yoki "
+            "<i>Kutubxona ma'lumotlar bazasi: kitob, o'quvchi, olish</i>", 5, 600),
+           ("lang",)],
+    price=lambda v: _env("XIZMAT_SXEMA", 3000), timeout=300, wait="1–2 daqiqa", ext=".drawio",
+    caption="✅ Sxema tayyor. Faylni diagrams.net (draw.io) saytida oching: tahrirlash mumkin, «File → Export as → VSDX» bilan Visio fayli ham olinadi. "
+            "Pastdagi rasm tayyor ko'rinishi.")
 MAKTAB_KEYS = [k for k, s in SERVICES.items() if s["group"] == "maktab"]
 OQ_KEYS = [k for k, s in SERVICES.items() if s["group"] == "oqituvchi"]
 EXTRA_KEYS = [k for k, s in SERVICES.items() if s["group"] == "qoshimcha"]
@@ -1196,10 +1229,237 @@ def doc_annot(d, v):
     return _save(doc, "Annotatsiya")
 
 
+EXCEL_TURLAR = {
+    "hisob": "hisob-kitob jadvali: miqdor, narx kabi ustunlar va ulardan hisoblanadigan ustunlar (calc) hamda jami qator",
+    "jadval": "oddiy ma'lumotlar jadvali (ro'yxat), kerak bo'lsa 1-2 ta hisoblanadigan ustun",
+    "byudjet": "byudjet / xarajatlar jadvali: moddalar, rejalashtirilgan va haqiqiy summa, farq (calc), jami qator",
+    "reja": "reja-jadval: ish/bosqich, mas'ul, boshlanish va tugash sanasi (matn ko'rinishida), holat",
+    "stat": "statistik jadval: toifalar va ko'rsatkichlar, jami va o'rtacha qator hamda diagramma (chart)",
+}
+
+
+def gen_excel(v):
+    n = int(v.get("rows") or 20)
+    tur = EXCEL_TURLAR.get(v.get("tur"), EXCEL_TURLAR["jadval"])
+    p = ("Excel fayl uchun jadval tuzilmasini tuz.\nTopshiriq: %s\nJadval turi: %s\nQatorlar soni: taxminan %d.\n%s\n"
+         "Qoidalar: 3-9 ta ustun. Raqamli ustunlarda faqat sonlar (matn emas, birlik belgisi yo'q; birlikni sarlavhada yoz). "
+         "Ma'lumotlar mavzuga mos va ishonarli namunaviy bo'lsin (foydalanuvchi keyin o'zi almashtiradi). Formulani O'ZING YOZMA: "
+         "hisoblanadigan ustunlarni calc orqali, jami/o'rtacha qatorlarni total_cols/avg_cols orqali ber (ustun raqamlari 1 dan boshlanadi, "
+         "headers bo'yicha). calc ustunlari headers dan KEYIN qo'shiladi (rows ga ularni yozma). "
+         "calc elementi: {\"header\":\"Summa\",\"op\":\"mul|add|sub|div|sum|avg\",\"cols\":[2,3]}. "
+         "chart ixtiyoriy: {\"type\":\"bar|line|pie\",\"cat_col\":1,\"val_cols\":[2],\"title\":\"...\"}. %s"
+         "JSON: {\"title\":\"Sarlavha\",\"headers\":[\"Ustun1\",\"Ustun2\"],\"rows\":[[\"a\",1],[\"b\",2]],"
+         "\"calc\":[],\"total_cols\":[],\"avg_cols\":[],\"chart\":null,\"note\":\"qisqa izoh yoki bo'sh\"}"
+         % (v["topic"], tur, n, LANG_TXT.get(v.get("lang"), LANG_TXT["uz"]), COMMON))
+    d = _call(p, min(8000, 1500 + n * 90))
+    heads = [_str(x) for x in _list(d.get("headers"))][:9]
+    rows = [r for r in _list(d.get("rows")) if isinstance(r, list)][:80]
+    if len(heads) < 2 or not rows:
+        raise ValueError("Jadval tuzilmadi")
+    return {"title": _str(d.get("title"), v["topic"])[:120], "headers": heads, "rows": rows,
+            "calc": [c for c in _list(d.get("calc")) if isinstance(c, dict)][:4],
+            "total_cols": [c for c in _list(d.get("total_cols")) if isinstance(c, int)],
+            "avg_cols": [c for c in _list(d.get("avg_cols")) if isinstance(c, int)],
+            "chart": d.get("chart") if isinstance(d.get("chart"), dict) else None,
+            "note": _str(d.get("note"))[:300]}
+
+
+def _num(x):
+    if isinstance(x, bool):
+        return None
+    if isinstance(x, (int, float)):
+        return x
+    t = str(x).strip().replace(" ", "").replace("\u00a0", "").replace(",", ".")
+    try:
+        f = float(t)
+        return int(f) if f == int(f) and "." not in t else f
+    except (ValueError, OverflowError):
+        return None
+
+
+def doc_excel(d, v):
+    from openpyxl import Workbook
+    from openpyxl.chart import BarChart, LineChart, PieChart, Reference
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter as L
+    heads, rows = list(d["headers"]), d["rows"]
+    nh = len(heads)
+    calc = []
+    for c in d["calc"]:
+        cols = [i for i in _list(c.get("cols")) if isinstance(i, int) and 1 <= i <= nh]
+        op = c.get("op")
+        if cols and op in ("mul", "add", "sub", "div", "sum", "avg") and (len(cols) >= 2 or op in ("sum", "avg")):
+            calc.append((_str(c.get("header"), "Hisob"), op, cols))
+    wb = Workbook()
+    ws = wb.active
+    ws.title = re.sub(r"[\[\]:*?/\\]", " ", d["title"])[:28].strip() or "Jadval"
+    thin = Side(style="thin", color="BFC9D9")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    head_fill = PatternFill("solid", fgColor="1F3A68")
+    zebra = PatternFill("solid", fgColor="F2F6FC")
+    total_fill = PatternFill("solid", fgColor="DDE7F5")
+    allheads = heads + [c[0] for c in calc]
+    ncol = len(allheads)
+    ws.cell(row=1, column=1, value=d["title"]).font = Font(bold=True, size=14, color="1F3A68")
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max(ncol, 2))
+    hr = 3
+    for j, h in enumerate(allheads, 1):
+        c = ws.cell(row=hr, column=j, value=h)
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = head_fill
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        c.border = border
+    ws.row_dimensions[hr].height = 30
+    numeric = [False] * ncol
+    first = hr + 1
+    for i, r in enumerate(rows):
+        rr = first + i
+        for j in range(nh):
+            raw = r[j] if j < len(r) else ""
+            nv = _num(raw)
+            val = nv if nv is not None else (_str(raw) if raw is not None else "")
+            if nv is not None:
+                numeric[j] = True
+            c = ws.cell(row=rr, column=j + 1, value=val)
+            c.border = border
+            c.alignment = Alignment(vertical="center", wrap_text=True, horizontal="right" if nv is not None else "left")
+            if i % 2:
+                c.fill = zebra
+        for k, (_h, op, cols) in enumerate(calc):
+            refs = ["%s%d" % (L(ci), rr) for ci in cols]
+            f = {"mul": "*".join(refs), "add": "+".join(refs), "sub": "-".join(refs),
+                 "div": "%s/%s" % (refs[0], refs[1]) if len(refs) > 1 else refs[0],
+                 "sum": "SUM(%s)" % ",".join(refs), "avg": "AVERAGE(%s)" % ",".join(refs)}[op]
+            if op == "div":
+                f = "IFERROR(%s,0)" % f
+            c = ws.cell(row=rr, column=nh + k + 1, value="=" + f)
+            c.border = border
+            c.alignment = Alignment(horizontal="right", vertical="center")
+            numeric[nh + k] = True
+            if i % 2:
+                c.fill = zebra
+    last = first + len(rows) - 1
+    tr = last + 1
+    tcols = sorted(set(c for c in d["total_cols"] if 1 <= c <= nh and numeric[c - 1]) | set(range(nh + 1, ncol + 1)) if d["total_cols"] else set())
+    acols = [c for c in d["avg_cols"] if 1 <= c <= nh and numeric[c - 1]]
+    extra = 0
+    if tcols:
+        ws.cell(row=tr, column=1, value="Jami")
+        for c in tcols:
+            ws.cell(row=tr, column=c, value="=SUM(%s%d:%s%d)" % (L(c), first, L(c), last))
+        extra += 1
+    if acols:
+        ar = tr + extra
+        ws.cell(row=ar, column=1, value="O'rtacha")
+        for c in acols:
+            ws.cell(row=ar, column=c, value="=AVERAGE(%s%d:%s%d)" % (L(c), first, L(c), last))
+        extra += 1
+    for rr in range(tr, tr + extra):
+        for j in range(1, ncol + 1):
+            c = ws.cell(row=rr, column=j)
+            c.font = Font(bold=True)
+            c.fill = total_fill
+            c.border = border
+            if j > 1:
+                c.alignment = Alignment(horizontal="right")
+    for j in range(1, ncol + 1):
+        width = max([len(str(allheads[j - 1]))] + [len(str((r[j - 1] if j - 1 < len(r) else ""))) for r in rows[:60]])
+        ws.column_dimensions[L(j)].width = min(46, max(11, width + 3))
+        if numeric[j - 1]:
+            for rr in range(first, tr + extra):
+                ws.cell(row=rr, column=j).number_format = "#,##0.##"
+    ws.freeze_panes = ws.cell(row=first, column=1)
+    ws.auto_filter.ref = "A%d:%s%d" % (hr, L(ncol), last)
+    ws.sheet_view.showGridLines = False
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ch = d.get("chart")
+    if ch and rows:
+        cat = ch.get("cat_col") if isinstance(ch.get("cat_col"), int) else 1
+        vals = [c for c in _list(ch.get("val_cols")) if isinstance(c, int) and 1 <= c <= ncol and numeric[c - 1]][:3]
+        if vals and 1 <= cat <= nh:
+            typ = ch.get("type")
+            chart = {"line": LineChart, "pie": PieChart}.get(typ, BarChart)()
+            chart.title = _str(ch.get("title"), d["title"])[:80]
+            for c in vals:
+                chart.add_data(Reference(ws, min_col=c, min_row=hr, max_row=last), titles_from_data=True)
+            chart.set_categories(Reference(ws, min_col=cat, min_row=first, max_row=last))
+            chart.height, chart.width = 9, 17
+            ws.add_chart(chart, "%s%d" % (L(min(ncol + 2, 12)), hr))
+    if d.get("note"):
+        nr = tr + extra + 2
+        ws.cell(row=nr, column=1, value=d["note"]).font = Font(italic=True, color="5B6B82")
+    wb.properties.title = d["title"][:200]
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+CHIZMA_PROMPT = (
+    "Sen muhandislik grafikasi yordamchisisan. Foydalanuvchi detalni tasvirlaydi (yoki ikki ko'rinishini berib uchinchisini so'raydi). "
+    "Detalni PRIMITIVLARDAN yig'ilgan 3D jism sifatida JSON ko'rinishida ber, dastur undan old, ust va chap ko'rinishlarni chizadi.\n"
+    "Koordinatalar (mm): x = kenglik (old ko'rinishda chapdan o'ngga), y = chuqurlik (0 = old yuza, orqaga oshadi), z = balandlik (0 = pastki yuza).\n"
+    "ops - tartib bilan bajariladi. Birinchi 'add' asos. 'add' qo'shadi, 'cut' kesib olib tashlaydi.\n"
+    "Shakllar: box: {\"op\":\"add\"|\"cut\",\"shape\":\"box\",\"x\":[x0,x1],\"y\":[y0,y1],\"z\":[z0,z1]}; "
+    "silindr: {\"op\":...,\"shape\":\"cyl\",\"axis\":\"x\"|\"y\"|\"z\",\"c\":[a,b],\"r\":radius,\"range\":[t0,t1]}, bunda c = o'qqa "
+    "perpendikulyar ikki koordinata markazi: axis z -> [x,y]; axis x -> [y,z]; axis y -> [x,z]; range = silindr o'q bo'ylab qayerdan qayergacha. "
+    "Teshik uchun 'cut' silindr ishlat va range ni jismdan biroz uzunroq qil (teshik to'liq o'tsa).\n"
+    "Qoidalar: faqat to'g'ri to'rtburchak va silindr (yoy, qiya kesim, rezba yo'q); butun sonli o'lchamlar; 12 tadan ko'p amal ishlatma; "
+    "o'lcham 250 mm dan oshmasin. O'lcham berilmasa, mutanosib yaxlit sonlarni o'zing tanla. "
+    "Ikki ko'rinish berilgan bo'lsa, ikkalasiga mos keladigan jismni tuz. "
+    "Faqat JSON qaytar: {\"title\":\"detal nomi (30 belgigacha, lotin harflarida)\",\"ops\":[...]}. "
+    "Agar matn detal tasviri bo'lmasa: {\"error\":\"sabab\"}.\n\nTASVIR:\n%s")
+
+
+def gen_chizma(v):
+    d = _call(CHIZMA_PROMPT % v["topic"], 2500, temperature=0.2)
+    if d.get("error"):
+        raise ValueError("Detal tasviri tushunarsiz. Aniqroq yozing.")
+    import chizma
+    chizma.clean_spec(d)  # tekshiruv
+    return {"title": _str(d.get("title"), "Detal")[:30], "ops": d.get("ops")}
+
+
+def doc_chizma(d, v):
+    import chizma
+    dxf, png, _size = chizma.make(d, d.get("title"))
+    d["_preview"] = png
+    return dxf
+
+
+SXEMA_HINTS = {
+    "algoritm": "Blok-sxema (GOST 19.701). Tugun turlari: start (Boshlash), end (Tugatish), process (amal), decision (shart; chiqish bog'lanishlari t='Ha' va t=\"Yo'q\"), io (kiritish/chiqarish). Sikl bo'lsa shart orqaga qaytadigan bog'lanish bilan.",
+    "sinf": "UML sinf diagrammasi. Hamma tugun k='class'. t = birinchi qator sinf nomi, keyingi qatorlar (\\n bilan) atributlar va metodlar (masalan 'nom: str', 'hisoblash(): float'). Meros bog'lanishi: s='inherit' (a - bola sinf, b - ota sinf). Boshqa aloqalar: s='plain' yoki bog'lanish nomi t da.",
+    "er": "ER diagramma. Ob'ektlar k='entity': t = birinchi qator nomi, keyingi qatorlar atributlar (birlamchi kalit oldiga 'PK ' yoz). Munosabatlar k='rel' (romb, masalan 'oladi'); ob'ekt-munosabat bog'lanishlarida t='1' yoki t='N' (s='plain').",
+    "tuzilma": "Tashkiliy tuzilma yoki jarayon sxemasi. Tugunlar k='box' (yoki jarayon bo'lsa k='process'), yuqoridan pastga ierarxiya yoki ketma-ketlik.",
+}
+
+
+def gen_sxema(v):
+    lang = LANG_TXT.get(v.get("lang", "uz"), LANG_TXT["uz"])
+    d = _call("Sxema (diagramma) tuz. Turi: %s\n"
+              "Tugunlar soni 5 dan 25 gacha. Matnlar qisqa. %s\n"
+              "JSON: {\"nodes\":[{\"id\":\"n1\",\"t\":\"matn\",\"k\":\"start|end|process|decision|io|class|entity|rel|box\"}],"
+              "\"edges\":[{\"a\":\"n1\",\"b\":\"n2\",\"t\":\"yorliq (ixtiyoriy)\",\"s\":\"inherit|dep|plain (ixtiyoriy)\"}]}. "
+              "id faqat lotin harf va raqam. Mavzu: %s\n%s" % (SXEMA_HINTS.get(v.get("tur"), SXEMA_HINTS["algoritm"]), lang, v["topic"], COMMON), 3500, temperature=0.3)
+    import sxema
+    sxema.clean(d)
+    return {"nodes": d.get("nodes"), "edges": d.get("edges")}
+
+
+def doc_sxema(d, v):
+    import sxema
+    xml, png = sxema.render(d, "TB")
+    d["_preview"] = png
+    return xml
+
+
 GEN = {"insho": (gen_insho, doc_insho), "asar": (gen_asar, doc_asar), "english": (gen_english, doc_english),
        "kalendar": (gen_kalendar, doc_kalendar), "maruza": (gen_maruza, doc_maruza), "dastur": (gen_dastur, doc_dastur),
        "amaliy": (gen_amaliy, doc_amaliy), "tezis": (gen_tezis, doc_tezis), "annot": (gen_annot, doc_annot), "unik": (gen_unik, doc_unik), "tarjima": (gen_tarjima, doc_tarjima),
-       "dtm": (gen_dtm, doc_dtm), "dtmblok": (gen_blok, doc_dtm)}
+       "dtm": (gen_dtm, doc_dtm), "dtmblok": (gen_blok, doc_dtm), "excel": (gen_excel, doc_excel), "chizma": (gen_chizma, doc_chizma), "sxema": (gen_sxema, doc_sxema)}
 
 
 def build(key, v):
@@ -1231,13 +1491,15 @@ def build_ex(key, v):
     base = v.get("topic") or SUBJ.get(v.get("fan") or "", v.get("fan")) or SERVICES[key]["title"]
     if key in ("unik", "tarjima"):
         base = "matn"
+    if key == "chizma" and isinstance(data, dict):
+        base = data.get("title") or "detal"
     if key == "dtmblok":
         base = "%s_%s" % (SUBJ.get(v.get("fan1"), ""), SUBJ.get(v.get("fan2"), ""))
     name = re.sub(r"[^\w\-]+", "_", "%s_%s" % (SERVICES[key]["title"], base), flags=re.U)[:60].strip("_") or key
     if key == "tarjima" and v.get("_name"):
         stem = re.sub(r"[^\w\-]+", "_", re.sub(r"\.docx$", "", v["_name"], flags=re.I), flags=re.U)[:70].strip("_")
         name = "Tarjima_" + (stem or "hujjat")
-    return blob, name + ".docx", data
+    return blob, name + (".xlsx" if key == "excel" else SERVICES[key].get("ext", ".docx")), data
 
 
 # ------------------------------------------------------------------ suhbat
@@ -1602,8 +1864,13 @@ class Flow:
             return
         await context.bot.send_document(
             update.effective_chat.id, InputFile(io.BytesIO(blob), filename=fname),
-            caption="✅ %s tayyor. Word'da ochib tahrirlashingiz mumkin." % SERVICES[key]["title"],
+            caption=SERVICES[key].get("caption") or ("✅ %s tayyor. Word'da ochib tahrirlashingiz mumkin." % SERVICES[key]["title"]),
             reply_markup=self.H["bottom_menu"]())
+        if isinstance(data, dict) and data.get("_preview"):
+            try:
+                await context.bot.send_photo(update.effective_chat.id, InputFile(io.BytesIO(data["_preview"]), filename="korinish.png"))
+            except Exception:  # noqa: BLE001
+                log.warning("Oldindan ko'rinish yuborilmadi", exc_info=True)
         if key in ("dtm", "dtmblok"):
             try:
                 n = _quiz_store(context, uid, data)
