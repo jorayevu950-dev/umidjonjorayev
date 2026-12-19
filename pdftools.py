@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """PDF vositalari: birlashtirish, ajratish, siqish, PDF -> Word, Word -> PDF."""
 import asyncio
+import html
 import io
 import logging
 import os
@@ -19,7 +20,7 @@ MAX_FILES = 15
 MODES = {
     "merge": "🔗 PDF larni birlashtirish",
     "split": "✂️ PDF dan betlarni ajratish",
-    "compress": "🗜 PDF hajmini kamaytirish",
+    "compress": "🗜 Fayl hajmini kamaytirish",
     "topdf": "📝➡️📄 Word → PDF",
     "toword": "📄➡️📝 PDF → Word",
 }
@@ -113,8 +114,17 @@ def split_all(data):
     return mem.getvalue(), n
 
 
-def compress(data):
-    """-> (yangi_bayt, izoh). Hajm kamaymasa, asl fayl qaytadi."""
+LEVELS = {  # daraja: (pdf: dpi_threshold, dpi_target, sifat), (rasm: eng katta tomon px, sifat)
+    1: {"dpi": (200, 150, 80), "side": 2400, "q": 85},
+    2: {"dpi": (150, 110, 60), "side": 1800, "q": 72},
+    3: {"dpi": (110, 80, 40), "side": 1200, "q": 55},
+}
+COMPRESS_EXT = (".pdf", ".jpg", ".jpeg", ".png", ".webp", ".docx", ".pptx", ".xlsx")
+
+
+def compress(data, level=2):
+    """PDF -> (yangi_bayt). Hajm kamaymasa, asl fayl qaytadi."""
+    lv = LEVELS.get(level, LEVELS[2])["dpi"]
     best = data
     try:
         import fitz
@@ -122,7 +132,7 @@ def compress(data):
         try:
             if hasattr(doc, "rewrite_images"):
                 try:
-                    doc.rewrite_images(dpi_threshold=150, dpi_target=110, quality=60)
+                    doc.rewrite_images(dpi_threshold=lv[0], dpi_target=lv[1], quality=lv[2])
                 except Exception:  # noqa: BLE001
                     log.warning("rewrite_images ishlamadi", exc_info=True)
             cand = doc.tobytes(garbage=4, deflate=True, clean=True)
@@ -144,7 +154,7 @@ def compress(data):
                     pass
                 for img in p.images:
                     try:
-                        img.replace(img.image, quality=60)
+                        img.replace(img.image, quality=lv[2])
                     except Exception:  # noqa: BLE001
                         pass
             out = io.BytesIO()
@@ -154,6 +164,68 @@ def compress(data):
         except Exception:  # noqa: BLE001
             log.warning("pypdf siqish xatosi", exc_info=True)
     return best
+
+
+def compress_image_bytes(data, ext, level=2):
+    """Rasmni kichraytiradi (format o'zgarmaydi). Kichraymasa, asl bayt qaytadi."""
+    from PIL import Image
+    cfg = LEVELS.get(level, LEVELS[2])
+    im = Image.open(io.BytesIO(data))
+    im.load()
+    ext = ext.lower().lstrip(".")
+    side = cfg["side"]
+    if max(im.size) > side:
+        k = side / float(max(im.size))
+        im = im.resize((max(1, int(im.size[0] * k)), max(1, int(im.size[1] * k))), Image.LANCZOS)
+    out = io.BytesIO()
+    if ext in ("jpg", "jpeg"):
+        if im.mode not in ("RGB", "L"):
+            im = im.convert("RGB")
+        im.save(out, "JPEG", quality=cfg["q"], optimize=True, progressive=True)
+    elif ext == "png":
+        if level == 3 and im.mode in ("RGB", "RGBA"):
+            try:
+                im = im.quantize(256, method=Image.FASTOCTREE if im.mode == "RGBA" else Image.MEDIANCUT)
+            except Exception:  # noqa: BLE001
+                pass
+        im.save(out, "PNG", optimize=True)
+    elif ext == "webp":
+        im.save(out, "WEBP", quality=cfg["q"], method=6)
+    else:
+        return data
+    res = out.getvalue()
+    return res if len(res) < len(data) else data
+
+
+def compress_office(data, level=2):
+    """docx / pptx / xlsx ichidagi rasmlarni siqadi. Boshqa qismlar o'zgarmaydi."""
+    import zipfile
+    zin = zipfile.ZipFile(io.BytesIO(data))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zout:
+        for info in zin.infolist():
+            raw = zin.read(info.filename)
+            low = info.filename.lower()
+            if "/media/" in low and low.rsplit(".", 1)[-1] in ("jpg", "jpeg", "png", "webp") and len(raw) > 30000:
+                try:
+                    raw = compress_image_bytes(raw, low.rsplit(".", 1)[-1], level)
+                except Exception:  # noqa: BLE001
+                    log.warning("Ofis rasmini siqib bo'lmadi: %s", info.filename, exc_info=True)
+            zout.writestr(info, raw, compress_type=zipfile.ZIP_DEFLATED)
+    res = out.getvalue()
+    return res if len(res) < len(data) else data
+
+
+def compress_any(data, name, level=2):
+    """Fayl turiga qarab siqadi -> (bayt, chiqish kengaytmasi)."""
+    ext = os.path.splitext(name)[1].lower()
+    if ext == ".pdf":
+        return compress(data, level), ".pdf"
+    if ext in (".jpg", ".jpeg", ".png", ".webp"):
+        return compress_image_bytes(data, ext, level), ext
+    if ext in (".docx", ".pptx", ".xlsx"):
+        return compress_office(data, level), ext
+    raise ValueError("Bu fayl turi qo'llab-quvvatlanmaydi")
 
 
 def pdf_to_word(data):
@@ -197,6 +269,15 @@ def word_to_pdf(data, ext="docx"):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def _level_kb():
+    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🟢 Yengil (sifat yuqori)", callback_data="pt:lv:1")],
+        [InlineKeyboardButton("🟡 O'rtacha (tavsiya)", callback_data="pt:lv:2")],
+        [InlineKeyboardButton("🔴 Kuchli (eng kichik hajm)", callback_data="pt:lv:3")],
+        [InlineKeyboardButton("⬅️ Boshqa vosita", callback_data="pt:back")]])
+
+
 def _kb(mode=None, nfiles=0):
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     if mode is None:
@@ -212,7 +293,7 @@ def _kb(mode=None, nfiles=0):
 HINTS = {
     "merge": "PDF fayllarni ketma-ket yuboring (2 tadan %d tagacha). Hammasini yuborib bo'lgach, «Birlashtirish» tugmasini bosing. Tartib yuborilgan tartibda bo'ladi." % MAX_FILES,
     "split": "PDF faylni yuboring. Keyin qaysi betlar kerakligini so'rayman (masalan: 1-3, 5). Hammasini alohida-alohida olish uchun «hammasi» deb yozasiz.",
-    "compress": "PDF faylni yuboring, hajmini kamaytirib beraman.",
+    "compress": "Faylni yuboring, hajmini kamaytirib beraman. Qabul qilinadi: PDF, rasm (JPG, PNG, WEBP), Word (.docx), PowerPoint (.pptx), Excel (.xlsx). Keyin siqish darajasini tanlaysiz.",
     "topdf": "Word (.docx) faylni yuboring, PDF qilib beraman.",
     "toword": "PDF faylni yuboring, tahrirlanadigan Word (.docx) qilib beraman. Matnli PDF yaxshi o'tadi, skaner qilingan PDF o'tmaydi.",
 }
@@ -253,6 +334,32 @@ def install(app, helpers):
                 raise ApplicationHandlerStop
             context.user_data["pt"] = {"mode": mode, "files": [], "wait_split": None}
             await q.message.edit_text("<b>%s</b>\n\n%s" % (MODES[mode], HINTS[mode]), parse_mode="HTML", reply_markup=_kb(mode))
+        elif d.startswith("pt:lv:") and st.get("mode") == "compress":
+            comp = st.get("comp")
+            if not comp:
+                await q.message.reply_text("Avval faylni yuboring.")
+                raise ApplicationHandlerStop
+            data, name = comp
+            lvl = int(d.split(":")[2])
+            note = await q.message.reply_text("⏳ Siqilyapti...")
+            try:
+                res, ext = await asyncio.wait_for(asyncio.to_thread(compress_any, data, name, lvl), timeout=240)
+                a_, b_ = len(data), len(res)
+                base = re.sub(r"[^\w.-]+", "_", os.path.splitext(name)[0])[:40] or "fayl"
+                def _sz(n):
+                    return ("%.1f MB" % (n / 1048576)) if n >= 1048576 else ("%d KB" % max(1, n // 1024))
+                if b_ < a_:
+                    cap = "✅ Hajmi kamaytirildi: %s → %s (−%d%%)" % (_sz(a_), _sz(b_), round((a_ - b_) * 100 / a_))
+                else:
+                    cap = "ℹ️ Bu fayl allaqachon yengil, sezilarli kamaytirib bo'lmadi. Kuchliroq darajani sinab ko'ring."
+                await q.message.reply_document(io.BytesIO(res), filename=base + "_kichik" + ext, caption=cap)
+                await note.delete()
+                st["comp"] = None
+            except ValueError as exc:
+                await note.edit_text("❗ " + str(exc))
+            except Exception:  # noqa: BLE001
+                log.warning("siqish xatosi", exc_info=True)
+                await note.edit_text("❌ Faylni siqib bo'lmadi. Buzilmagan fayl yuboring.")
         elif d == "pt:go" and st.get("mode") == "merge":
             if len(st["files"]) < 2:
                 await q.message.reply_text("Kamida 2 ta PDF yuboring.")
@@ -311,6 +418,10 @@ def install(app, helpers):
             if not (low.endswith(".docx") or low.endswith(".doc")):
                 await msg.reply_text("Word (.docx) fayl yuboring.")
                 raise ApplicationHandlerStop
+        elif mode == "compress":
+            if not low.endswith(COMPRESS_EXT):
+                await msg.reply_text("Qabul qilinadigan turlar: PDF, JPG, PNG, WEBP, DOCX, PPTX, XLSX.")
+                raise ApplicationHandlerStop
         elif not (low.endswith(".pdf") or doc.mime_type == "application/pdf"):
             await msg.reply_text("PDF fayl yuboring.")
             raise ApplicationHandlerStop
@@ -336,12 +447,10 @@ def install(app, helpers):
                 await status.edit_text("📄 Faylda <b>%d</b> bet bor.\nQaysi betlar kerak? Masalan: <code>1-3, 5</code>\nHammasini alohida olish: <code>hammasi</code>" % n,
                                        parse_mode="HTML")
             elif mode == "compress":
-                res = await asyncio.wait_for(asyncio.to_thread(compress, data), timeout=180)
-                a, b = len(data), len(res)
-                cap = ("✅ Hajmi kamaytirildi: %.1f MB → %.1f MB" % (a / 1048576, b / 1048576)) if b < a else \
-                      "ℹ️ Bu fayl allaqachon yengil, sezilarli kamaytirib bo'lmadi."
-                await msg.reply_document(io.BytesIO(res), filename=base + "_kichik.pdf", caption=cap)
-                await status.delete()
+                st["comp"] = (data, name)
+                await status.edit_text("📦 Fayl qabul qilindi: <b>%s</b> (%s).\nSiqish darajasini tanlang:" % (
+                    html.escape(name[:60]), ("%.1f MB" % (len(data) / 1048576)) if len(data) >= 1048576 else ("%d KB" % max(1, len(data) // 1024))),
+                    parse_mode="HTML", reply_markup=_level_kb())
             elif mode == "toword":
                 res = await asyncio.wait_for(asyncio.to_thread(pdf_to_word, data), timeout=240)
                 await msg.reply_document(io.BytesIO(res), filename=base + ".docx", caption="✅ Word fayl tayyor. Murakkab jadval va rasmlarni tekshirib oling.")
