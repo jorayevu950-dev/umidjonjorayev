@@ -306,6 +306,7 @@ class Sheet:
 
     def __init__(self):
         self.items = []
+        self.SW, self.SH = 297.0, 210.0
 
     def line(self, x1, y1, x2, y2, layer="ingichka"):
         self.items.append(("line", layer, x1, y1, x2, y2))
@@ -372,30 +373,51 @@ def _ascii(t):
     return t.strip()
 
 
-def frame(sh, title, scale_txt, extra=None):
-    sh.poly([(0, 0), (297, 0), (297, 210), (0, 210)], True, "ingichka")
-    sh.poly([(20, 5), (292, 5), (292, 205), (20, 205)], True, "ramka")
-    x0, y0, x1, y1 = 107, 5, 292, 45
-    sh.poly([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], True, "ramka")
-    # chap blok
-    for i in range(1, 8):
-        sh.line(x0, y0 + 5 * i, x0 + 65, y0 + 5 * i, "ramka")
-    for xx in (x0 + 25, x0 + 45, x0 + 65):
-        sh.line(xx, y0, xx, y1, "ramka")
-    for i, t in enumerate(("Chizdi", "Tekshirdi", "Maslahatchi", "Tasdiqladi")):
-        sh.text(x0 + 1.5, y1 - 5 * (i + 1) + 1.3, 3, t, "l", "matn")
-    sh.text(x0 + 26.5, y1 - 3.7, 2.2, "Imzo", "l", "matn")
-    sh.text(x0 + 46.5, y1 - 3.7, 2.2, "Sana", "l", "matn")
-    # o'ng blok
-    sh.line(x0 + 65, y0 + 20, x1, y0 + 20, "ramka")
-    for xx in (x0 + 105, x0 + 145):
-        sh.line(xx, y0, xx, y0 + 20, "ramka")
-    sh.text(x0 + 65 + 60, y0 + 29, 7, _ascii(title)[:34] or "Detal", "c", "matn")
-    sh.text(x0 + 67, y0 + 16, 2.5, "Masshtab", "l", "matn")
-    sh.text(x0 + 67, y0 + 6, 5, scale_txt, "l", "matn")
-    sh.text(x0 + 107, y0 + 16, 2.5, "Varaq", "l", "matn")
-    sh.text(x0 + 107, y0 + 6, 5, "1", "l", "matn")
-    sh.text(x0 + 147, y0 + 16, 2.5, "Guruh / talaba", "l", "matn")
+_LIB = None
+
+
+def _lib():
+    global _LIB
+    if _LIB is None:
+        import json
+        import os
+        try:
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "shtamp_lib.json"), encoding="utf-8") as f:
+                _LIB = json.load(f)
+        except Exception:  # noqa: BLE001
+            log.warning("Shtamp kutubxonasi o'qilmadi", exc_info=True)
+            _LIB = {}
+    return _LIB
+
+
+# Rus (kirill) to'plamida yetishmagan yozuvlar (lotin to'plamidagi kabi joylashadi)
+_RU_EXTRA = [(110.5, 37.5, "Изм."), (115.5, 32.5, "Разраб."), (115.5, 22.5, "Пров.")]
+
+
+def frame(sh, title, scale_txt, SW=297.0, SH=210.0, lang="uz"):
+    """GOST ramka + 1-shakl shtamp (185x55). Shtamp foydalanuvchining AutoCAD kutubxonasidan olingan."""
+    dx = SW - 297.0
+    sh.poly([(0, 0), (SW, 0), (SW, SH), (0, SH)], True, "ingichka")
+    sh.poly([(20, 5), (SW - 5, 5), (SW - 5, SH - 5), (20, SH - 5)], True, "ramka")
+    lib = _lib().get("ru" if lang == "ru" else "uz")
+    if not lib:
+        sh.poly([(SW - 190, 5), (SW - 5, 5), (SW - 5, 60), (SW - 190, 60)], True, "ramka")
+        sh.text(SW - 100, 34, 6, title[:30], "c", "matn")
+        return
+    for x1, y1, x2, y2 in lib["lines"]:
+        sh.line(x1 + dx, y1, x2 + dx, y2, "ingichka")
+    sh.poly([(x + dx, y) for x, y in lib["outer"]], False, "ramka")
+    for t in lib["texts"]:
+        sh.text(t["x"] + dx, t["y"] - t["h"] * 0.35, t["h"], t["s"], "c", "matn")
+    if lang == "ru":
+        for x, y, tx in _RU_EXTRA:
+            sh.text(x + dx, y - 0.9, 2.5, tx, "c", "matn")
+    t = (title or "Detal").strip()
+    h = 5.0 if len(t) <= 22 else (4.0 if len(t) <= 28 else 3.2)
+    sh.text(207 + dx, 32.5 - h * 0.35, h, t[:40], "c", "matn")
+    sh.text(282 + dx, 32.5 - 1.2, 3.5, scale_txt, "c", "matn")
+    sh.text(251.9 + dx, 12.5 - 1.2, 3.5, "1", "c", "matn")
+    sh.text(276.9 + dx, 12.5 - 1.2, 3.5, "1", "c", "matn")
 
 
 # ------------------------------------------------------------------ 3 ko'rinish chizmasi
@@ -485,20 +507,29 @@ def _axis_circles(ops, D, view):
     return out
 
 
-def draw_part(ops, size, title="Detal"):
-    W, D, H = size
-    V, s = voxelize(ops, size)
-    vw = {n: view_edges(V, n, s) for n in ("front", "top", "left")}
-
-    X0, X1, Y0, Y1 = 25.0, 290.0, 53.0, 201.0
+def _fit_scale(W, D, H, SW, SH):
+    X0, X1, Y0, Y1 = 25.0, SW - 7.0, 67.0, SH - 9.0
     padL, Gx, Gy = 24.0, 32.0, 34.0
-    sc = SCALES[-1]
     for c in SCALES:
         wneed = padL + W * c + Gx + D * c + 4
         hneed = H * c + Gy + D * c + 8
         if wneed <= X1 - X0 and hneed <= Y1 - Y0:
-            sc = c
-            break
+            return c, (X0, X1, Y0, Y1)
+    return SCALES[-1], (X0, X1, Y0, Y1)
+
+
+def draw_part(ops, size, title="Detal", lang="uz"):
+    W, D, H = size
+    V, s = voxelize(ops, size)
+    vw = {n: view_edges(V, n, s) for n in ("front", "top", "left")}
+
+    SW, SH = 297.0, 210.0
+    sc, (X0, X1, Y0, Y1) = _fit_scale(W, D, H, SW, SH)
+    if sc < 1:
+        sc3, box3 = _fit_scale(W, D, H, 420.0, 297.0)
+        if sc3 > sc:
+            SW, SH, sc, (X0, X1, Y0, Y1) = 420.0, 297.0, sc3, box3
+    padL, Gx, Gy = 24.0, 32.0, 34.0
     totw = padL + W * sc + Gx + D * sc
     ox = X0 + max(0.0, (X1 - X0 - totw) / 2.0) + padL
     fy = Y1 - 6 - H * sc                         # old ko'rinish pastki chegarasi
@@ -506,6 +537,7 @@ def draw_part(ops, size, title="Detal"):
     lx = ox + W * sc + Gx                        # chap ko'rinish chap chegarasi
     org = {"front": (ox, fy), "top": (ox, ty), "left": (lx, fy)}
     sh = Sheet()
+    sh.SW, sh.SH = SW, SH
 
     def P(name, u, v):  # mm (ko'rinish koordinatalari) -> qog'oz
         return org[name][0] + u * sc, org[name][1] + v * sc
@@ -610,11 +642,19 @@ def draw_part(ops, size, title="Detal"):
     else:
         dim_v(sh, tb[1], tb[1] + D * sc, xr, xr + 9, _fmt(D))
 
-    frame(sh, title, SC_TXT.get(sc, "1:1"))
+    frame(sh, title, SC_TXT.get(sc, "1:1"), SW, SH, lang)
     return sh
 
 
 # ------------------------------------------------------------------ DXF (R12)
+def _dxf_text(t):
+    """DXF uchun: ASCII + yagona \\U+XXXX belgilari (har qanday AutoCAD versiyasida ishlaydi)."""
+    t = str(t or "")
+    for a, b in (("ʻ", "'"), ("ʼ", "'"), ("‘", "'"), ("’", "'"), ("`", "'"), ("Ø", "%%c"), ("ø", "%%c"), ("°", "%%d"), ("±", "%%p")):
+        t = t.replace(a, b)
+    return "".join(ch if ord(ch) < 128 else "\\U+%04X" % ord(ch) for ch in t).strip()
+
+
 def to_dxf(sh):
     L = []
 
@@ -668,7 +708,7 @@ def to_dxf(sh):
                 g(0, "CIRCLE"); g(8, layer); g(10, "%.3f" % cx); g(20, "%.3f" % cy); g(30, "0.0"); g(40, "%.3f" % r)
         elif k == "text":
             _, _, x, y, h, s_, al, rot = it
-            s_ = _ascii(s_)
+            s_ = _dxf_text(s_)
             if not s_:
                 continue
             g(0, "TEXT"); g(8, layer); g(10, "%.3f" % x); g(20, "%.3f" % y); g(30, "0.0"); g(40, "%.2f" % h); g(1, s_)
@@ -693,9 +733,10 @@ def to_png(sh, dpi=150):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import Circle, Polygon
-    fig = plt.figure(figsize=(297 / 25.4, 210 / 25.4), dpi=dpi)
+    SW, SH = getattr(sh, "SW", 297.0), getattr(sh, "SH", 210.0)
+    fig = plt.figure(figsize=(SW / 25.4, SH / 25.4), dpi=dpi)
     ax = fig.add_axes([0, 0, 1, 1])
-    ax.set_xlim(0, 297); ax.set_ylim(0, 210); ax.axis("off")
+    ax.set_xlim(0, SW); ax.set_ylim(0, SH); ax.axis("off")
     pt = 72.0 / 25.4
     for it in sh.items:
         k, layer = it[0], it[1]
@@ -734,8 +775,8 @@ def to_png(sh, dpi=150):
     return buf.getvalue()
 
 
-def make(spec, title=None):
+def make(spec, title=None, lang="uz"):
     ops = clean_spec(spec)
     ops, size = normalize(ops)
-    sh = draw_part(ops, size, title or spec.get("title") or "Detal")
+    sh = draw_part(ops, size, title or spec.get("title") or "Detal", lang)
     return to_dxf(sh), to_png(sh), size

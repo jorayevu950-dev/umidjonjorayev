@@ -1441,6 +1441,9 @@ def _vision_call(content, max_tokens=3000, timeout=90):
     models = ai_engine._models_of(getattr(config, "ANTHROPIC_VISION_MODEL", ""), [config.ANTHROPIC_MODEL])
     last = None
     models = list(models[:2])
+    own = os.environ.get("CHIZMA_MODEL", "").strip()
+    if own:
+        models = [own] + [m for m in models if m != own]     # faqat chizma uchun alohida (arzonroq) model
     fb = os.environ.get("ANTHROPIC_FALLBACK_MODEL", "claude-sonnet-5-5")
     if fb and fb not in models:
         models.append(fb)      # sozlangan model topilmasa (404), zaxira model bilan urinadi
@@ -1469,6 +1472,8 @@ def _gen_chizma_img(v, tl):
         raise ValueError("Rasmdagi detal tushunarsiz. Aniqroq rasm yuboring yoki so'z bilan tasvirlang.")
     chizma.clean_spec(d)
     # tekshiruv: yig'ilgan jismning old va ust ko'rinishi asl rasmga mos keladimi
+    if os.environ.get("CHIZMA_CHECK", "1") == "0":
+        return d
     try:
         _dxf, png, _sz = chizma.make(d, d.get("title"), "uz")
         chk = ("Birinchi rasm: talabaning asl topshirig'i. Ikkinchi rasm: men shu topshiriq bo'yicha tiklagan jismdan chizilgan chizma "
