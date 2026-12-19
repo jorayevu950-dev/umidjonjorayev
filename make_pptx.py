@@ -6,6 +6,7 @@ PowerPoint (.pptx) prezentatsiyasini yaratish moduli.
 oldindan ko'rib tanlaydi; tanlov data["theme"] orqali keladi.
 """
 
+import logging
 import os
 import re
 import shutil
@@ -37,6 +38,8 @@ if _fx is None or not _fx.available():
           "requirements.txt ga matplotlib qo'shing.")
 
 _TL = threading.local()  # har bir so'rov uchun formulalar vaqtinchalik papkasi
+
+log = logging.getLogger("make_pptx")
 
 
 def _c(hex6):
@@ -231,9 +234,236 @@ def _picture(slide, th, path, caption="", left=7.1, top=1.7, max_w=5.4, max_h=4.
 
 
 # ---------------------------------------------------------------------------
+# Slayd sarlavhasi oldidagi belgi (original, vektorga o'xshash piktogrammalar)
+# ---------------------------------------------------------------------------
+_ICON_KEYS = {
+    "scale": ("huquq", "qonun", "sud ", "sudlov", "adliya", "prokur", "konstitu", "fuqaro", "закон", "право", "суд", "law", "legal", "court", "justice"),
+    "warning": ("jinoyat", "xavf", "tahdid", "zarar", "buzil", "korrupsiya", "jazo", "urush", "преступ", "угроз", "опасн", "crime", "criminal", "threat", "danger", "violation"),
+    "shield": ("xavfsiz", "himoya", "mudofaa", "kiber", "qo'riq", "защит", "безопас", "security", "protect", "defen"),
+    "money": ("iqtisod", "moliya", "pul ", "narx", "bank", "soliq", "byudjet", "savdo", "biznes", "bozor", "daromad", "invest", "финанс", "деньг", "экономик", "рынок", "econom", "financ", "market", "business", "budget"),
+    "chart": ("statistik", "tahlil", "o'sish", "ko'rsatkich", "natija", "raqam", "grafik", "dinamika", "рост", "анализ", "статист", "показател", "chart", "growth", "analys", "statistic", "result"),
+    "people": ("ijtimoiy", "jamiyat", "aholi", "inson", "oila", "yoshlar", "jamoa", "xalq ", "xalqi", "shaxs", "общест", "молодёж", "молодеж", "человек", "семь", "people", "society", "social", "family", "youth", "community"),
+    "monitor": ("texnolog", "raqamli", "kompyuter", "internet", "dastur", "axborot texnolog", "elektron", "цифров", "технолог", "компьютер", "программ", "информац", "digital", "software", "computer", "online", "technolog"),
+    "gear": ("mexanizm", "ishlab chiqar", "sanoat", "texnik", "muhandis", "jarayon", "usul", "механизм", "производств", "промышлен", "инженер", "процесс", "industry", "engine", "process", "mechanism", "method"),
+    "globe": ("dunyo", "xalqaro", "global", "jahon", "tashqi", "mamlakat", "мир", "междунар", "глобал", "стран", "world", "international", "global", "country"),
+    "cross": ("salomat", "tibbiyot", "kasal", "shifokor", "davolash", "sog'liq", "здоров", "медиц", "болезн", "лечени", "health", "medic", "disease", "treatment"),
+    "bulb": ("g'oya", "innovatsiya", "ijod", "fikr", "yangilik", "идея", "инновац", "творч", "idea", "innovation", "creative"),
+    "target": ("maqsad", "vazifa", "strategiya", "yo'nalish", "rivojlan", "цель", "задач", "стратег", "target", "goal", "objective", "strategy", "aim"),
+    "clock": ("tarix", "davr", "vaqt", "asr", "bosqich", "rivojlanish tarixi", "истори", "период", "эпох", "время", "history", "era", "period", "time", "evolution"),
+    "doc": ("hujjat", "shartnoma", "ariza", "qaror", "normativ", "tushuncha", "ta'rif", "документ", "договор", "понятие", "определени", "document", "contract", "definition", "concept"),
+    "flask": ("fan ", "tadqiqot", "ilmiy", "tajriba", "kimyo", "biolog", "laborator", "наук", "исслед", "хими", "биолог", "science", "research", "experiment", "chemistr"),
+    "leaf": ("ekolog", "tabiat", "atrof-muhit", "o'simlik", "qishloq", "agro", "ekin", "iqlim", "эколог", "природ", "растен", "климат", "nature", "environment", "climate", "plant"),
+    "building": ("davlat", "hukumat", "boshqaruv", "vazirlik", "siyosat", "tuzilma", "idora", "tashkilot", "государств", "управлен", "власть", "политик", "организац", "government", "state", "management", "politic", "organization"),
+    "check": ("xulosa", "yakun", "umumlashtir", "вывод", "заключен", "итог", "conclusion", "summary", "outcome"),
+    "question": ("muammo", "savol", "sabab", "kamchilik", "проблем", "вопрос", "причин", "problem", "question", "issue", "cause"),
+    "cap": ("ta'lim", "maktab", "universitet", "talaba", "o'qituvchi", "bilim", "o'quv", "dars", "образован", "школ", "университет", "студент", "учител", "education", "school", "university", "student", "teacher", "learning"),
+    "book": ("kitob", "adabiyot", "manba", "muallif", "литератур", "источник", "книг", "reference", "literature", "source", "book"),
+    "megaphone": ("reklama", "marketing", "aloqa", "media", "tashviqot", "ommaviy", "реклам", "маркетинг", "коммуникац", "advert", "promotion", "communication"),
+    "pin": ("hudud", "viloyat", "joylashuv", "xarita", "geograf", "tuman", "регион", "район", "географ", "region", "location", "map", "geograph"),
+    "clipboard": ("reja", "mundarija", "ro'yxat", "план", "содержан", "список", "plan", "contents", "outline", "agenda"),
+}
+_ICON_ORDER = list(_ICON_KEYS.keys())
+_ICON_CACHE = {}
+
+
+def _pick_icon(title, hint=""):
+    """Sarlavha va matnga mos belgi nomini tanlaydi."""
+    t = (" " + str(title or "").lower() + " ")
+    h = (" " + str(hint or "").lower()[:400] + " ")
+    best, score = "bulb", 0
+    for key in _ICON_ORDER:
+        sc = 0
+        for w in _ICON_KEYS[key]:
+            if w in t:
+                sc += 3
+            if w in h:
+                sc += 1
+        if sc > score:
+            best, score = key, sc
+    return best
+
+
+def _draw_glyph(d, key, fg, bg, S):
+    """100x100 koordinatada oq belgi chizadi (S - piksel o'lchami)."""
+    from PIL import ImageFont
+    u = S / 100.0
+
+    def P(*pts):
+        return [(x * u, y * u) for x, y in pts]
+
+    def line(a, b, w=7, col=None):
+        d.line(P(a, b), fill=col or fg, width=int(w * u))
+        r = w * u / 2.0
+        for x, y in (a, b):
+            d.ellipse((x * u - r, y * u - r, x * u + r, y * u + r), fill=col or fg)
+
+    def circ(cx, cy, r, fill=None, outline=None, w=0):
+        if fill is None and outline is None:
+            fill = fg
+        d.ellipse(((cx - r) * u, (cy - r) * u, (cx + r) * u, (cy + r) * u), fill=fill,
+                  outline=outline, width=int(w * u))
+
+    def rect(x0, y0, x1, y1, col=None, rad=2):
+        d.rounded_rectangle((x0 * u, y0 * u, x1 * u, y1 * u), radius=rad * u, fill=col or fg)
+
+    def pie(x0, y0, x1, y1, a0, a1, col=None):
+        d.pieslice((x0 * u, y0 * u, x1 * u, y1 * u), a0, a1, fill=col or fg)
+
+    def poly(pts, col=None):
+        d.polygon(P(*pts), fill=col or fg)
+
+    def font(size):
+        for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+                  "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf", "DejaVuSans-Bold.ttf", "arialbd.ttf"):
+            try:
+                return ImageFont.truetype(f, int(size * u))
+            except Exception:  # noqa: BLE001
+                continue
+        return None
+
+    def glyph_text(txt, cx, cy, size, col):
+        fnt = font(size)
+        if fnt is None:
+            return False
+        bb = d.textbbox((0, 0), txt, font=fnt)
+        d.text((cx * u - (bb[0] + bb[2]) / 2.0, cy * u - (bb[1] + bb[3]) / 2.0), txt, font=fnt, fill=col)
+        return True
+
+    import math
+    if key == "book":
+        poly([(14, 30), (48, 37), (48, 80), (14, 73)])
+        poly([(86, 30), (52, 37), (52, 80), (86, 73)])
+    elif key == "scale":
+        line((50, 22), (50, 78), 6); rect(32, 78, 68, 85)
+        line((20, 32), (80, 32), 6); circ(50, 24, 5)
+        line((20, 32), (11, 58), 3.5); line((20, 32), (29, 58), 3.5)
+        line((80, 32), (71, 58), 3.5); line((80, 32), (89, 58), 3.5)
+        pie(6, 50, 34, 72, 0, 180); pie(66, 50, 94, 72, 0, 180)
+    elif key == "shield":
+        poly([(50, 14), (82, 25), (82, 50), (50, 86), (18, 50), (18, 25)])
+        line((35, 48), (46, 59), 8, bg); line((46, 59), (66, 37), 8, bg)
+    elif key == "chart":
+        rect(20, 54, 34, 78); rect(43, 38, 57, 78); rect(66, 22, 80, 78); rect(14, 82, 86, 87, rad=1)
+    elif key == "people":
+        circ(50, 32, 11); pie(29, 48, 71, 92, 180, 360)
+        circ(24, 40, 8); pie(10, 53, 38, 85, 180, 360)
+        circ(76, 40, 8); pie(62, 53, 90, 85, 180, 360)
+    elif key == "gear":
+        for i in range(8):
+            a = math.radians(i * 45)
+            cx, cy = 50 + 30 * math.cos(a), 50 + 30 * math.sin(a)
+            pts = []
+            for dx, dy in ((-7, -6), (7, -6), (7, 6), (-7, 6)):
+                ca, sa = math.cos(a), math.sin(a)
+                pts.append((cx + dx * ca - dy * sa, cy + dx * sa + dy * ca))
+            poly(pts)
+        circ(50, 50, 26); circ(50, 50, 11, fill=bg)
+    elif key == "globe":
+        circ(50, 50, 32, outline=fg, w=6)
+        d.ellipse((34 * u, 18 * u, 66 * u, 82 * u), outline=fg, width=int(5 * u))
+        line((18, 50), (82, 50), 5); line((50, 18), (50, 82), 5)
+    elif key == "cross":
+        rect(40, 18, 60, 82, rad=5); rect(18, 40, 82, 60, rad=5)
+    elif key == "bulb":
+        circ(50, 40, 24); poly([(38, 56), (62, 56), (58, 70), (42, 70)])
+        rect(41, 72, 59, 78, rad=3); rect(44, 80, 56, 85, rad=2)
+    elif key == "target":
+        circ(50, 50, 33, outline=fg, w=6); circ(50, 50, 19, outline=fg, w=6); circ(50, 50, 7)
+    elif key == "clock":
+        circ(50, 50, 33, outline=fg, w=6); line((50, 50), (50, 30), 6); line((50, 50), (66, 58), 6)
+    elif key == "doc":
+        poly([(28, 14), (58, 14), (74, 30), (74, 86), (28, 86)])
+        poly([(58, 14), (74, 30), (58, 30)], col=bg)
+        line((38, 50), (64, 50), 5, bg); line((38, 62), (64, 62), 5, bg); line((38, 74), (56, 74), 5, bg)
+    elif key == "warning":
+        poly([(50, 16), (86, 80), (14, 80)])
+        rect(46.5, 38, 53.5, 62, col=bg, rad=3); circ(50, 70, 4, fill=bg)
+    elif key == "flask":
+        poly([(41, 16), (59, 16), (59, 42), (82, 82), (18, 82), (41, 42)])
+        line((31, 68), (69, 68), 5, bg)
+    elif key == "leaf":
+        poly([(22, 78), (26, 42), (46, 24), (78, 20), (76, 52), (58, 74)])
+        line((28, 72), (62, 38), 4.5, bg)
+    elif key == "building":
+        poly([(50, 14), (88, 36), (12, 36)])
+        for x in (22, 44, 66):
+            rect(x, 42, x + 12, 70, rad=1)
+        rect(14, 72, 86, 79, rad=1); rect(8, 81, 92, 87, rad=1)
+    elif key == "check":
+        line((24, 52), (43, 71), 11); line((43, 71), (78, 30), 11)
+    elif key == "question":
+        if not glyph_text("?", 50, 52, 86, fg):
+            circ(50, 50, 30, outline=fg, w=7)
+    elif key == "cap":
+        poly([(50, 22), (90, 42), (50, 62), (10, 42)])
+        poly([(27, 54), (27, 70), (50, 80), (73, 70), (73, 54), (50, 65)])
+        line((86, 44), (86, 68), 4)
+    elif key == "monitor":
+        rect(14, 22, 86, 66, rad=4); rect(21, 29, 79, 59, col=bg, rad=2)
+        rect(44, 68, 56, 77, rad=1); rect(32, 77, 68, 84, rad=3)
+    elif key == "money":
+        circ(50, 50, 34, outline=fg, w=6)
+        if not glyph_text("$", 50, 51, 52, fg):
+            circ(50, 50, 18, outline=fg, w=5)
+    elif key == "megaphone":
+        poly([(18, 42), (48, 42), (80, 22), (80, 78), (48, 58), (18, 58)]); rect(28, 58, 40, 80, rad=2)
+        line((86, 40), (92, 36), 4); line((86, 60), (92, 64), 4)
+    elif key == "pin":
+        circ(50, 38, 24); poly([(31, 50), (69, 50), (50, 88)]); circ(50, 38, 9, fill=bg)
+    elif key == "clipboard":
+        rect(22, 20, 78, 86, rad=5); rect(38, 12, 62, 26, rad=4); rect(43, 15, 57, 22, col=bg, rad=2)
+        for i, y in enumerate((42, 55, 68)):
+            circ(34, y, 3, fill=bg); line((43, y), (68, y), 4.5, bg)
+    else:  # star
+        pts = []
+        for i in range(10):
+            r = 36 if i % 2 == 0 else 15
+            a = math.radians(-90 + i * 36)
+            pts.append((50 + r * math.cos(a), 52 + r * math.sin(a)))
+        poly(pts)
+
+
+def _icon_png(key, color_hex):
+    """Belgi PNG (yumaloq rangli fon + oq belgi). Keshlanadi."""
+    ck = (key, color_hex)
+    if ck in _ICON_CACHE and os.path.exists(_ICON_CACHE[ck]):
+        return _ICON_CACHE[ck]
+    import tempfile
+    from PIL import Image, ImageDraw
+    S, OUT = 1024, 256
+    base = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(base)
+    bg = tuple(int(color_hex[i:i + 2], 16) for i in (0, 2, 4)) + (255,)
+    d.ellipse((0, 0, S - 1, S - 1), fill=bg)
+    glyph = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glyph)
+    _draw_glyph(gd, key, (255, 255, 255, 255), bg, int(S * 0.64))
+    # belgi aylananing markaziga qo'yiladi
+    off = int(S * 0.18)
+    base.alpha_composite(glyph.crop((0, 0, int(S * 0.64), int(S * 0.64))), (off, off))
+    img = base.resize((OUT, OUT), Image.LANCZOS)
+    path = os.path.join(tempfile.gettempdir(), "slide_icon_%s_%s.png" % (key, color_hex))
+    img.save(path)
+    _ICON_CACHE[ck] = path
+    return path
+
+
+def _add_icon(slide, title, hint, left, top, size, color_hex):
+    """Slaydga sarlavhaga mos belgini qo'yadi. Xato bo'lsa slayd baribir yaratiladi."""
+    try:
+        key = _pick_icon(title, hint)
+        slide.shapes.add_picture(_icon_png(key, str(color_hex).upper().lstrip("#")), Inches(left), Inches(top),
+                                 Inches(size), Inches(size))
+        return True
+    except Exception:  # noqa: BLE001
+        log.warning("Slayd belgisi chizilmadi", exc_info=True)
+        return False
+
+
+# ---------------------------------------------------------------------------
 # Sarlavha, pastki qism
 # ---------------------------------------------------------------------------
-def _header(slide, th, title, size=26):
+def _header(slide, th, title, size=26, hint=""):
     style = th["header"]
     font = th["font"]
     if len(title) >= 55:
@@ -241,17 +471,20 @@ def _header(slide, th, title, size=26):
     if style == "band":
         _rect(slide, 0, 0, SLIDE_W, 1.15, th["head_bg"])
         _rect(slide, 0.62, 0.32, 0.09, 0.52, th["accent"])
-        _textbox(slide, 0.9, 0.24, 11.6, 0.75, title, size=size, bold=True,
+        ok = _add_icon(slide, title, hint, 0.92, 0.25, 0.66, th["accent"])
+        _textbox(slide, 1.75 if ok else 0.9, 0.24, 10.8 if ok else 11.6, 0.75, title, size=size, bold=True,
                  color=th["head_text"], anchor=MSO_ANCHOR.MIDDLE, font=font)
     elif style == "underline":
-        _textbox(slide, 0.95, 0.3, 11.4, 0.8, title, size=size + 2, bold=True,
+        ok = _add_icon(slide, title, hint, 0.95, 0.37, 0.66, th["accent"])
+        _textbox(slide, 1.8 if ok else 0.95, 0.3, 10.55 if ok else 11.4, 0.8, title, size=size + 2, bold=True,
                  color=th["head_text"], anchor=MSO_ANCHOR.MIDDLE, font=font)
         _rect(slide, 0.95, 1.2, 1.5, 0.07, th["accent"])
         _rect(slide, 2.45, 1.2 + 0.03, 9.9, 0.012, th["line"])
     else:  # side
         _rect(slide, 0, 0, 0.32, SLIDE_H, th["head_bg"])
         _rect(slide, 0.32, 0, 0.1, 1.5, th["accent"])
-        _textbox(slide, 0.95, 0.3, 11.4, 0.8, title, size=size + 2, bold=True,
+        ok = _add_icon(slide, title, hint, 0.95, 0.37, 0.66, th["accent"])
+        _textbox(slide, 1.8 if ok else 0.95, 0.3, 10.55 if ok else 11.4, 0.8, title, size=size + 2, bold=True,
                  color=th["head_text"], anchor=MSO_ANCHOR.MIDDLE, font=font)
         _rect(slide, 0.95, 1.2, 1.2, 0.06, th["accent"])
 
@@ -522,10 +755,10 @@ def _create_presentation(data, out_dir, stamp="", theme=None):
     _title_slide(prs, th, data, work_title, lang)
     number = 2
 
-    def new_slide(title):
+    def new_slide(title, hint=""):
         s = prs.slides.add_slide(prs.slide_layouts[6])
         _background(s, th["bg"])
-        _header(s, th, title)
+        _header(s, th, title, hint=hint)
         return s
 
     # Reja
@@ -544,7 +777,7 @@ def _create_presentation(data, out_dir, stamp="", theme=None):
         bullets = [b for b in (item.get("bullets") or []) if str(b).strip()]
         if not bullets:
             continue
-        slide = new_slide(item["title"])
+        slide = new_slide(item["title"], hint=" ".join(str(x) for x in bullets))
         take = _plain(item.get("takeaway") or "").strip()
         if not (8 <= len(take) <= 170):
             take = ""
@@ -790,9 +1023,13 @@ def _round_picture(slide, path, left, top, width, height, radius=7000):
     return pic
 
 
-def _p_title(slide, text, dark=False):
+def _p_title(slide, text, dark=False, hint=""):
     size = 30 if len(text) <= 38 else (26 if len(text) <= 60 else 22)
-    _textbox(slide, 0.75, 0.38, 11.8, 0.95, text, size=size, bold=True,
+    col = P_COLORS[sum(ord(ch) for ch in text) % len(P_COLORS)] if not dark else "F7931E"
+    ok = _add_icon(slide, text, hint, 0.75, 0.52, 0.72, col)
+    if ok:
+        size = max(20, size - 2)
+    _textbox(slide, 1.65 if ok else 0.75, 0.38, 10.9 if ok else 11.8, 0.95, text, size=size, bold=True,
              color="FFFFFF" if dark else "0B2447", anchor=MSO_ANCHOR.MIDDLE, font=P_HEAD_FONT)
 
 
@@ -1189,7 +1426,7 @@ def _takeaway_strip(slide, th, text, y=5.95):
 def _p_body(prs, item, topic, number, index):
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _gradient(slide, *P_BGS[index % len(P_BGS)])
-    _p_title(slide, item["title"])
+    _p_title(slide, item["title"], hint=" ".join(str(x) for x in item.get("bullets", [])))
     _rect(slide, 0.75, 1.3, 1.1, 0.07, P_COLORS[index % len(P_COLORS)])
     bullets = [b for b in item["bullets"] if str(b).strip()][:5]
     stats = _stat_list(item)
