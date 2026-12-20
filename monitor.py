@@ -16,6 +16,7 @@ import time
 
 log = logging.getLogger("monitor")
 
+TRANSIENT = ("networkerror", "readerror", "connecterror", "timedout", "remoteprotocolerror", "readtimeout", "connecttimeout", "connection reset", "server disconnected", "broken pipe", "brokenpipe", "connectionreset", "connectionabort")
 COOLDOWN = 600                  # bir xil xato uchun sekund
 HOURLY_MAX = 8
 STUCK_WORKING_MIN = 30
@@ -46,6 +47,16 @@ class _AlertHandler(logging.Handler):
                 exc = "%s: %s" % (type(record.exc_info[1]).__name__, str(record.exc_info[1])[:300])
             key = (record.name, msg[:120], exc[:80])
             now = time.time()
+            low = (msg + " " + exc).lower()
+            if any(w in low for w in TRANSIENT):          # Telegram bilan qisqa uzilishlar: faqat ko'p takrorlansa xabar beramiz
+                with _lock:
+                    _st["net"] = [t for t in _st.get("net", []) if now - t < 600] + [now]
+                    if len(_st["net"]) < 8 or now - _st.get("net_alert", 0) < 1800:
+                        return
+                    _st["net_alert"] = now
+                    n = len(_st["net"])
+                _push("\u26a0\ufe0f <b>Telegram bilan ulanish tez-tez uziladi</b>\n10 daqiqada %d marta. Agar bot javob bermasa, Railway'da Redeploy qiling." % n)
+                return
             with _lock:
                 if now - _st["boot"] < 60:                     # ishga tushish paytidagi shovqin
                     return

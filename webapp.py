@@ -968,6 +968,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(status, data)
         except ApiError as exc:
             return self._json(exc.status, {"error": exc.msg})
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return None          # mijoz javobni kutmasdan uzilib ketdi (yopilgan oyna, uzilgan internet): xato emas
         except Exception:  # noqa: BLE001
             log.exception("API xatosi: %s %s", self.command, path)
             return self._json(500, {"error": "Ichki xatolik. Keyinroq urinib ko'ring."})
