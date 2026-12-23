@@ -94,7 +94,10 @@ async def on_msg(update, context, H):
         note = "🔄 <b>Menyu yangilandi.</b> Yangi xizmatlar «🧰 Qo'shimcha xizmatlar» va asosiy menyuda."
         if NEWS:
             note += "\n\n" + NEWS
-        await msg.reply_text(note, reply_markup=H["menus"]["main"](), parse_mode="HTML")
+        if H.get("reply"):
+            await H["reply"](msg, user.id, note)
+        else:
+            await msg.reply_text(note, reply_markup=H["menus"]["main"](), parse_mode="HTML")
     except Exception:  # noqa: BLE001
         log.warning("Menyuni yangilab bo'lmadi", exc_info=True)      # hech qachon foydalanuvchining so'rovini to'sib qo'ymasin
 

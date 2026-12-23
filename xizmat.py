@@ -22,6 +22,7 @@ log = logging.getLogger("xizmat")
 
 MAKTAB_LABEL = "🎒 Maktab o'quvchilari"
 OQ_LABEL = "👩‍🏫 O'qituvchilar"
+OTA_LABEL = "👨‍👩‍👧 Ota-onalar uchun"
 BACK_LABEL = "⬅️ Orqaga"
 
 # Bot.py dagi mavjud tugmalar (matni aynan bir xil bo'lishi shart)
@@ -72,6 +73,7 @@ GUIDE = {
 }
 LEVEL_TXT = {"oddiy": "oson va o'rta qiyinlikda", "dtm": "haqiqiy DTM darajasida (taxminan 30% oson, 50% o'rta, 20% qiyin)",
              "qiyin": "murakkab, yuqori ball uchun raqobatbardosh",
+             "orta": "o'rtacha qiyinlikda (maktab dasturi darajasida, oddiy va murakkab savollar aralash)",
              "blok": "JUDA MURAKKAB (taxminan 10% o'rta, 50% qiyin, 40% juda qiyin): ko'p bosqichli hisob-kitob, bir necha qoida yoki "
                      "tushunchani birlashtirish, nostandart va tahlil talab qiladigan savollar; oddiy esdan chiqarib javob beradigan, "
                      "bir qadamlik yoki formulaga qo'yib chiqariladigan savollar bo'lmasin; yolg'on variantlar odatiy xatolardan kelib chiqsin"}
@@ -104,7 +106,7 @@ def _verify(subj, qs):
          "keyin to'g'ri variant harfini ayt.\n"
          "Agar savolda xato bo'lsa (hech bir variant to'g'ri emas, bir nechta variant to'g'ri, savol noaniq yoki bahsli) — ok=false qil.\n\n%s\n\n"
          "Markdown yo'q. Faqat JSON: {\"r\":[{\"n\":1,\"h\":\"qisqa yechim\",\"a\":\"B\",\"ok\":true}]}"
-         % (SUBJ[subj], "\n\n".join(lines)))
+         % (SCH_SUBJ.get(subj) or SUBJ[subj], "\n\n".join(lines)))
     try:
         d = _call(p, min(7000, 600 + len(qs) * 260), temperature=0.1)
     except Exception:  # noqa: BLE001
@@ -127,7 +129,7 @@ def _verify(subj, qs):
     return good
 
 
-def gen_questions(subj, count, level, lang, used, chunk=15):
+def gen_questions(subj, count, level, lang, used, chunk=15, ctx=None):
     """DTM formatidagi test: [{"s": savol, "o": [4 variant], "a": to'g'ri javob indeksi}].
     Har bir savol ikkinchi marta mustaqil yechilib tekshiriladi; kalit mos kelmagan savollar tashlab yuboriladi."""
     import random
@@ -141,16 +143,20 @@ def gen_questions(subj, count, level, lang, used, chunk=15):
         avoid = ""
         if used:
             avoid = "Bu savollar allaqachon yozilgan, takrorlama: " + " | ".join(u[:45] for u in used[-30:]) + "\n"
-        p = ("O'zbekiston DTM (oliygohlarga kirish) test formatida %d ta savol tuz.\nFan: %s\nMavzular: %s\n"
-             "Daraja: %s.\n%s\n%s"
-             "Qoidalar: har savolda 4 ta variant, bitta to'g'ri javob; yolg'on variantlar ishonarli bo'lsin; savollar xilma-xil "
-             "mavzulardan va maktab dasturi (5-11 sinf) bo'yicha; asl DTM savollarini ko'chirma, o'zing yangi yoz. "
+        if ctx:
+            head = ctx.format(n=need) + "\nDaraja: %s.\n%s\n%s" % (LEVEL_TXT.get(level, LEVEL_TXT["orta"]), _qlang(subj, lang), avoid)
+            tail = ("Savollar berilgan mavzu(lar) bo'yicha, mavzular o'rtasida teng taqsimlansin va O'zbekiston maktab dasturiga mos bo'lsin. ")
+        else:
+            head = ("O'zbekiston DTM (oliygohlarga kirish) test formatida %d ta savol tuz.\nFan: %s\nMavzular: %s\n"
+                    "Daraja: %s.\n%s\n%s" % (need, SUBJ[subj], GUIDE[subj], LEVEL_TXT.get(level, LEVEL_TXT["dtm"]), _qlang(subj, lang), avoid))
+            tail = ("savollar xilma-xil mavzulardan va maktab dasturi (5-11 sinf) bo'yicha; asl DTM savollarini ko'chirma, o'zing yangi yoz. ")
+        p = (head +
+             "Qoidalar: har savolda 4 ta variant, bitta to'g'ri javob; yolg'on variantlar ishonarli bo'lsin; " + tail +
              "Har bir savolni o'zing yechib tekshir: to'g'ri javob aniq va bahssiz bo'lsin, aynan bitta variant to'g'ri bo'lsin, "
              "shubhali yoki bahsli savol yozma. Ona tili savollarida misol so'zlar/gaplar haqiqatan shartga mos kelishini tekshir. "
              "Variant matniga A), B) kabi harf qo'shma. Markdown yo'q. Faqat JSON.\n"
              "JSON: {\"q\":[{\"s\":\"savol\",\"o\":[\"variant\",\"variant\",\"variant\",\"variant\"],\"a\":0}]} "
-             "(a — o massivida to'g'ri javobning indeksi 0-3)."
-             % (need, SUBJ[subj], GUIDE[subj], LEVEL_TXT.get(level, LEVEL_TXT["dtm"]), _qlang(subj, lang), avoid))
+             "(a — o massivida to'g'ri javobning indeksi 0-3).")
         d = _call(p, min(6500, 900 + need * 330))
         batch = []
         for x in _list(d.get("q")):
@@ -460,8 +466,106 @@ SERVICES["olimp"] = dict(
            ("lang",)],
     price=lambda v: {"5": _env("XIZMAT_OLIMP_5", 4000), "10": _env("XIZMAT_OLIMP_10", 7000)}.get(v.get("n"), 4000),
     timeout=900, wait="3–6 daqiqa")
-MAKTAB_KEYS = [k for k, s in SERVICES.items() if s["group"] == "maktab"]
-OQ_KEYS = [k for k, s in SERVICES.items() if s["group"] == "oqituvchi"]
+
+SCH_SUBJ["gm"] = "Geometriya"
+SCH_OPTS = [(v, k) for k, v in SCH_SUBJ.items()]
+SIN_T = [("%d-sinf" % n, str(n)) for n in range(1, 12)]
+FMT = [("📄 PDF", "pdf"), ("📝 Word", "docx")]
+LEVEL3 = [("Oson", "oddiy"), ("O'rta", "orta"), ("Qiyin", "qiyin")]
+_STD = [("c", "sinf", "🏫 Nechanchi sinf?", SIN_ALL), ("c", "fan", "📚 Qaysi fan?", SCH_OPTS)]
+_STD_T = [("c", "sinf", "🏫 Nechanchi sinf?", SIN_T), ("c", "fan", "📚 Qaysi fan?", SCH_OPTS)]
+_TOPIC = ("t", "topic", "📌 <b>Mavzuni</b> yozing.\nMasalan: <i>Kvadrat tenglamalar</i>", 3, 250)
+
+
+def _svc(key, label, group, title, about, steps, price, also=(), **kw):
+    SERVICES[key] = dict(label=label, group=group, also=also, title=title, about=about, steps=steps, price=price, **kw)
+
+
+_svc("mavzutest", "🧪 Mavzu testlari", "maktab", "Mavzu testi",
+     "Sinf, fan va mavzu(lar) bo'yicha test (PDF yoki Word), javoblar kaliti bilan. Bir nechta mavzuni vergul bilan yozish mumkin. "
+     "Testni botning o'zida ham yechish mumkin.",
+     _STD + [("t", "topic", "📌 <b>Mavzu(lar)ni</b> yozing. Bir nechta bo'lsa, vergul bilan ajrating.\n"
+              "Masalan: <i>Kasrlar, Foizlar, Proporsiya</i>", 3, 400),
+             ("c", "n", "🔢 Nechta savol?", [("10 ta", "10"), ("20 ta", "20"), ("30 ta", "30")]),
+             ("c", "level", "📈 Qiyinlik:", LEVEL3), ("c", "fmt", "📎 Fayl turi:", FMT), ("c", "lang", "🌐 Test tili:", LANG2)],
+     lambda v: {"10": _env("XIZMAT_MTEST_10", 2000), "20": _env("XIZMAT_MTEST_20", 3000), "30": _env("XIZMAT_MTEST_30", 4000)}.get(v.get("n"), 3000),
+     also=("oqituvchi",), timeout=1200, wait="2–5 daqiqa", pdf_ok=True)
+_svc("ingtekshir", "🇬🇧 Ingliz tili: matnni tekshirish", "maktab", "Ingliz tili matn tekshiruvi",
+     "Ingliz tilida yozgan matningizni yuboring: tizim xatolarini topib, tuzatadi va qoidasini tushuntiradi.",
+     [("c", "sinf", "🏫 Nechanchi sinf?", SIN_ALL),
+      ("t", "topic", "✍️ Ingliz tilida yozgan <b>matningizni</b> yuboring (30–3000 belgi).", 30, 3000)],
+     lambda v: _env("XIZMAT_INGTEKSHIR", 2000), timeout=300, wait="1–2 daqiqa")
+_svc("geometriya", "📐 Geometriya masalasi (rasm)", "maktab", "Geometriya masalasi yechimi",
+     "Geometriya masalasini yozing yoki rasmini yuboring: tizim bosqichma-bosqich yechib tushuntiradi.",
+     [("c", "sinf", "🏫 Nechanchi sinf?", SIN_ALL),
+      ("t", "topic", "📐 <b>Masala shartini yozing</b>.\n\n🖼 Yoki <b>masala rasmini yuboring</b> (chizmasi bilan, aniq tushirilgan bo'lsin).", 5, 2500),
+      ("lang",)],
+     lambda v: _env("XIZMAT_GEOMETRIYA", 2000), timeout=300, wait="1–2 daqiqa")
+_svc("referat_m", "📑 Referat (maktab)", "maktab", "Referat",
+     "Maktab uslubidagi referat: titul, reja, kirish, asosiy qism, xulosa.",
+     _STD + [_TOPIC, ("c", "pages", "📄 Hajmi:", [("3 bet", "3"), ("5 bet", "5"), ("7 bet", "7")]), ("lang",)],
+     lambda v: {"3": _env("XIZMAT_REFERATM_3", 3000), "5": _env("XIZMAT_REFERATM_5", 4000), "7": _env("XIZMAT_REFERATM_7", 5000)}.get(v.get("pages"), 4000),
+     timeout=600, wait="2–4 daqiqa")
+_svc("taqdimot_m", "🖥 Taqdimot (maktab)", "maktab", "Taqdimot",
+     "Maktab darsi uchun PowerPoint taqdimot: sarlavha, mazmunli slaydlar, xulosa.",
+     _STD + [_TOPIC, ("c", "n", "🖼 Nechta slayd?", [("8 ta", "8"), ("10 ta", "10"), ("12 ta", "12")]), ("lang",)],
+     lambda v: _env("XIZMAT_TAQDIMOTM", 4000), timeout=600, wait="2–4 daqiqa", ext=".pptx",
+     caption="✅ Taqdimot tayyor. PowerPoint'da ochib, kerak bo'lsa rasm va ma'lumot qo'shing.")
+_svc("krossvord", "🧩 Krossvord", "maktab", "Krossvord",
+     "Mavzu bo'yicha krossvord: katak jadvali, savollar (gorizontal va vertikal) va javoblar varag'i.",
+     _STD_T + [("t", "topic", "📌 <b>Mavzuni</b> yozing.\nMasalan: <i>Hayvonot dunyosi</i>", 3, 200),
+               ("c", "n", "🔢 Nechta so'z?", [("10 ta", "10"), ("15 ta", "15"), ("20 ta", "20")]), ("lang",)],
+     lambda v: _env("XIZMAT_KROSSVORD", 3000), also=("oqituvchi", "otaona"), timeout=420, wait="1–3 daqiqa")
+# ---- o'qituvchi
+_svc("dars", "📝 Dars ishlanmasi", "oqituvchi", "Dars ishlanmasi",
+     "Dars ishlanmasi: maqsadlar, jihozlar, dars bosqichlari jadvali (vaqt, o'qituvchi va o'quvchi faoliyati), mustahkamlash, uy vazifasi, baholash.",
+     _STD_T + [_TOPIC, ("lang",)], lambda v: _env("XIZMAT_DARS", 5000), timeout=600, wait="2–4 daqiqa")
+_svc("nazorat", "✅ Nazorat ishi variantlari", "oqituvchi", "Nazorat ishi",
+     "Nazorat ishi: A, B, C variantlar, o'qituvchi uchun javoblar va baholash mezoni.",
+     _STD_T + [_TOPIC, ("c", "vars", "🔀 Nechta variant?", [("2 ta", "2"), ("3 ta", "3"), ("4 ta", "4")]),
+               ("c", "n", "🔢 Har variantda nechta topshiriq?", [("5 ta", "5"), ("8 ta", "8"), ("10 ta", "10")]), ("lang",)],
+     lambda v: _env("XIZMAT_NAZORAT", 5000), timeout=900, wait="3–6 daqiqa")
+_svc("ochiqdars", "🎤 Ochiq dars ssenariysi", "oqituvchi", "Ochiq dars ssenariysi",
+     "Ochiq dars uchun ssenariy: kirish, faol usullar, o'yin, savollar, refleksiya va slayd rejasi.",
+     _STD_T + [_TOPIC, ("lang",)], lambda v: _env("XIZMAT_OCHIQDARS", 6000), timeout=600, wait="2–4 daqiqa")
+_svc("yigilish", "👥 Ota-onalar yig'ilishi", "oqituvchi", "Ota-onalar yig'ilishi",
+     "Ota-onalar yig'ilishi: reja, so'zlanadigan matn, tavsiyalar, qaror loyihasi va bayonnoma namunasi.",
+     [("c", "sinf", "🏫 Nechanchi sinf?", SIN_T),
+      ("t", "topic", "📌 Yig'ilish <b>mavzusini</b> yozing.\nMasalan: <i>Chorak yakunlari va davomat</i>", 3, 250), ("lang",)],
+     lambda v: _env("XIZMAT_YIGILISH", 4000), timeout=420, wait="1–3 daqiqa")
+_svc("sinfhujjat", "📋 Sinf rahbari hujjatlari", "oqituvchi", "Sinf rahbari hujjati",
+     "Sinf rahbari uchun: o'quvchi tavsifnomasi, yillik ish rejasi, choraklik hisobot, ota-onalar bilan ish rejasi.",
+     [("c", "tur", "📋 Qaysi hujjat?", [("O'quvchi tavsifnomasi", "tavsif"), ("Yillik ish rejasi", "reja"), ("Choraklik hisobot", "hisobot"),
+                                       ("Ota-onalar bilan ish rejasi", "otaona")]),
+      ("c", "sinf", "🏫 Nechanchi sinf?", SIN_T),
+      ("t", "topic", "✍️ <b>Ma'lumot</b> yozing: tavsifnomada o'quvchining ismi, yoshi, o'qishi, xulq-atvori; hisobotda sinf, o'quvchilar soni, "
+       "asosiy natijalar. Qisqa bo'lsa ham bo'ladi.", 10, 1500), ("lang",)],
+     lambda v: _env("XIZMAT_SINFHUJJAT", 4000), timeout=420, wait="1–3 daqiqa")
+_svc("attestatsiya", "🏅 Attestatsiya va portfolio", "oqituvchi", "Attestatsiya hujjati",
+     "Attestatsiya va portfolio hujjatlari: o'z-o'zini tahlil, faoliyat hisoboti, metodik tahlil, ochiq dars tahlili, portfolio tuzilmasi.",
+     [("c", "tur", "🏅 Qaysi hujjat?", [("O'z-o'zini tahlil", "tahlil"), ("Faoliyat hisoboti", "hisobot"), ("Metodik tahlil", "metodik"),
+                                       ("Ochiq dars tahlili", "ochiq"), ("Portfolio tuzilmasi", "portfolio")]),
+      ("c", "fan", "📚 Qaysi fan?", SCH_OPTS),
+      ("t", "topic", "✍️ <b>Tajribangiz</b> haqida qisqa yozing: necha yillik staj, sinflar, yutuqlar, o'quvchilar natijalari.", 10, 1500), ("lang",)],
+     lambda v: _env("XIZMAT_ATTEST", 6000), timeout=600, wait="2–4 daqiqa")
+# ---- ota-ona
+_svc("otatest", "📝 Farzand bilimini tekshirish", "otaona", "Bilimni tekshirish testi",
+     "Farzandingiz mavzuni qanchalik bilishini tekshirish testi (PDF yoki Word) va natijaga qarab nimani takrorlash kerakligi bo'yicha tavsiya.",
+     _STD + [("t", "topic", "📌 Tekshiriladigan <b>mavzu(lar)ni</b> yozing (bir nechta bo'lsa, vergul bilan).", 3, 400),
+             ("c", "n", "🔢 Nechta savol?", [("10 ta", "10"), ("15 ta", "15")]), ("c", "fmt", "📎 Fayl turi:", FMT), ("lang",)],
+     lambda v: {"10": _env("XIZMAT_OTATEST_10", 2000), "15": _env("XIZMAT_OTATEST_15", 3000)}.get(v.get("n"), 2000),
+     timeout=900, wait="2–4 daqiqa", pdf_ok=True)
+_svc("otatushun", "💡 Mavzuni bolaga tushuntirish", "otaona", "Ota-onalar uchun qo'llanma",
+     "Farzandingizga mavzuni uyda oson tushuntirish qo'llanmasi: qadamlar, o'yin va mashqlar, odatiy xatolar.",
+     _STD + [_TOPIC, ("lang",)], lambda v: _env("XIZMAT_OTATUSHUN", 3000), timeout=420, wait="1–3 daqiqa")
+
+def _in_group(s, g):
+    return s["group"] == g or g in s.get("also", ())
+
+
+MAKTAB_KEYS = [k for k, s in SERVICES.items() if _in_group(s, "maktab")]
+OTA_KEYS = [k for k, s in SERVICES.items() if _in_group(s, "otaona")]
+OQ_KEYS = [k for k, s in SERVICES.items() if _in_group(s, "oqituvchi")]
 EXTRA_KEYS = [k for k, s in SERVICES.items() if s["group"] == "qoshimcha"]
 EXTRA_SVC_LABELS = [SERVICES[k]["label"] for k in EXTRA_KEYS]
 BY_LABEL = {s["label"]: k for k, s in SERVICES.items()}
@@ -488,14 +592,20 @@ def oqituvchi_menu():
                                input_field_placeholder="Xizmatni tanlang...")
 
 
+def ota_menu():
+    labels = [SERVICES[k]["label"] for k in OTA_KEYS] + [BACK_LABEL]
+    return ReplyKeyboardMarkup(_kb_rows(labels), resize_keyboard=True, is_persistent=True,
+                               input_field_placeholder="Xizmatni tanlang...")
+
+
 def menu_text(group):
-    keys = MAKTAB_KEYS if group == "maktab" else OQ_KEYS
-    head = "🎒 <b>Maktab o'quvchilari va abituriyentlar uchun</b>" if group == "maktab" else "👩‍🏫 <b>O'qituvchilar uchun</b>"
+    keys = {"maktab": MAKTAB_KEYS, "oqituvchi": OQ_KEYS, "otaona": OTA_KEYS}[group]
+    head = {"maktab": "🎒 <b>Maktab o'quvchilari uchun (5–11-sinf)</b>", "oqituvchi": "👩‍🏫 <b>O'qituvchilar uchun</b>",
+            "otaona": "👨‍👩‍👧 <b>Ota-onalar uchun</b>"}[group]
     lines = [head, ""]
     for k in keys:
         s = SERVICES[k]
         lines.append("%s — %s" % (s["label"], s["about"]))
-    lines += ["ℹ️ Prezentatsiya, misol yechish, tarjima, savol-javob va obyektivka — asosiy menyu va «🧰 Qo'shimcha xizmatlar» bo'limida."]
     lines += ["", "Kerakli xizmatni tanlang 👇"]
     return "\n".join(lines)
 
@@ -1779,11 +1889,527 @@ def doc_olimp(d, v):
     return _save(doc, "Olimpiada masalalari")
 
 
+# ------------------------------------------------------------------ rol bo'yicha yangi xizmatlar
+def _topics_ctx(v):
+    return ("{n} ta test savoli tuz.\nSinf va fan: %s\nMavzu(lar): %s" % (_sch_ctx(v), v.get("topic")))
+
+
+def gen_mavzutest(v):
+    n = int(v["n"])
+    qs = gen_questions(v["fan"], n, v.get("level", "orta"), v.get("lang", "uz"), [], chunk=15, ctx=_topics_ctx(v))
+    return {"sections": [{"name": v["topic"][:80], "ball": None, "qs": qs}], "mode": "mashq", "level": v.get("level", "orta")}
+
+
+def doc_mavzutest(d, v):
+    from docx.shared import Cm, Pt
+    doc = _new_doc()
+    st = doc.styles["Normal"]
+    st.font.size = Pt(11.5)
+    st.paragraph_format.line_spacing = 1.0
+    sec = doc.sections[0]
+    sec.left_margin = sec.right_margin = Cm(1.8)
+    sec.top_margin = sec.bottom_margin = Cm(1.5)
+    ota = v.get("_ota")
+    _title(doc, ("Bilimni tekshirish testi" if ota else "Mavzu testi") + ": %s" % SCH_SUBJ.get(v.get("fan"), ""), 14)
+    _para(doc, "%s. Mavzu(lar): %s. Savollar soni: %d." % (_sch_ctx(v), v.get("topic"), len(d["sections"][0]["qs"])), indent=False)
+    _para(doc, "Ism-familiya: ______________________   Sana: ____________   Natija: ____ / %d" % len(d["sections"][0]["qs"]), indent=False)
+    _two_cols(doc)
+    no = 0
+    for q in d["sections"][0]["qs"]:
+        no += 1
+        p = doc.add_paragraph()
+        r = p.add_run("%d. %s" % (no, q["s"]))
+        r.bold = True
+        p.paragraph_format.keep_with_next = True
+        p.paragraph_format.space_before = Pt(4)
+        for i, o in enumerate(q["o"]):
+            po = doc.add_paragraph("%s) %s" % (LET[i], o))
+            po.paragraph_format.left_indent = Cm(0.5)
+            po.paragraph_format.keep_with_next = i < 3
+    doc.add_page_break()
+    _title(doc, "Javoblar kaliti", 14)
+    row = ["%d-%s" % (i + 1, LET[q["a"]]) for i, q in enumerate(d["sections"][0]["qs"])]
+    for i in range(0, len(row), 10):
+        doc.add_paragraph("   ".join(row[i:i + 10]))
+    if ota:
+        n = len(row)
+        _head(doc, "Natijani baholash")
+        _table(doc, ["To'g'ri javoblar", "Daraja", "Tavsiya"], [
+            ["%d–%d" % (max(1, round(n * .9)), n), "A'lo", "Mavzu yaxshi o'zlashtirilgan. Murakkabroq masalalar bering."],
+            ["%d–%d" % (max(1, round(n * .7)), max(1, round(n * .9)) - 1), "Yaxshi", "Xato qilingan savollar mavzusini darslikdan takrorlang."],
+            ["%d–%d" % (max(1, round(n * .5)), max(1, round(n * .7)) - 1), "O'rta", "Mavzuni qaytadan o'qib, misollar bilan mustahkamlang, 1 haftadan so'ng yana tekshiring."],
+            ["0–%d" % (max(1, round(n * .5)) - 1), "Takrorlash kerak", "Mavzuni noldan tushuntiring (qo'llanmamizdan foydalaning), o'qituvchi bilan maslahatlashing."]], size=11)
+        _note(doc, "Xato qilingan savol raqamlarini yozib qo'ying: ular farzandingizga qaysi qism qiyin ekanini ko'rsatadi.")
+    _note(doc, "Test tizim tomonidan tuzilgan. Bahsli savol bo'lsa, o'qituvchi bilan tekshiring.")
+    return _save(doc, "Mavzu testi")
+
+
+def gen_otatest(v):
+    return gen_mavzutest(dict(v, level="orta", lang=v.get("lang", "uz") if v.get("lang") in ("uz", "ru") else "uz", _ota=True))
+
+
+def doc_otatest(d, v):
+    return doc_mavzutest(d, dict(v, _ota=True))
+
+
+# ---- umumiy "bo'limlar" hujjati
+SECFMT = ("\nJSON: {\"title\":\"sarlavha\",\"sections\":[{\"h\":\"bo'lim sarlavhasi\",\"p\":[\"abzats\"],\"li\":[\"band\"],"
+          "\"tbl\":{\"head\":[\"ustun\"],\"rows\":[[\"katak\"]]}}]} (p, li, tbl dan faqat kerakligini ishlat; jadvalni kerak joyda ishlat).")
+_SEC = {}
+
+
+def _sec(key, tokens=5000, temp=0.4):
+    def deco(fn):
+        _SEC[key] = (fn, tokens, temp)
+        return fn
+    return deco
+
+
+def _gen_sec(key, v):
+    fn, tokens, temp = _SEC[key]
+    p = fn(v) + "\n" + LANG_TXT.get(v.get("lang", "uz"), LANG_TXT["uz"]) + "\n" + COMMON + SECFMT
+    d = _call(p, tokens, temperature=temp)
+    secs = []
+    for x in _list(d.get("sections")):
+        if not isinstance(x, dict):
+            continue
+        t = x.get("tbl") if isinstance(x.get("tbl"), dict) else None
+        tbl = None
+        if t and _list(t.get("head")) and _list(t.get("rows")):
+            head = [_str(h) for h in _list(t["head"])]
+            rows = [[_str(c) for c in r][:len(head)] + [""] * max(0, len(head) - len(r)) for r in _list(t["rows"]) if isinstance(r, list)]
+            tbl = {"head": head, "rows": rows} if rows else None
+        secs.append({"h": _str(x.get("h")), "p": [_str(i) for i in _list(x.get("p")) if _str(i)],
+                     "li": [_str(i) for i in _list(x.get("li")) if _str(i)], "tbl": tbl})
+    if not secs or not any(s["p"] or s["li"] or s["tbl"] for s in secs):
+        raise ValueError("Hujjat bo'sh chiqdi")
+    return {"title": _str(d.get("title"), SERVICES[key]["title"])[:150], "sections": secs}
+
+
+def _put_sections(doc, d, size=None):
+    for s in d["sections"]:
+        if s["h"]:
+            _head(doc, s["h"])
+        for p in s["p"]:
+            _para(doc, p, indent=False)
+        if s["li"]:
+            _items(doc, s["li"], numbered=False)
+        if s["tbl"]:
+            _table(doc, s["tbl"]["head"], s["tbl"]["rows"], size=size or 10.5)
+            doc.add_paragraph()
+
+
+def doc_sec(d, v):
+    from docx.shared import Pt
+    doc = _new_doc()
+    doc.styles["Normal"].font.size = Pt(12)
+    doc.styles["Normal"].paragraph_format.line_spacing = 1.15
+    _title(doc, d["title"], 15)
+    _put_sections(doc, d)
+    _note(doc, "Hujjat tizim yordamida tuzilgan: o'z sharoitingizga moslab tekshirib oling.")
+    return _save(doc, d["title"])
+
+
+def _gen_sec_wrap(key):
+    return lambda v: _gen_sec(key, v)
+
+
+@_sec("dars", 6000)
+def _p_dars(v):
+    return ("O'qituvchi uchun DARS ISHLANMASI yoz. %s. Mavzu: %s. Dars davomiyligi 45 daqiqa.\n"
+            "Bo'limlar: Mavzu va sinf; Maqsadlar (ta'limiy, tarbiyaviy, rivojlantiruvchi); Kutilayotgan natijalar; Dars turi va usuli; Jihozlar; "
+            "DARS BOSQICHLARI (jadval: Bosqich | Vaqt | O'qituvchi faoliyati | O'quvchi faoliyati; kamida 6 qator: tashkiliy qism, "
+            "o'tilganni takrorlash, yangi mavzu, mustahkamlash, baholash, uy vazifasi; jami 45 daqiqa); Yangi mavzu bayoni (qisqa mazmun); "
+            "Mustahkamlash savollari yoki topshiriqlari; Uy vazifasi; Baholash mezoni." % (_sch_ctx(v), v["topic"]))
+
+
+@_sec("nazorat", 7000, 0.3)
+def _p_nazorat(v):
+    return ("%s uchun NAZORAT ISHI tuz. Mavzu: %s. Variantlar soni: %s, har variantda %s ta topshiriq (sodda dan murakkabga).\n"
+            "Har variant alohida bo'lim (A variant, B variant, ...): topshiriqlar 'li' ro'yxatida, tarkibi har variantda xilma-xil lekin teng qiyinlikda. "
+            "Keyin 'O'qituvchi uchun javoblar' bo'limi (har variant javoblari, hisob-kitoblar to'g'ri bo'lsin, ikki marta tekshir) va "
+            "'Baholash mezoni' bo'limi (jadval: Baho | To'g'ri bajarilgan topshiriqlar foizi)." % (_sch_ctx(v), v["topic"], v["vars"], v["n"]))
+
+
+@_sec("ochiqdars", 6000)
+def _p_ochiq(v):
+    return ("Ochiq dars SSENARIYSI yoz. %s. Mavzu: %s. 45 daqiqa.\n"
+            "Bo'limlar: Dars maqsadi va vazifalari; Zamonaviy usullar (kamida 3 ta faol usul/o'yin); Jihozlar; Dars bosqichlari (jadval: Vaqt | Bosqich | "
+            "O'qituvchi so'zi/harakati | O'quvchilar faoliyati); Guruhda ishlash topshirig'i (aniq matn bilan); Qiziqarli o'yin yoki mantiqiy topshiriq; "
+            "Savollar to'plami; Refleksiya (dars oxirida); Taqdimot (slayd) rejasi (har slayd nima bo'lishi); Baholash va uy vazifasi."
+            % (_sch_ctx(v), v["topic"]))
+
+
+@_sec("yigilish", 5000)
+def _p_yigilish(v):
+    return ("%s-sinf ota-onalar yig'ilishi uchun hujjat tayyorla. Mavzu: %s.\n"
+            "Bo'limlar: Yig'ilish rejasi (kun tartibi); Kirish so'zi (sinf rahbari ota-onalarga murojaati, 1-2 abzats); Asosiy ma'ruza matni "
+            "(4-6 abzats, hurmat va do'stona ohangda); Ota-onalarga tavsiyalar (6-8 band); Savol-javob uchun tayyor savollar; "
+            "Qaror loyihasi (band-band); Bayonnoma namunasi (jadval: № | Ma'ruzachi | Ko'rilgan masala | Qaror)." % (v["sinf"], v["topic"]))
+
+
+@_sec("sinfhujjat", 5000)
+def _p_sinfhujjat(v):
+    tur = {"tavsif": "O'QUVCHI TAVSIFNOMASI (xarakteristika): shaxsiy ma'lumot, o'qishdagi natijalar, qiziqishlar, xulq-atvor, oilaviy muhit, tavsiyalar; "
+                     "rasmiy, ijobiy va xolis uslubda; berilgan ma'lumotdan tashqari uydirma faktlar yozma, yetishmagan joyni ____ bilan qoldir",
+           "reja": "SINF RAHBARINING YILLIK ISH REJASI: maqsad, vazifalar, yo'nalishlar bo'yicha chorak-chorak tadbirlar jadvali (Tadbir | Muddat | Mas'ul | Izoh)",
+           "hisobot": "SINF RAHBARINING CHORAKLIK HISOBOTI: sinf tavsifi, o'zlashtirish, davomat, o'tkazilgan tadbirlar, ota-onalar bilan ish, muammolar, rejalar",
+           "otaona": "OTA-ONALAR BILAN ISH REJASI: maqsad, yig'ilishlar, individual ishlar, so'rovnomalar, ochiq eshiklar kuni jadvali (Tadbir | Muddat | Mas'ul)"
+           }[v["tur"]]
+    return "%s-sinf uchun %s.\nBerilgan ma'lumot: %s" % (v["sinf"], tur, v["topic"])
+
+
+@_sec("attestatsiya", 6000)
+def _p_attest(v):
+    tur = {"tahlil": "ATTESTATSIYA UCHUN O'Z-O'ZINI TAHLIL (maqsad, tajriba, usullar, natijalar, muammolar, rejalar)",
+           "hisobot": "O'QITUVCHI FAOLIYATI HISOBOTI (so'nggi o'quv yillari: o'quvchilar o'zlashtirishi, olimpiada va tanlovlar, seminarlar, jadval bilan)",
+           "metodik": "METODIK TAHLIL (qo'llanilgan metodik yondashuvlar, innovatsion usullar, samaradorlik, xulosa)",
+           "ochiq": "OCHIQ DARS TAHLILI (maqsadga erishish, usullar, o'quvchilar faolligi, kuchli va zaif tomonlar, tavsiyalar)",
+           "portfolio": "O'QITUVCHI PORTFOLIOSINING TUZILMASI (bo'limlar, har bo'limga qanday hujjat qo'shilishi, to'ldirish namunasi, jadval bilan)"}[v["tur"]]
+    return ("%s fani o'qituvchisi uchun %s.\nO'qituvchi tajribasi: %s\n"
+            "Berilmagan aniq raqam va faktlarni uydirma; kerak joyda ____ qoldir." % (SCH_SUBJ.get(v["fan"], v["fan"]), tur, v["topic"]))
+
+
+@_sec("otatushun", 4500)
+def _p_otatushun(v):
+    return ("Ota-onalar uchun qo'llanma: farzandiga uyda mavzuni oson tushuntirish. %s. Mavzu: %s.\n"
+            "Bo'limlar: Mavzu nima haqida (ota-ona uchun 2-3 gap); Bolaga qadamma-qadam tushuntirish (5 qadam, tayyor jumlalar bilan); "
+            "Uyda o'yin va mashqlar (3-4 ta); Tez-tez qilinadigan xatolar (va ularni qanday tuzatish); Tekshirish uchun 5 ta savol (javobi bilan, jadval); "
+            "Qachon o'qituvchiga murojaat qilish kerak." % (_sch_ctx(v), v["topic"]))
+
+
+@_sec("ingtekshir", 4000, 0.2)
+def _p_ing(v):
+    return ("%s-sinf o'quvchisi ingliz tilida matn yozgan. Tekshir.\nMatn:\n%s\n\n"
+            "Bo'limlar: 'Sizning matningiz' (asl matn, o'zgartirmay, p); 'Tuzatilgan matn' (xatolari tuzatilgan, ma'nosi va uslubi saqlangan holda, p); "
+            "'Xatolar tahlili' (jadval: Xato | To'g'ri variant | Qoida (o'zbekcha, 1 gap)); 'Baho va maslahat' (grammatika, lug'at, tuzilma bo'yicha "
+            "qisqa baho va 3 ta maslahat; o'zbek tilida). Faqat haqiqiy xatolarni yoz, to'g'ri joyni 'xato' dema. "
+            "Tushuntirishlar o'zbek tilida (lotin), matnning o'zi inglizcha." % (v["sinf"], v["topic"]))
+
+
+@_sec("referat_m", 7000)
+def _p_referat(v):
+    pg = int(v["pages"])
+    return ("Maktab o'quvchisi uchun REFERAT yoz. %s. Mavzu: %s. Hajm: taxminan %d so'z (%d bet).\n"
+            "Bo'limlar: Reja (li); Kirish; 2-3 ta asosiy bo'lim (har biri mazmunli sarlavha bilan); Xulosa. Sinfga mos, sodda va ravon, haqiqiy faktlar. "
+            "Adabiyotlar ro'yxati yozma (manba uydirma bo'lmasin)." % (_sch_ctx(v), v["topic"], pg * 250, pg))
+
+
+def doc_referat_m(d, v):
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Pt
+    doc = _new_doc()
+    for t, sz, b in [("MAKTAB", 14, True), ("", 12, False), ("", 12, False), ("", 12, False), ("REFERAT", 30, True), ("", 12, False),
+                     ("Fan: %s" % SCH_SUBJ.get(v.get("fan"), ""), 16, False), ("Mavzu: %s" % v.get("topic"), 16, True)]:
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        r = p.add_run(t)
+        r.font.size = Pt(sz)
+        r.bold = b
+    for _ in range(6):
+        doc.add_paragraph()
+    for t in ["Bajardi: ______ sinf o'quvchisi ________________________", "Tekshirdi: ________________________"]:
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        p.add_run(t).font.size = Pt(14)
+    doc.add_page_break()
+    _title(doc, d["title"], 15)
+    _put_sections(doc, d)
+    return _save(doc, d["title"])
+
+
+# ---- taqdimot (pptx)
+def gen_taqdimot_m(v):
+    n = int(v["n"])
+    p = ("Maktab darsi uchun TAQDIMOT matni tuz. %s. Mavzu: %s. Jami %d ta slayd (birinchisi sarlavha, oxirgisi xulosa/savollar).\n"
+         "Har slayd: 't' (qisqa sarlavha), 'b' (3-5 ta qisqa band, har biri 6-14 so'z, to'liq gap emas, tezis). Mazmun aniq faktlarga asoslangan, "
+         "sinfga mos. %s%s"
+         "JSON: {\"title\":\"\",\"slides\":[{\"t\":\"\",\"b\":[\"\"]}]}" % (_sch_ctx(v), v["topic"], n, LANG_TXT.get(v["lang"], LANG_TXT["uz"]), COMMON))
+    d = _call(p, min(6500, 900 + n * 450), temperature=0.4)
+    sl = [{"t": _str(x.get("t")), "b": [_str(i) for i in _list(x.get("b")) if _str(i)][:6]} for x in _list(d.get("slides")) if isinstance(x, dict)]
+    if len(sl) < 4:
+        raise ValueError("Taqdimot tuzilmadi")
+    return {"title": _str(d.get("title"), v["topic"])[:120], "slides": sl[:n + 1]}
+
+
+def doc_taqdimot_m(d, v):
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+    from pptx.util import Inches, Pt
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    NAVY, BLUE, LIGHT = RGBColor(0x0A, 0x1F, 0x5E), RGBColor(0x17, 0x47, 0xD9), RGBColor(0xF2, 0xF6, 0xFF)
+
+    def rect(sl, x, y, w, h, color):
+        sh = sl.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
+        sh.fill.solid()
+        sh.fill.fore_color.rgb = color
+        sh.line.fill.background()
+        return sh
+
+    def text(sl, x, y, w, h, t, size, color, bold=False, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP):
+        tb = sl.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+        tf = tb.text_frame
+        tf.word_wrap = True
+        tf.vertical_anchor = anchor
+        p = tf.paragraphs[0]
+        p.alignment = align
+        r = p.add_run()
+        r.text = t
+        r.font.size, r.font.bold, r.font.color.rgb, r.font.name = Pt(size), bold, color, "Calibri"
+        return tf
+
+    s0 = prs.slides.add_slide(prs.slide_layouts[6])
+    rect(s0, 0, 0, 13.333, 7.5, NAVY)
+    rect(s0, 0.8, 3.55, 2.2, 0.08, RGBColor(0x00, 0xC2, 0xFF))
+    text(s0, 0.8, 1.6, 11.7, 1.9, d["title"], 42, RGBColor(255, 255, 255), True, anchor=MSO_ANCHOR.BOTTOM)
+    text(s0, 0.8, 3.85, 11.7, 0.6, "%s  •  %s" % (SCH_SUBJ.get(v.get("fan"), ""), "%s-sinf" % v.get("sinf")), 20, RGBColor(0xBF, 0xD0, 0xFF))
+    text(s0, 0.8, 6.4, 11.7, 0.5, "Bajardi: ______________________", 16, RGBColor(0xBF, 0xD0, 0xFF))
+    body = d["slides"][1:] if len(d["slides"]) > 1 else d["slides"]
+    for i, sd in enumerate(body, 2):
+        sl = prs.slides.add_slide(prs.slide_layouts[6])
+        rect(sl, 0, 0, 13.333, 7.5, LIGHT)
+        rect(sl, 0, 0, 0.28, 7.5, BLUE)
+        text(sl, 0.8, 0.45, 11.8, 1.1, sd["t"], 34, NAVY, True, anchor=MSO_ANCHOR.MIDDLE)
+        rect(sl, 0.8, 1.55, 1.6, 0.06, BLUE)
+        tb = sl.shapes.add_textbox(Inches(0.8), Inches(1.95), Inches(11.8), Inches(4.8))
+        tf = tb.text_frame
+        tf.word_wrap = True
+        size = 26 if len(sd["b"]) <= 4 else 22
+        for j, b in enumerate(sd["b"]):
+            p = tf.paragraphs[0] if j == 0 else tf.add_paragraph()
+            p.space_after = Pt(14)
+            r = p.add_run()
+            r.text = "•  " + b
+            r.font.size, r.font.color.rgb, r.font.name = Pt(size), RGBColor(0x1F, 0x29, 0x37), "Calibri"
+        text(sl, 12.2, 6.85, 0.9, 0.4, str(i), 14, BLUE, True, PP_ALIGN.RIGHT)
+    buf = io.BytesIO()
+    prs.save(buf)
+    return buf.getvalue()
+
+
+# ---- krossvord
+def _cw_clean(w):
+    return re.sub(r"[^A-Za-zА-Яа-яЁёЎўҚқҒғҲҳ]", "", re.sub(r"[‘’'ʻʼ`´]", "", w or "")).upper()
+
+
+def _cw_build(words):
+    """words: [(javob_tozalangan, savol)] -> (grid, joylangan [(so'z, savol, r, c, gorizontalmi, raqam)])"""
+    words = sorted(words, key=lambda x: -len(x[0]))
+    N = 41
+    grid = [[None] * N for _ in range(N)]
+    placed = []
+
+    def can(w, r, c, horiz):
+        dr, dc = (0, 1) if horiz else (1, 0)
+        if r < 0 or c < 0 or r + dr * (len(w) - 1) >= N or c + dc * (len(w) - 1) >= N:
+            return False
+        pr, pc = r - dr, c - dc
+        if 0 <= pr < N and 0 <= pc < N and grid[pr][pc]:
+            return False
+        er, ec = r + dr * len(w), c + dc * len(w)
+        if er < N and ec < N and grid[er][ec]:
+            return False
+        cross = 0
+        for i, ch in enumerate(w):
+            rr, cc = r + dr * i, c + dc * i
+            cur = grid[rr][cc]
+            if cur:
+                if cur != ch:
+                    return False
+                cross += 1
+            else:
+                for ar, ac in ((rr + dc, cc + dr), (rr - dc, cc - dr)):
+                    if 0 <= ar < N and 0 <= ac < N and grid[ar][ac]:
+                        return False
+        return cross > 0 or not placed
+
+    def put(w, q, r, c, horiz):
+        dr, dc = (0, 1) if horiz else (1, 0)
+        for i, ch in enumerate(w):
+            grid[r + dr * i][c + dc * i] = ch
+        placed.append([w, q, r, c, horiz])
+
+    w0, q0 = words[0]
+    put(w0, q0, N // 2, (N - len(w0)) // 2, True)
+    for w, q in words[1:]:
+        best = None
+        for pw, _q, pr, pc, ph in placed:
+            for i, ch in enumerate(w):
+                for j, pch in enumerate(pw):
+                    if ch != pch:
+                        continue
+                    horiz = not ph
+                    r = pr + (j if ph else 0) - (0 if horiz else i) if False else None
+                    if ph:      # joylangan gorizontal -> yangisi vertikal
+                        r, c = pr - i, pc + j
+                    else:       # joylangan vertikal -> yangisi gorizontal
+                        r, c = pr + j, pc - i
+                    if can(w, r, c, horiz):
+                        score = sum(1 for k, x in enumerate(w) if grid[r + (0 if horiz else k)][c + (k if horiz else 0)])
+                        if best is None or score > best[0]:
+                            best = (score, r, c, horiz)
+        if best:
+            put(w, q, best[1], best[2], best[3])
+    rs = [p[2] for p in placed] + [p[2] + (0 if p[4] else len(p[0]) - 1) for p in placed]
+    cs = [p[3] for p in placed] + [p[3] + (len(p[0]) - 1 if p[4] else 0) for p in placed]
+    r0, r1, c0, c1 = min(rs), max(rs), min(cs), max(cs)
+    g = [[grid[r][c] for c in range(c0, c1 + 1)] for r in range(r0, r1 + 1)]
+    out = [(w, q, r - r0, c - c0, h) for w, q, r, c, h in placed]
+    # raqamlash: yuqoridan pastga, chapdan o'ngga
+    starts = sorted({(r, c) for _w, _q, r, c, _h in out})
+    num = {rc: i + 1 for i, rc in enumerate(starts)}
+    return g, [(w, q, r, c, h, num[(r, c)]) for w, q, r, c, h in out]
+
+
+def gen_krossvord(v):
+    n = int(v["n"])
+    p = ("KROSSVORD uchun %d ta so'z va ularga savol (ta'rif) tuz. %s. Mavzu: %s.\n"
+         "Qoidalar: javob bitta so'z (bo'shliqsiz), 4-12 harf, mavzuga mos, aniq va bitta to'g'ri javobli; savol (ta'rif) qisqa va aniq, javobni o'zida "
+         "ishlatmasin; so'zlar bir-biridan farqli va turli harflarga boy bo'lsin (kesishish uchun). %s%s"
+         "JSON: {\"w\":[{\"a\":\"JAVOB\",\"q\":\"savol\"}]}" % (n + 6, _sch_ctx(v), v["topic"], LANG_TXT.get(v["lang"], LANG_TXT["uz"]), COMMON))
+    d = _call(p, 2500, temperature=0.5)
+    seen, words = set(), []
+    for x in _list(d.get("w")):
+        if not isinstance(x, dict):
+            continue
+        a, q = _cw_clean(_str(x.get("a"))), _str(x.get("q"))
+        if 3 <= len(a) <= 14 and q and a not in seen:
+            seen.add(a)
+            words.append((a, q, _str(x.get("a"))))
+    if len(words) < 6:
+        raise ValueError("Krossvord uchun so'zlar yetarli emas")
+    show = {a: o for a, q, o in words}
+    best = None
+    import random
+    for _ in range(25):
+        random.shuffle(words)
+        g, pl = _cw_build([(a, q) for a, q, _o in words][:n + 6])
+        if best is None or len(pl) > len(best[1]):
+            best = (g, pl)
+        if len(pl) >= n:
+            break
+    g, pl = best
+    if len(pl) < max(5, int(n * 0.6)):
+        raise ValueError("Krossvord tuzilmadi, qayta urinib ko'ring")
+    pl = pl[:max(len(pl), 0)]
+    return {"grid": g, "words": [(w, q, r, c, h, no, show.get(w, w)) for w, q, r, c, h, no in pl]}
+
+
+def _shade(cell, hexcolor):
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    tcPr = cell._tc.get_or_add_tcPr()
+    sh = OxmlElement("w:shd")
+    sh.set(qn("w:val"), "clear")
+    sh.set(qn("w:color"), "auto")
+    sh.set(qn("w:fill"), hexcolor)
+    tcPr.append(sh)
+
+
+def _cw_table(doc, g, nums, show):
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Cm, Pt
+    R, C = len(g), len(g[0])
+    cw = min(0.85, 16.0 / C)
+    t = doc.add_table(rows=R, cols=C)
+    t.autofit = False
+    t.alignment = 1
+    for r in range(R):
+        tr = t.rows[r]._tr
+        trPr = tr.get_or_add_trPr()
+        h = OxmlElement("w:trHeight")
+        h.set(qn("w:val"), str(int(cw * 567)))
+        h.set(qn("w:hRule"), "exact")
+        trPr.append(h)
+        for c in range(C):
+            cell = t.cell(r, c)
+            cell.width = Cm(cw)
+            p = cell.paragraphs[0]
+            p.paragraph_format.line_spacing = 1.0
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if g[r][c]:
+                tcPr = cell._tc.get_or_add_tcPr()
+                b = OxmlElement("w:tcBorders")
+                for side in ("top", "left", "bottom", "right"):
+                    e = OxmlElement("w:" + side)
+                    e.set(qn("w:val"), "single")
+                    e.set(qn("w:sz"), "8")
+                    e.set(qn("w:color"), "000000")
+                    b.append(e)
+                tcPr.append(b)
+                if (r, c) in nums:
+                    rn = p.add_run(str(nums[(r, c)]))
+                    rn.font.size = Pt(6.5)
+                    rn.bold = True
+                if show:
+                    rl = p.add_run(g[r][c])
+                    rl.font.size = Pt(11)
+                    rl.bold = True
+            else:
+                pass
+    return t
+
+
+def doc_krossvord(d, v):
+    from docx.shared import Pt
+    doc = _new_doc()
+    doc.styles["Normal"].font.size = Pt(12)
+    doc.styles["Normal"].paragraph_format.line_spacing = 1.1
+    g = d["grid"]
+    nums = {(r, c): no for _w, _q, r, c, _h, no, _o in d["words"]}
+    _title(doc, "Krossvord: %s" % v.get("topic"), 15)
+    _note(doc, "%s. Ism-familiya: ____________________" % _sch_ctx(v))
+    _cw_table(doc, g, nums, False)
+    doc.add_paragraph()
+    hz = sorted([x for x in d["words"] if x[4]], key=lambda x: x[5])
+    vt = sorted([x for x in d["words"] if not x[4]], key=lambda x: x[5])
+    _head(doc, "Gorizontal →")
+    for w, q, r, c, h, no, o in hz:
+        _para(doc, "%d. %s (%d harf)" % (no, q, len(w)), indent=False)
+    _head(doc, "Vertikal ↓")
+    for w, q, r, c, h, no, o in vt:
+        _para(doc, "%d. %s (%d harf)" % (no, q, len(w)), indent=False)
+    doc.add_page_break()
+    _title(doc, "Javoblar", 14)
+    _cw_table(doc, g, nums, True)
+    doc.add_paragraph()
+    _para(doc, "Gorizontal: " + "; ".join("%d — %s" % (no, o) for w, q, r, c, h, no, o in hz), indent=False)
+    _para(doc, "Vertikal: " + "; ".join("%d — %s" % (no, o) for w, q, r, c, h, no, o in vt), indent=False)
+    return _save(doc, "Krossvord")
+
+
+def _to_pdf(blob, base="doc"):
+    import shutil
+    import subprocess
+    import tempfile
+    exe = shutil.which("soffice") or shutil.which("libreoffice")
+    if not exe:
+        raise ValueError("PDF yaratib bo'lmadi (LibreOffice topilmadi)")
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, base + ".docx")
+        with open(src, "wb") as fh:
+            fh.write(blob)
+        subprocess.run([exe, "--headless", "--norestore", "-env:UserInstallation=file://%s/lo" % td, "--convert-to", "pdf", "--outdir", td, src],
+                       check=True, timeout=150, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with open(os.path.join(td, base + ".pdf"), "rb") as fh:
+            return fh.read()
+
+
 GEN = {"insho": (gen_insho, doc_insho), "asar": (gen_asar, doc_asar), "english": (gen_english, doc_english),
        "kalendar": (gen_kalendar, doc_kalendar), "maruza": (gen_maruza, doc_maruza), "dastur": (gen_dastur, doc_dastur),
        "amaliy": (gen_amaliy, doc_amaliy), "tezis": (gen_tezis, doc_tezis), "annot": (gen_annot, doc_annot), "unik": (gen_unik, doc_unik), "tarjima": (gen_tarjima, doc_tarjima),
        "dtm": (gen_dtm, doc_dtm), "dtmblok": (gen_blok, doc_dtm), "excel": (gen_excel, doc_excel), "chizma": (gen_chizma, doc_chizma), "sxema": (gen_sxema, doc_sxema), "kitob": (gen_kitob, doc_kitob),
        "uyvazifa": (gen_uyvazifa, doc_uyvazifa), "xulosa": (gen_xulosa, doc_xulosa), "olimp": (gen_olimp, doc_olimp)}
+for _k in ("dars", "nazorat", "ochiqdars", "yigilish", "sinfhujjat", "attestatsiya", "otatushun", "ingtekshir"):
+    GEN[_k] = (_gen_sec_wrap(_k), doc_sec)
+GEN.update({"mavzutest": (gen_mavzutest, doc_mavzutest), "otatest": (gen_otatest, doc_otatest), "referat_m": (_gen_sec_wrap("referat_m"), doc_referat_m),
+            "taqdimot_m": (gen_taqdimot_m, doc_taqdimot_m), "krossvord": (gen_krossvord, doc_krossvord),
+            "geometriya": (lambda v: gen_uyvazifa(dict(v, fan="gm")), doc_uyvazifa)})
 
 
 def build(key, v):
@@ -1797,9 +2423,11 @@ def build_ex(key, v):
     gen, mk = GEN[key]
     v = dict(v)
     v.setdefault("lang", "uz")
+    if key == "geometriya":
+        v["fan"] = "gm"
     data = gen(v)
     lang = v.get("lang", "uz")
-    if key in ("english", "dtm", "dtmblok"):
+    if key in ("english", "dtm", "dtmblok", "mavzutest", "otatest", "krossvord", "ingtekshir"):
         data = _walk(data, _norm)
     elif key in ("tarjima",):
         data = _walk(data, _norm)
@@ -1812,6 +2440,9 @@ def build_ex(key, v):
     else:
         data = _walk(data, _norm)
     blob = mk(data, v)
+    as_pdf = bool(SERVICES[key].get("pdf_ok") and v.get("fmt") == "pdf")
+    if as_pdf:
+        blob = _to_pdf(blob)
     base = v.get("topic") or SCH_SUBJ.get(v.get("fan") or "", v.get("fan")) or SERVICES[key]["title"]
     if key == "uyvazifa" and isinstance(data, dict):
         base = data.get("title") or base
@@ -1827,7 +2458,7 @@ def build_ex(key, v):
     if key == "tarjima" and v.get("_name"):
         stem = re.sub(r"[^\w\-]+", "_", re.sub(r"\.docx$", "", v["_name"], flags=re.I), flags=re.U)[:70].strip("_")
         name = "Tarjima_" + (stem or "hujjat")
-    return blob, name + (".xlsx" if key == "excel" else SERVICES[key].get("ext", ".docx")), data
+    return blob, name + (".pdf" if as_pdf else ".xlsx" if key == "excel" else SERVICES[key].get("ext", ".docx")), data
 
 
 # ------------------------------------------------------------------ suhbat
@@ -1865,8 +2496,8 @@ def _summary(st):
     s = SERVICES[key]
     lines = ["%s <b>%s</b>" % (s["label"].split(" ")[0], s["title"]), ""]
     names = {"topic": "Mavzu", "uslub": "Uslub", "to": "Tarjima tili", "fan": "Fan", "sinf": "Sinf", "pages": "Hajm (bet)", "soat": "Soat", "n": "Soni",
-             "daraja": "Daraja", "fan1": "1-fan", "fan2": "2-fan", "level": "Qiyinlik"}
-    lv = {"oddiy": "oddiy", "dtm": "DTM darajasi", "qiyin": "qiyin", "maktab": "maktab", "tuman": "tuman/shahar", "respublika": "viloyat/respublika"}
+             "daraja": "Daraja", "fan1": "1-fan", "fan2": "2-fan", "level": "Qiyinlik", "vars": "Variantlar", "tur": "Hujjat turi", "fmt": "Fayl turi"}
+    lv = {"oddiy": "oddiy", "dtm": "DTM darajasi", "qiyin": "qiyin", "maktab": "maktab", "tuman": "tuman/shahar", "respublika": "viloyat/respublika", "orta": "o'rta", "docx": "Word", "pdf": "PDF"}
     for k, val in v.items():
         if k.startswith("_"):
             continue
@@ -1882,7 +2513,7 @@ def _summary(st):
         elif k == "uslub":
             lines.append("Uslub: %s" % {"oddiy": "oddiy", "ilmiy": "ilmiy", "sodda": "soddaroq"}.get(val, val))
         else:
-            sv = str(val)
+            sv = lv.get(str(val), str(val)) if k == "fmt" else str(val)
             if len(sv) > 300:
                 sv = sv[:300] + "… (jami %d belgi)" % len(sv)
             lines.append("%s: %s" % (names.get(k, k), html.escape(sv)))
@@ -2201,7 +2832,7 @@ class Flow:
                 await msg.reply_text("❌ %s" % exc)
                 raise ApplicationHandlerStop
         got_img = False
-        if st["svc"] in ("chizma", "uyvazifa") and step[0] == "t" and msg and (
+        if st["svc"] in ("chizma", "uyvazifa", "geometriya") and step[0] == "t" and msg and (
                 msg.photo or (msg.document and (msg.document.mime_type or "").startswith("image/"))):
             try:
                 if msg.photo:
@@ -2218,9 +2849,9 @@ class Flow:
                 raise ApplicationHandlerStop
             cap = (msg.caption or "").strip()
             default = ("Rasmdagi topshiriq bo'yicha uchinchi ko'rinishni chizing" if st["svc"] == "chizma"
-                       else "Rasmdagi topshiriqni yeching")
+                       else "Rasmdagi masalani yeching" if st["svc"] == "geometriya" else "Rasmdagi topshiriqni yeching")
             text = (cap + ". " + default) if cap and len(cap) < step[3] else (cap or default)
-        elif st["svc"] in ("chizma", "uyvazifa"):
+        elif st["svc"] in ("chizma", "uyvazifa", "geometriya"):
             st["v"].pop("_img", None)
         if step[0] != "t":
             await msg.reply_text("Yuqoridagi tugmalardan tanlang yoki /cancel bosing.")
@@ -2337,7 +2968,7 @@ class Flow:
             return
         await context.bot.send_document(
             update.effective_chat.id, InputFile(io.BytesIO(blob), filename=fname),
-            caption=SERVICES[key].get("caption") or ("✅ %s tayyor. Word'da ochib tahrirlashingiz mumkin." % SERVICES[key]["title"]),
+            caption=SERVICES[key].get("caption") or ("✅ %s tayyor.%s" % (SERVICES[key]["title"], " Word'da ochib tahrirlashingiz mumkin." if fname.endswith(".docx") else "")),
             reply_markup=self.H["bottom_menu"]())
         if isinstance(data, dict) and data.get("_preview"):
             try:
@@ -2354,7 +2985,7 @@ class Flow:
                     reply_markup=_ikb([[("✍️ Javoblarni yuborish", "xz:b:go")]]), parse_mode=ParseMode.HTML)
             except Exception:  # noqa: BLE001
                 log.warning("Blok kaliti saqlanmadi", exc_info=True)
-        if key == "dtm":
+        if key in ("dtm", "mavzutest", "otatest"):
             try:
                 n = _quiz_store(context, uid, data)
                 if n:

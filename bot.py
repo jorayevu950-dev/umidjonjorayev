@@ -330,7 +330,9 @@ BOTTOM_LABELS = {
     "⬅️ Orqaga": "back",
 }
 import xizmat  # noqa: E402  (maktab va o'qituvchi xizmatlari)
-BOTTOM_LABELS.update({xizmat.MAKTAB_LABEL: "maktab", xizmat.OQ_LABEL: "oqituvchi"})
+import roles  # noqa: E402
+ROLE_LABEL = "🔄 Rolni almashtirish"
+BOTTOM_LABELS.update({xizmat.MAKTAB_LABEL: "maktab", xizmat.OQ_LABEL: "oqituvchi", xizmat.OTA_LABEL: "ota", ROLE_LABEL: "role"})
 BOTTOM_LABELS.update({_s["label"]: "xizmat" for _s in xizmat.SERVICES.values()})
 
 
@@ -384,28 +386,62 @@ def _viewer_is_admin():
     return bool(uid) and uid == _admin_id()
 
 
-def bottom_menu():
-    """Pastda doimiy turadigan tugmalar. Admin uchun balans/to'lov o'rnida 🛠 Admin panel."""
-    pay = ADMIN_PANEL_LABEL if _viewer_is_admin() else _PAY_LABEL
-    rows = [
-        [KeyboardButton("🎁 Do'st taklif qilish"), KeyboardButton(pay)],
-        [KeyboardButton("🔵 📊 Prezentatsiya"), KeyboardButton("🔵 📝 Mustaqil ish")],
-        [KeyboardButton(xizmat.MAKTAB_LABEL), KeyboardButton(xizmat.OQ_LABEL)],
+def _cur_role():
+    try:
+        return roles.get(int(_CUR_UID.get() or 0))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def bottom_menu(role=None):
+    """Pastda doimiy turadigan tugmalar (rolga qarab). Admin uchun balans/to'lov o'rnida 🛠 Admin panel."""
+    role = role or _cur_role() or "talaba"
+    pay = ADMIN_PANEL_LABEL if (_viewer_is_admin() and role is not None) else _PAY_LABEL
+    tests = xizmat.SERVICES["mavzutest"]["label"]
+    rows = [[KeyboardButton("🎁 Do'st taklif qilish"), KeyboardButton(pay)]]
+    if role == "maktab":
+        rows.append([KeyboardButton(tests), KeyboardButton(xizmat.MAKTAB_LABEL)])
+    elif role == "oqituvchi":
+        rows.append([KeyboardButton(tests), KeyboardButton(xizmat.OQ_LABEL)])
+    elif role == "otaona":
+        rows.append([KeyboardButton(xizmat.OTA_LABEL)])
+    else:
+        rows.append([KeyboardButton("🔵 📊 Prezentatsiya"), KeyboardButton("🔵 📝 Mustaqil ish")])
+    rows += [
         [KeyboardButton("🧰 Qo'shimcha xizmatlar")],
         [KeyboardButton("🌐 Sayt"), KeyboardButton("✍️ Talab va takliflar")],
+        [KeyboardButton(ROLE_LABEL)],
     ]
     return ReplyKeyboardMarkup(
         rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="Mavzuni yozing..."
     )
 
 
-def extra_menu():
+def _role_extra_filter(labels, role):
+    """Qo'shimcha xizmatlar ro'yxatini rolga qarab saralaydi (talabaga hammasi)."""
+    S = xizmat.SERVICES
+    lab = lambda *ks: {S[k]["label"] for k in ks if k in S}
+    if role == "maktab":
+        bad = {"🔵 🎓 Kurs ishi / loyiha", "📋 Obyektivka"} | lab("unik", "chizma", "sxema")
+        return [x for x in labels if x not in bad]
+    if role == "oqituvchi":
+        bad = {"🔵 🎓 Kurs ishi / loyiha", "🔵 🧮 Misol yechish", "✍️ Qo'l konspekti"} | lab("chizma", "sxema")
+        return [x for x in labels if x not in bad]
+    if role == "otaona":
+        ok = {"📦 Buyurtmalarim", "🧠 Tayyor testlar", "📄 Fayl vositalari"} | lab("tarjima", "kitob")
+        return [x for x in labels if x in ok]
+    return labels
+
+
+def extra_menu(role=None):
     """🧰 Qo'shimcha xizmatlar pastki menyusi."""
+    role = role or _cur_role()
     labels = [lbl for lbl in EXTRA_LABELS if lbl in BOTTOM_LABELS and lbl not in FILE_LABELS and lbl != _BACK_EXTRA]
     # xizmat.py dagi «qoshimcha» guruhi (Tarjima, Matnni qayta yozish ...) — «Savol va test» dan keyin
     extra_svc = [x for x in xizmat.EXTRA_SVC_LABELS if x not in labels]
     pos = labels.index("📝 Savol va test") + 1 if "📝 Savol va test" in labels else len(labels)
     labels = labels[:pos] + extra_svc + labels[pos:]
+    labels = _role_extra_filter(labels, role)
     rows = []
     for i in range(0, len(labels), 2):
         rows.append([KeyboardButton(lbl) for lbl in labels[i:i + 2]])
@@ -498,6 +534,47 @@ def main_menu(user_id=None):
     return InlineKeyboardMarkup(rows)
 
 
+async def _menusync_reply(msg, uid, note):
+    """Menyu o'zgarganda: roli tanlanmagan bo'lsa rol so'raladi, bo'lmasa yangi menyu yuboriladi."""
+    r = roles.get(uid)
+    if not r:
+        await msg.reply_text(roles.ASK_TEXT, reply_markup=_role_kb(), parse_mode=ParseMode.HTML)
+    else:
+        await msg.reply_text(note, reply_markup=bottom_menu(r), parse_mode=ParseMode.HTML)
+
+
+def _role_kb():
+    return InlineKeyboardMarkup([[InlineKeyboardButton(v[0], callback_data="role:" + k)] for k, v in roles.ROLES.items()])
+
+
+ROLE_HELLO = {
+    "talaba": "🎓 <b>Talaba</b> sifatida kirdingiz.\n\n🔵 <b>Prezentatsiya</b>, 🔵 <b>Mustaqil ish</b>, kurs ishi, misol yechish, tarjima, "
+              "chizma, sxema, Excel va boshqa xizmatlar «🧰 Qo'shimcha xizmatlar» bo'limida.\n\nMavzuni yozib boshlang 👇",
+    "maktab": "🎒 <b>Maktab o'quvchisi</b> sifatida kirdingiz.\n\n🧪 <b>Mavzu testlari</b> (sinf, fan, mavzu → PDF/Word), uy vazifasi yordamchisi, "
+              "mavzu xulosasi, insho, referat, taqdimot, krossvord, olimpiada savollari va boshqalar «🎒 Maktab xizmatlari» bo'limida.\n\nTanlang 👇",
+    "oqituvchi": "👩‍🏫 <b>O'qituvchi</b> sifatida kirdingiz.\n\n🧪 <b>Mavzu testlari</b>, dars ishlanmasi, nazorat ishi, ochiq dars, "
+                 "ota-onalar yig'ilishi, sinf rahbari hujjatlari, attestatsiya, kalendar-tematik reja va boshqalar «👩‍🏫 O'qituvchi xizmatlari» bo'limida.\n\nTanlang 👇",
+    "otaona": "👨‍👩‍👧 <b>Ota-ona</b> sifatida kirdingiz.\n\nFarzandingiz bilimini tekshirish testi, mavzuni bolaga tushuntirish qo'llanmasi "
+              "«👨‍👩‍👧 Ota-onalar uchun» bo'limida.\n\nTanlang 👇",
+}
+
+
+async def role_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    await _safe_answer(q)
+    role = (q.data or "").split(":", 1)[-1]
+    uid = update.effective_user.id
+    if not roles.set_role(uid, role):
+        return
+    _CUR_UID.set(uid)
+    context.user_data.pop("xz", None)
+    try:
+        await q.message.edit_text("✅ Tanlandi: <b>%s</b>" % roles.ROLES[role][1], parse_mode=ParseMode.HTML)
+    except Exception:  # noqa: BLE001
+        pass
+    await q.message.reply_text(ROLE_HELLO[role], reply_markup=bottom_menu(role), parse_mode=ParseMode.HTML)
+
+
 # ---------------------------------------------------------------------------
 # 1. Boshlash
 # ---------------------------------------------------------------------------
@@ -546,9 +623,12 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 + "Jami foydalanuvchilar: <b>" + str(storage.stats()["users"]) + "</b>",
             )
         return MENU
-    await update.message.reply_text(
-        HELLO, reply_markup=bottom_menu(), parse_mode=ParseMode.HTML
-    )
+    _CUR_UID.set(user.id)
+    if not roles.get(user.id):
+        await update.message.reply_text(roles.ASK_TEXT, reply_markup=_role_kb(), parse_mode=ParseMode.HTML)
+    else:
+        _r = roles.get(user.id)
+        await update.message.reply_text(ROLE_HELLO[_r], reply_markup=bottom_menu(_r), parse_mode=ParseMode.HTML)
     if is_new and from_channel:
         try:
             with open(os.path.join("/app/data" if os.path.isdir("/app/data") else ".", "kanaldan_kelganlar.txt"), "a", encoding="utf-8") as fh:
@@ -870,12 +950,16 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return MENU
 
-    if action in ("maktab", "oqituvchi"):
+    if action in ("maktab", "oqituvchi", "ota"):
         await update.message.reply_text(
-            xizmat.menu_text(action),
-            reply_markup=(xizmat.maktab_menu() if action == "maktab" else xizmat.oqituvchi_menu()),
+            xizmat.menu_text("otaona" if action == "ota" else action),
+            reply_markup={"maktab": xizmat.maktab_menu, "oqituvchi": xizmat.oqituvchi_menu, "ota": xizmat.ota_menu}[action](),
             parse_mode=ParseMode.HTML,
         )
+        return MENU
+
+    if action == "role":
+        await update.message.reply_text(roles.ASK_TEXT, reply_markup=_role_kb(), parse_mode=ParseMode.HTML)
         return MENU
 
     if action == "xizmat":
@@ -4400,8 +4484,14 @@ def main():
             import menusync
             menusync.install(application, {
                 "menus": {"main": bottom_menu, "extra": extra_menu, "files": files_menu,
-                          "maktab": xizmat.maktab_menu, "oqituvchi": xizmat.oqituvchi_menu},
+                          "maktab": xizmat.maktab_menu, "oqituvchi": xizmat.oqituvchi_menu, "ota": xizmat.ota_menu,
+                          "m_talaba": lambda: bottom_menu("talaba"), "m_maktab": lambda: bottom_menu("maktab"),
+                          "m_oqituvchi": lambda: bottom_menu("oqituvchi"), "m_otaona": lambda: bottom_menu("otaona"),
+                          "x_maktab": lambda: extra_menu("maktab"), "x_oqituvchi": lambda: extra_menu("oqituvchi"),
+                          "x_otaona": lambda: extra_menu("otaona")},
+                "reply": _menusync_reply,
                 "track": _CUR_UID})
+            application.add_handler(CallbackQueryHandler(role_cb, pattern="^role:"), group=-21)
         except Exception:  # noqa: BLE001
             log.exception("Menyu avto-yangilanishini ulab bo'lmadi")
 
