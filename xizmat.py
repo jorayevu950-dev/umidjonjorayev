@@ -310,7 +310,7 @@ SERVICES = {
                ("c", "sinf", "🏫 Qaysi sinf uchun?", SIN),
                ("c", "pages", "📄 Hajmi qancha bo'lsin?", [("1 bet", "1"), ("2 bet", "2"), ("3 bet", "3")]),
                ("lang",)],
-        price=lambda v: _env("XIZMAT_INSHO", 3000)),
+        price=lambda v: _env("XIZMAT_INSHO", 3000), timeout=1200, wait="2–5 daqiqa"),
     "asar": dict(
         label="📖 Asar tahlili", group="maktab", title="Asar tahlili",
         about="Adabiyot darsi uchun asar tahlili: muallif, mazmun, g'oya, qahramonlar.",
@@ -340,7 +340,7 @@ SERVICES = {
                ("c", "pages", "📄 Hajmi:", [("3 bet", "3"), ("5 bet", "5"), ("8 bet", "8")]),
                ("lang",)],
         price=lambda v: {"3": _env("XIZMAT_MARUZA_3", 4000), "5": _env("XIZMAT_MARUZA_5", 6000),
-                         "8": _env("XIZMAT_MARUZA_8", 8000)}.get(v.get("pages"), 6000)),
+                         "8": _env("XIZMAT_MARUZA_8", 8000)}.get(v.get("pages"), 6000), timeout=1500, wait="3–8 daqiqa"),
     "dastur": dict(
         label="📋 Fan dasturi", group="oqituvchi", title="Fan dasturi",
         about="Fan dasturi (sillabus): maqsad, vazifalar, natijalar, mavzular, baholash, adabiyotlar.",
@@ -505,7 +505,7 @@ _svc("referat_m", "📑 Referat (maktab)", "maktab", "Referat",
      "Maktab uslubidagi referat: titul, reja, kirish, asosiy qism, xulosa.",
      _STD + [_TOPIC, ("c", "pages", "📄 Hajmi:", [("3 bet", "3"), ("5 bet", "5"), ("7 bet", "7")]), ("lang",)],
      lambda v: {"3": _env("XIZMAT_REFERATM_3", 3000), "5": _env("XIZMAT_REFERATM_5", 4000), "7": _env("XIZMAT_REFERATM_7", 5000)}.get(v.get("pages"), 4000),
-     timeout=600, wait="2–4 daqiqa")
+     timeout=1500, wait="3–8 daqiqa")
 _svc("taqdimot_m", "🖥 Taqdimot (maktab)", "maktab", "Taqdimot",
      "Maktab darsi uchun PowerPoint taqdimot: sarlavha, mazmunli slaydlar, xulosa.",
      _STD + [_TOPIC, ("c", "n", "🖼 Nechta slayd?", [("8 ta", "8"), ("10 ta", "10"), ("12 ta", "12")]), ("lang",)],
@@ -654,7 +654,7 @@ def gen_insho(v):
          "Tuzilma: kirish, asosiy qism (2-4 abzats), xulosa. Uslub: sinfga mos, ravon, sodda, o'xshatish va "
          "maqol/iboralar bilan, o'quvchi o'zi yozgandek. %s"
          "JSON: {\"title\":\"sarlavha\",\"p\":[\"abzats\",\"abzats\"]}"
-         % (v["topic"], v["sinf"], pages * 250, pages, LANG_TXT.get(v["lang"], LANG_TXT["uz"]), COMMON))
+         % (v["topic"], v["sinf"], pages * WPP, pages, LANG_TXT.get(v["lang"], LANG_TXT["uz"]), COMMON))
     d = _call(p, min(6500, 1200 + pages * 1500))
     paras = [_str(x) for x in _list(d.get("p")) if _str(x)]
     if not paras:
@@ -770,7 +770,7 @@ def gen_kalendar(v):
 
 def gen_maruza(v):
     pages = int(v["pages"])
-    words = pages * 250
+    words = pages * WPP
     p = ("Universitet o'qituvchisi uchun ma'ruza matnini yoz.\nFan: %s\nMavzu: %s\nHajm: taxminan %d so'z (%d bet). %s\n"
          "Tuzilma: ma'ruza rejasi (3-5 band), har band uchun bo'lim va matn (abzatslarda), nazorat savollari (5-7 ta), "
          "foydalanish mumkin bo'lgan adabiyotlar (3-5 ta, faqat mashhur va haqiqiy). Ilmiy-ommabop, aniq uslub. %s"
@@ -2092,7 +2092,7 @@ def _p_referat(v):
     pg = int(v["pages"])
     return ("Maktab o'quvchisi uchun REFERAT yoz. %s. Mavzu: %s. Hajm: taxminan %d so'z (%d bet).\n"
             "Bo'limlar: Reja (li); Kirish; 2-3 ta asosiy bo'lim (har biri mazmunli sarlavha bilan); Xulosa. Sinfga mos, sodda va ravon, haqiqiy faktlar. "
-            "Adabiyotlar ro'yxati yozma (manba uydirma bo'lmasin)." % (_sch_ctx(v), v["topic"], pg * 250, pg))
+            "Adabiyotlar ro'yxati yozma (manba uydirma bo'lmasin)." % (_sch_ctx(v), v["topic"], pg * WPP, pg))
 
 
 def doc_referat_m(d, v):
@@ -2400,6 +2400,105 @@ def _to_pdf(blob, base="doc"):
             return fh.read()
 
 
+# ------------------------------------------------------------------ aniq bet soni
+WPP = 185          # bir betga o'rtacha so'z (14 pt, 1.5 oraliq)
+
+
+def _count_pages(blob):
+    import shutil
+    import subprocess
+    import tempfile
+    exe = shutil.which("soffice") or shutil.which("libreoffice")
+    if not exe:
+        return None
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, "d.docx")
+        with open(src, "wb") as fh:
+            fh.write(blob)
+        subprocess.run([exe, "--headless", "--norestore", "-env:UserInstallation=file://%s/lo" % td, "--convert-to", "pdf", "--outdir", td, src],
+                       check=True, timeout=150, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        raw = open(os.path.join(td, "d.pdf"), "rb").read()
+    try:
+        out = subprocess.run(["pdfinfo", os.path.join(td, "d.pdf")], capture_output=True, text=True).stdout
+    except Exception:  # noqa: BLE001
+        out = ""
+    m = re.search(r"Pages:\s+(\d+)", out)
+    if m:
+        return int(m.group(1))
+    return len(re.findall(rb"/Type\s*/Page[^s]", raw)) or None
+
+
+def _holders(key, d):
+    """Abzatslar ro'yxatlari (o'zgartiriladigan) va ularning sarlavhalari."""
+    if key == "insho":
+        return [d["p"]], [d.get("title", "")]
+    return [s["p"] for s in d["sections"]], [s.get("h", "") for s in d["sections"]]
+
+
+def _fit_pages(key, v, data, mk, target, extra_pages=0):
+    """Hujjat aynan `target` bet (+ titul `extra_pages`) bo'lguncha matnni to'ldiradi yoki qisqartiradi."""
+    want = target + extra_pages
+    hold, heads = _holders(key, data)
+    blob = mk(data, v)
+    got = _count_pages(blob)
+    if got is None:
+        return blob
+    for _ in range(6):
+        if got == want:
+            return blob
+        words = sum(len(p.split()) for h in hold for p in h)
+        wpp = max(120, words / max(1, got - extra_pages))
+        if got < want:
+            need = int((want - got) * wpp * 0.85) + 40
+            outline = "\n".join("%d) %s: %s" % (i, heads[i], " | ".join(p[:60] for p in hold[i][:6])) for i in range(len(hold)))
+            p = ("Quyidagi hujjatga qo'shimcha matn yoz: jami taxminan %d so'z, bo'limlar bo'yicha yangi abzatslar (mavjudlarini takrorlama, mazmunni chuqurlashtir, "
+                 "misol va izohlar qo'sh). Bo'limlar (indeks) va mavjud abzatslar boshi:\n%s\n%s%s"
+                 "JSON: {\"add\":[{\"i\":0,\"p\":[\"yangi abzats\"]}]} (i — bo'lim indeksi)." % (need, outline, LANG_TXT.get(v.get("lang", "uz"), LANG_TXT["uz"]), COMMON))
+            try:
+                d = _call(p, min(7000, 800 + need * 3), temperature=0.5)
+            except Exception:  # noqa: BLE001
+                log.warning("Bet to'ldirish xatosi", exc_info=True)
+                return blob
+            added = 0
+            for x in _list(d.get("add")):
+                try:
+                    i = int(x.get("i"))
+                except (TypeError, ValueError, AttributeError):
+                    continue
+                if 0 <= i < len(hold):
+                    for t in _list(x.get("p")):
+                        if _str(t):
+                            hold[i].append(_str(t))
+                            added += 1
+            if not added:
+                return blob
+        else:
+            cut = int((got - want) * wpp * 0.9)
+            while cut > 0:
+                cand = [h for h in hold if len(h) > 1]
+                if not cand:
+                    break
+                h = max(cand, key=lambda x: sum(len(t.split()) for t in x))
+                cut -= len(h.pop().split())
+        blob = mk(data, v)
+        got = _count_pages(blob)
+        if got is None:
+            return blob
+    # oxirgi urinish: ortiqcha bo'lsa bittalab olib tashlaymiz
+    for _ in range(12):
+        if got <= want:
+            break
+        cand = [h for h in hold if len(h) > 1]
+        if not cand:
+            break
+        max(cand, key=lambda x: sum(len(t.split()) for t in x)).pop()
+        blob = mk(data, v)
+        got = _count_pages(blob)
+        if got is None:
+            break
+    return blob
+
+
 GEN = {"insho": (gen_insho, doc_insho), "asar": (gen_asar, doc_asar), "english": (gen_english, doc_english),
        "kalendar": (gen_kalendar, doc_kalendar), "maruza": (gen_maruza, doc_maruza), "dastur": (gen_dastur, doc_dastur),
        "amaliy": (gen_amaliy, doc_amaliy), "tezis": (gen_tezis, doc_tezis), "annot": (gen_annot, doc_annot), "unik": (gen_unik, doc_unik), "tarjima": (gen_tarjima, doc_tarjima),
@@ -2441,7 +2540,14 @@ def build_ex(key, v):
         data = _walk(data, _norm)
     if v.get("fmt") == "bot" and key in ("mavzutest", "otatest"):
         return None, None, data          # fayl kerak emas: test botning o'zida yechiladi
-    blob = mk(data, v)
+    if key in ("insho", "maruza", "referat_m"):
+        try:
+            blob = _fit_pages(key, v, data, mk, int(v.get("pages") or 3), 1 if key == "referat_m" else 0)
+        except Exception:  # noqa: BLE001
+            log.warning("Betni moslab bo'lmadi", exc_info=True)
+            blob = mk(data, v)
+    else:
+        blob = mk(data, v)
     as_pdf = bool(SERVICES[key].get("pdf_ok") and v.get("fmt") == "pdf")
     if as_pdf:
         blob = _to_pdf(blob)
