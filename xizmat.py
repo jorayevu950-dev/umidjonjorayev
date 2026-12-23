@@ -71,7 +71,10 @@ GUIDE = {
     "huq": "Huquq asoslari: Konstitutsiya, huquq tarmoqlari, fuqarolik, oila, mehnat va jinoyat huquqi asoslari, O'zbekiston qonunchiligi",
 }
 LEVEL_TXT = {"oddiy": "oson va o'rta qiyinlikda", "dtm": "haqiqiy DTM darajasida (taxminan 30% oson, 50% o'rta, 20% qiyin)",
-             "qiyin": "murakkab, yuqori ball uchun raqobatbardosh"}
+             "qiyin": "murakkab, yuqori ball uchun raqobatbardosh",
+             "blok": "JUDA MURAKKAB (taxminan 10% o'rta, 50% qiyin, 40% juda qiyin): ko'p bosqichli hisob-kitob, bir necha qoida yoki "
+                     "tushunchani birlashtirish, nostandart va tahlil talab qiladigan savollar; oddiy esdan chiqarib javob beradigan, "
+                     "bir qadamlik yoki formulaga qo'yib chiqariladigan savollar bo'lmasin; yolg'on variantlar odatiy xatolardan kelib chiqsin"}
 
 
 def _qlang(subj, lang):
@@ -198,9 +201,9 @@ def gen_blok(v):
     for name, subj, cnt, ball, ck in (("Majburiy fan: Ona tili", "ona", 10, 1.1, 10), ("Majburiy fan: Matematika", "mat", 10, 1.1, 10),
                                       ("Majburiy fan: O'zbekiston tarixi", "tar", 10, 1.1, 10),
                                       ("1-fan: " + SUBJ[f1], f1, 30, 3.1, 15), ("2-fan: " + SUBJ[f2], f2, 30, 2.1, 15)):
-        qs = gen_questions(subj, cnt, "dtm", lang, used.setdefault(subj, []), chunk=ck)
+        qs = gen_questions(subj, cnt, "blok", lang, used.setdefault(subj, []), chunk=ck)
         sections.append({"name": name, "ball": ball, "qs": qs})
-    return {"sections": sections, "mode": "blok", "level": "dtm"}
+    return {"sections": sections, "mode": "blok", "level": "blok"}
 
 
 LET = "ABCD"
@@ -254,6 +257,9 @@ def doc_dtm(d, v):
                 po = doc.add_paragraph("%s) %s" % (LET[i], o))
                 po.paragraph_format.left_indent = Cm(0.5)
                 po.paragraph_format.keep_with_next = i < 3
+    if blok and v.get("_nokey"):
+        _note(doc, "Javoblar kaliti fayl ichida berilmaydi. Javoblaringizni botga yuboring, tizim tekshirib, ballingizni aytadi.")
+        return _save(doc, title)
     doc.add_page_break()
     _title(doc, "Javoblar kaliti", 14)
     no = 0
@@ -277,7 +283,7 @@ SIN = [("5–6-sinf", "5-6"), ("7–8-sinf", "7-8"), ("9-sinf", "9"), ("10–11-
 SERVICES = {
     "dtmblok": dict(
         label="🏆 DTM blok test (90 ta)", group="maktab", title="DTM blok test",
-        about="Abituriyentlar uchun to'liq blok test: 3 ta majburiy fan va 2 ta yo'nalish fani (jami 90 ta savol), javoblar kaliti bilan.",
+        about="Abituriyentlar uchun murakkab blok test: 3 ta majburiy fan va 2 ta yo'nalish fani (jami 90 ta savol). Javoblaringizni botga yuborasiz, tizim tekshirib ball beradi (kalit oldindan berilmaydi).",
         steps=[("c", "fan1", "🥇 <b>1-fan</b>ni tanlang (har bir savoli 3,1 ball):", SUBJ_OPTS),
                ("c", "fan2", "🥈 <b>2-fan</b>ni tanlang (har bir savoli 2,1 ball):", SUBJ_OPTS),
                ("c", "lang", "🌐 Test tili:", LANG2)],
@@ -421,6 +427,39 @@ SERVICES["kitob"] = dict(
             [("📥 Kitobni olish (PDF)", "pdf")])],
     price=lambda v: _env("XIZMAT_KITOB", 10000), timeout=120, wait="bir necha soniya", ext=".pdf",
     caption="✅ Kitob tayyor: «Kompyuter savodxonligi» (PDF). Foydali bo'lsin! Fayl faqat shaxsiy foydalanish uchun, tarqatmang.")
+
+SIN_ALL = [("%d-sinf" % n, str(n)) for n in range(5, 12)]
+SCH_SUBJ = dict(SUBJ, inf="Informatika")
+SCH_OPTS = [(v, k) for k, v in SCH_SUBJ.items()]
+SERVICES["uyvazifa"] = dict(
+    label="🧠 Uy vazifasi yordamchisi", group="maktab", title="Uy vazifasi yechimi",
+    about="Masala yoki topshiriqni yozing yoki rasmini yuboring: tizim yechimni bosqichma-bosqich tushuntiradi (faqat javob emas, yo'li bilan), "
+          "oxirida o'xshash mustaqil mashq beradi.",
+    steps=[("c", "sinf", "🏫 Nechanchi sinf?", SIN_ALL),
+           ("c", "fan", "📚 Qaysi fan?", SCH_OPTS),
+           ("t", "topic", "✍️ <b>Masala yoki topshiriqni yozing</b>.\n\n🖼 Yoki <b>daftar/kitobdagi topshiriq rasmini yuboring</b> "
+            "(aniq, to'g'ri tushirilgan bo'lsin; rasm tagiga izoh yozsangiz bo'ladi).", 5, 2500),
+           ("lang",)],
+    price=lambda v: _env("XIZMAT_UYVAZIFA", 2000), timeout=300, wait="1–2 daqiqa")
+SERVICES["xulosa"] = dict(
+    label="📄 Mavzu xulosasi (shpargalka)", group="maktab", title="Mavzu xulosasi",
+    about="Mavzu bo'yicha 1–2 betlik xulosa: asosiy tushunchalar, qoida va formulalar, misollar, odatiy xatolar va o'zingizni tekshirish savollari.",
+    steps=[("c", "sinf", "🏫 Nechanchi sinf?", SIN_ALL),
+           ("c", "fan", "📚 Qaysi fan?", SCH_OPTS),
+           ("t", "topic", "📌 <b>Mavzu nomini</b> yozing.\nMasalan: <i>Kvadrat tenglamalar</i> yoki <i>Nyuton qonunlari</i>", 3, 200),
+           ("lang",)],
+    price=lambda v: _env("XIZMAT_XULOSA", 2000), timeout=300, wait="1–2 daqiqa")
+SERVICES["olimp"] = dict(
+    label="🏅 Olimpiada savollari", group="maktab", title="Olimpiada savollari",
+    about="Fan olimpiadasiga tayyorlanish: murakkab masalalar, to'liq yechim va javoblar bilan.",
+    steps=[("c", "sinf", "🏫 Nechanchi sinf?", SIN_ALL),
+           ("c", "fan", "📚 Qaysi fan?", SCH_OPTS),
+           ("t", "topic", "📌 <b>Mavzu yoki bo'limni</b> yozing (umumiy bo'lsa «hammasi»).", 3, 200),
+           ("c", "level", "📈 Bosqich:", [("Maktab", "maktab"), ("Tuman/shahar", "tuman"), ("Viloyat/respublika", "respublika")]),
+           ("c", "n", "🔢 Nechta masala?", [("5 ta", "5"), ("10 ta", "10")]),
+           ("lang",)],
+    price=lambda v: {"5": _env("XIZMAT_OLIMP_5", 4000), "10": _env("XIZMAT_OLIMP_10", 7000)}.get(v.get("n"), 4000),
+    timeout=900, wait="3–6 daqiqa")
 MAKTAB_KEYS = [k for k, s in SERVICES.items() if s["group"] == "maktab"]
 OQ_KEYS = [k for k, s in SERVICES.items() if s["group"] == "oqituvchi"]
 EXTRA_KEYS = [k for k, s in SERVICES.items() if s["group"] == "qoshimcha"]
@@ -1566,10 +1605,185 @@ def doc_kitob(d, v):
         return f.read()
 
 
+# ------------------------------------------------------------------ maktab: uy vazifasi, xulosa, olimpiada
+def _sch_ctx(v):
+    return "%s-sinf, fan: %s" % (v.get("sinf"), SCH_SUBJ.get(v.get("fan"), v.get("fan")))
+
+
+def gen_uyvazifa(v):
+    p = ("%s o'quvchisiga uy vazifasini TUSHUNTIR. Maqsad: o'quvchi yo'lini o'rganib, o'zi yecha olsin (faqat javob yozma).\n"
+         "Topshiriq: %s\n%s\n"
+         "Tuzilma: 'given' (shart qisqacha / berilgan va topish kerak), 'steps' (2-8 bosqich, har biri: t = qisqa sarlavha, x = nima va nima uchun qilinayotgani, "
+         "hisob-kitobni oxirigacha ko'rsat), 'answer' (yakuniy javob), 'tip' (1-2 gap: shu turdagi masalalarda eslab qolish kerak bo'lgan qoida), "
+         "'practice' (o'xshash 2 ta mashq: q — savol, a — qisqa javob). Hisobni ehtiyotkorlik bilan qayta tekshir, xato qilma. "
+         "Sinf darajasiga mos sodda til. %s"
+         "Agar topshiriq o'qib bo'lmasa yoki mazmunsiz bo'lsa: {\"error\":\"sabab\"}.\n"
+         "JSON: {\"title\":\"qisqa sarlavha\",\"given\":\"\",\"steps\":[{\"t\":\"\",\"x\":\"\"}],\"answer\":\"\",\"tip\":\"\","
+         "\"practice\":[{\"q\":\"\",\"a\":\"\"}]}"
+         % (_sch_ctx(v), v["topic"], LANG_TXT.get(v["lang"], LANG_TXT["uz"]), COMMON))
+    if v.get("_img"):
+        d = _vision_call([{"type": "text", "text": p + "\nTopshiriq rasmda ham berilgan, rasmni diqqat bilan o'qi."}, _img_block(v["_img"])],
+                         max_tokens=3500, timeout=120)
+    else:
+        d = _call(p, 3500, temperature=0.2)
+    if d.get("error") or not _list(d.get("steps")):
+        raise ValueError("Topshiriq tushunarsiz. Aniqroq yozing yoki rasmni yaxshiroq tushiring.")
+    return {"title": _str(d.get("title"), "Uy vazifasi")[:80], "given": _str(d.get("given")),
+            "steps": [{"t": _str(x.get("t")), "x": _str(x.get("x"))} for x in _list(d.get("steps")) if isinstance(x, dict)],
+            "answer": _str(d.get("answer")), "tip": _str(d.get("tip")),
+            "practice": [{"q": _str(x.get("q")), "a": _str(x.get("a"))} for x in _list(d.get("practice")) if isinstance(x, dict)]}
+
+
+def doc_uyvazifa(d, v):
+    doc = _new_doc()
+    _title(doc, d["title"], 15)
+    _note(doc, _sch_ctx(v))
+    if d["given"]:
+        _head(doc, "Shart")
+        _para(doc, d["given"], indent=False)
+    _head(doc, "Yechim bosqichlari")
+    for i, st in enumerate(d["steps"], 1):
+        _head(doc, "%d-qadam. %s" % (i, st["t"]) if st["t"] else "%d-qadam" % i)
+        _para(doc, st["x"], indent=False)
+    if d["answer"]:
+        _head(doc, "Javob")
+        _para(doc, d["answer"], indent=False)
+    if d["tip"]:
+        _head(doc, "Eslab qoling")
+        _para(doc, d["tip"], indent=False)
+    if d["practice"]:
+        _head(doc, "O'zingiz yeching")
+        for i, x in enumerate(d["practice"], 1):
+            _para(doc, "%d. %s" % (i, x["q"]), indent=False)
+        _head(doc, "Mashq javoblari (yechib bo'lgach tekshiring)")
+        for i, x in enumerate(d["practice"], 1):
+            _para(doc, "%d. %s" % (i, x["a"]), indent=False)
+    _note(doc, "Tizim yechimi: muhim ishlarda o'qituvchi bilan tekshiring.")
+    return _save(doc, d["title"])
+
+
+def gen_xulosa(v):
+    p = ("Maktab o'quvchisi uchun mavzu xulosasi (shpargalka) tuz: %s. Mavzu: %s.\n%s\n"
+         "Hajm: 1–2 bet, ixcham va tizimli. Maktab dasturiga (O'zbekiston) mos. "
+         "Maydonlar: 'intro' (2-3 gap: mavzu nima haqida), 'terms' (asosiy tushunchalar: t — atama, x — izoh), "
+         "'rules' (qoida va formulalar, har biri bitta qisqa gap/formula; tarix/adabiyotda esa asosiy sana va faktlar), "
+         "'examples' (2-3 ta misol: q, a — yechim yoki izoh bilan), 'mistakes' (3-4 ta odatiy xato), 'check' (5 ta o'zini tekshirish savoli: q, a). "
+         "Aniq faktlar, xatosiz hisob. %s"
+         "JSON: {\"title\":\"\",\"intro\":\"\",\"terms\":[{\"t\":\"\",\"x\":\"\"}],\"rules\":[\"\"],"
+         "\"examples\":[{\"q\":\"\",\"a\":\"\"}],\"mistakes\":[\"\"],\"check\":[{\"q\":\"\",\"a\":\"\"}]}"
+         % (_sch_ctx(v), v["topic"], LANG_TXT.get(v["lang"], LANG_TXT["uz"]), COMMON))
+    d = _call(p, 4500, temperature=0.3)
+    if not _list(d.get("rules")) and not _list(d.get("terms")):
+        raise ValueError("Xulosa bo'sh chiqdi")
+    qa = lambda L: [{"q": _str(x.get("q")), "a": _str(x.get("a"))} for x in _list(L) if isinstance(x, dict)]
+    return {"title": _str(d.get("title"), v["topic"])[:100], "intro": _str(d.get("intro")),
+            "terms": [{"t": _str(x.get("t")), "x": _str(x.get("x"))} for x in _list(d.get("terms")) if isinstance(x, dict)],
+            "rules": [_str(x) for x in _list(d.get("rules")) if _str(x)], "examples": qa(d.get("examples")),
+            "mistakes": [_str(x) for x in _list(d.get("mistakes")) if _str(x)], "check": qa(d.get("check"))}
+
+
+def doc_xulosa(d, v):
+    from docx.shared import Pt
+    doc = _new_doc()
+    doc.styles["Normal"].font.size = Pt(12)
+    doc.styles["Normal"].paragraph_format.line_spacing = 1.15
+    _title(doc, d["title"], 15)
+    _note(doc, _sch_ctx(v))
+    if d["intro"]:
+        _para(doc, d["intro"], indent=False)
+    if d["terms"]:
+        _head(doc, "Asosiy tushunchalar")
+        for t in d["terms"]:
+            _para(doc, "%s — %s" % (t["t"], t["x"]) if t["t"] else t["x"], indent=False)
+    if d["rules"]:
+        _head(doc, "Qoida va formulalar")
+        _items(doc, d["rules"], numbered=False)
+    if d["examples"]:
+        _head(doc, "Misollar")
+        for i, x in enumerate(d["examples"], 1):
+            _para(doc, "%d. %s" % (i, x["q"]), indent=False)
+            _para(doc, "Yechim: %s" % x["a"], indent=False)
+    if d["mistakes"]:
+        _head(doc, "Odatiy xatolar")
+        _items(doc, d["mistakes"], numbered=False)
+    if d["check"]:
+        _head(doc, "O'zingizni tekshiring")
+        for i, x in enumerate(d["check"], 1):
+            _para(doc, "%d. %s" % (i, x["q"]), indent=False)
+        _head(doc, "Javoblar")
+        _para(doc, "   ".join("%d) %s" % (i, x["a"]) for i, x in enumerate(d["check"], 1)), indent=False)
+    return _save(doc, d["title"])
+
+
+OLIMP_LEVEL = {"maktab": "maktab olimpiadasi (birinchi bosqich), qiyin, lekin dastur doirasida",
+               "tuman": "tuman/shahar bosqichi: nostandart, mantiqiy fikrlash talab qiladigan masalalar",
+               "respublika": "viloyat/respublika bosqichi: eng murakkab, ko'p bosqichli, nostandart masalalar"}
+
+
+def _olimp_verify(v, qs):
+    if not qs:
+        return qs
+    body = "\n\n".join("%d. %s\nYechim: %s\nJavob: %s" % (i, q["s"], q["y"], q["j"]) for i, q in enumerate(qs, 1))
+    p = ("Quyida %s bo'yicha olimpiada masalalari yechim va javob bilan berilgan. Har birini MUSTAQIL yech, so'ng berilgan javob va yechim "
+         "to'g'ri ekanini tekshir. Masala noaniq, xato yoki javob noto'g'ri bo'lsa ok=false.\n\n%s\n\n"
+         "Faqat JSON: {\"r\":[{\"n\":1,\"ok\":true}]}" % (_sch_ctx(v), body))
+    try:
+        d = _call(p, 800 + len(qs) * 120, temperature=0.1)
+    except Exception:  # noqa: BLE001
+        return qs
+    bad = set()
+    for x in _list(d.get("r")):
+        try:
+            if isinstance(x, dict) and x.get("ok") is False:
+                bad.add(int(x.get("n")))
+        except (TypeError, ValueError):
+            pass
+    return [q for i, q in enumerate(qs, 1) if i not in bad]
+
+
+def gen_olimp(v):
+    need = int(v["n"])
+    out, tries = [], 0
+    while len(out) < need and tries < 3:
+        tries += 1
+        k = need - len(out) + (2 if tries == 1 else 1)
+        avoid = ("Bu masalalarni takrorlama: " + " | ".join(q["s"][:50] for q in out) + "\n") if out else ""
+        p = ("%s uchun %d ta olimpiada masalasi tuz.\nMavzu: %s\nBosqich: %s.\n%s"
+             "Har masala: 's' (shart, aniq va to'liq), 'y' (to'liq yechim bosqichma-bosqich), 'j' (qisqa yakuniy javob). "
+             "Masalalar bitta mazmunli javobga ega bo'lsin, ba'zilari fanning turli bo'limlaridan. Har birini o'zing yechib tekshir. %s%s"
+             "JSON: {\"q\":[{\"s\":\"\",\"y\":\"\",\"j\":\"\"}]}"
+             % (_sch_ctx(v), k, v["topic"], OLIMP_LEVEL.get(v.get("level"), OLIMP_LEVEL["maktab"]), avoid,
+                LANG_TXT.get(v["lang"], LANG_TXT["uz"]), COMMON))
+        d = _call(p, min(7000, 1000 + k * 700), temperature=0.4)
+        batch = [{"s": _str(x.get("s")), "y": _str(x.get("y")), "j": _str(x.get("j"))} for x in _list(d.get("q")) if isinstance(x, dict)]
+        batch = [q for q in batch if q["s"] and q["j"]]
+        out += _olimp_verify(v, batch)
+    if len(out) < max(1, int(need * 0.8)):
+        raise ValueError("Masalalar yetarli tuzilmadi (%d/%d)" % (len(out), need))
+    return {"qs": out[:need]}
+
+
+def doc_olimp(d, v):
+    doc = _new_doc()
+    _title(doc, "Olimpiada masalalari", 15)
+    _note(doc, "%s. Mavzu: %s. Bosqich: %s." % (_sch_ctx(v), v.get("topic"), {"maktab": "maktab", "tuman": "tuman/shahar", "respublika": "viloyat/respublika"}.get(v.get("level"), "")))
+    for i, q in enumerate(d["qs"], 1):
+        _para(doc, "%d. %s" % (i, q["s"]), indent=False)
+    doc.add_page_break()
+    _title(doc, "Yechimlar va javoblar", 14)
+    for i, q in enumerate(d["qs"], 1):
+        _head(doc, "%d-masala" % i)
+        _para(doc, q["y"], indent=False)
+        _para(doc, "Javob: %s" % q["j"], indent=False)
+    _note(doc, "Masalalar tizim tomonidan tuzilgan. Bahsli holatlarda o'qituvchi bilan tekshiring.")
+    return _save(doc, "Olimpiada masalalari")
+
+
 GEN = {"insho": (gen_insho, doc_insho), "asar": (gen_asar, doc_asar), "english": (gen_english, doc_english),
        "kalendar": (gen_kalendar, doc_kalendar), "maruza": (gen_maruza, doc_maruza), "dastur": (gen_dastur, doc_dastur),
        "amaliy": (gen_amaliy, doc_amaliy), "tezis": (gen_tezis, doc_tezis), "annot": (gen_annot, doc_annot), "unik": (gen_unik, doc_unik), "tarjima": (gen_tarjima, doc_tarjima),
-       "dtm": (gen_dtm, doc_dtm), "dtmblok": (gen_blok, doc_dtm), "excel": (gen_excel, doc_excel), "chizma": (gen_chizma, doc_chizma), "sxema": (gen_sxema, doc_sxema), "kitob": (gen_kitob, doc_kitob)}
+       "dtm": (gen_dtm, doc_dtm), "dtmblok": (gen_blok, doc_dtm), "excel": (gen_excel, doc_excel), "chizma": (gen_chizma, doc_chizma), "sxema": (gen_sxema, doc_sxema), "kitob": (gen_kitob, doc_kitob),
+       "uyvazifa": (gen_uyvazifa, doc_uyvazifa), "xulosa": (gen_xulosa, doc_xulosa), "olimp": (gen_olimp, doc_olimp)}
 
 
 def build(key, v):
@@ -1598,7 +1812,9 @@ def build_ex(key, v):
     else:
         data = _walk(data, _norm)
     blob = mk(data, v)
-    base = v.get("topic") or SUBJ.get(v.get("fan") or "", v.get("fan")) or SERVICES[key]["title"]
+    base = v.get("topic") or SCH_SUBJ.get(v.get("fan") or "", v.get("fan")) or SERVICES[key]["title"]
+    if key == "uyvazifa" and isinstance(data, dict):
+        base = data.get("title") or base
     if key in ("unik", "tarjima"):
         base = "matn"
     if key == "chizma" and isinstance(data, dict):
@@ -1650,14 +1866,14 @@ def _summary(st):
     lines = ["%s <b>%s</b>" % (s["label"].split(" ")[0], s["title"]), ""]
     names = {"topic": "Mavzu", "uslub": "Uslub", "to": "Tarjima tili", "fan": "Fan", "sinf": "Sinf", "pages": "Hajm (bet)", "soat": "Soat", "n": "Soni",
              "daraja": "Daraja", "fan1": "1-fan", "fan2": "2-fan", "level": "Qiyinlik"}
-    lv = {"oddiy": "oddiy", "dtm": "DTM darajasi", "qiyin": "qiyin"}
+    lv = {"oddiy": "oddiy", "dtm": "DTM darajasi", "qiyin": "qiyin", "maktab": "maktab", "tuman": "tuman/shahar", "respublika": "viloyat/respublika"}
     for k, val in v.items():
         if k.startswith("_"):
             continue
         if k == "lang":
             lines.append("Til: %s" % ({"uz": "🇺🇿 O'zbekcha", "ru": "🇷🇺 Русский"}.get(val) or LANGS.get(val, val)))
-        elif k in ("fan", "fan1", "fan2") and val in SUBJ:
-            lines.append("%s: %s" % (names[k], SUBJ[val]))
+        elif k in ("fan", "fan1", "fan2") and val in SCH_SUBJ:
+            lines.append("%s: %s" % (names[k], SCH_SUBJ[val]))
         elif k == "level":
             lines.append("%s: %s" % (names[k], lv.get(val, val)))
         elif k == "to":
@@ -1771,6 +1987,109 @@ async def _quiz_cb(update, context, arg):
     await q.message.edit_text(_quiz_text(qz), reply_markup=kb, parse_mode=ParseMode.HTML)
 
 
+# ------------------------------------------------------------------ blok test: javoblarni botda tekshirish
+BLK_TTL = 14 * 24 * 3600
+
+
+def _blk_db():
+    import sqlite3
+    import config
+    os.makedirs(config.DATA_DIR, exist_ok=True)
+    con = sqlite3.connect(os.path.join(config.DATA_DIR, "blok_kalit.db"), timeout=20)
+    con.execute("CREATE TABLE IF NOT EXISTS k(uid INTEGER PRIMARY KEY, ts REAL, data TEXT, done INTEGER DEFAULT 0)")
+    return con
+
+
+def _blk_save(uid, data):
+    import time
+    secs = [{"name": sc["name"], "ball": sc.get("ball") or 0, "key": "".join(LET[q["a"]] for q in sc["qs"])} for sc in data["sections"]]
+    con = _blk_db()
+    try:
+        con.execute("DELETE FROM k WHERE ts<?", (time.time() - BLK_TTL,))
+        con.execute("INSERT OR REPLACE INTO k(uid,ts,data,done) VALUES(?,?,?,0)", (uid, time.time(), json.dumps(secs, ensure_ascii=False)))
+        con.commit()
+    finally:
+        con.close()
+    return sum(len(x["key"]) for x in secs)
+
+
+def _blk_load(uid):
+    con = _blk_db()
+    try:
+        r = con.execute("SELECT data,done FROM k WHERE uid=?", (uid,)).fetchone()
+    finally:
+        con.close()
+    return (json.loads(r[0]), bool(r[1])) if r else (None, False)
+
+
+def _blk_done(uid):
+    con = _blk_db()
+    try:
+        con.execute("UPDATE k SET done=1 WHERE uid=?", (uid,))
+        con.commit()
+    finally:
+        con.close()
+
+
+_CYR = str.maketrans({"А": "A", "В": "B", "С": "C", "Д": "D", "а": "a", "в": "b", "с": "c", "д": "d", "Ѕ": "S"})
+
+
+def _parse_answers(text, total):
+    """(javoblar ro'yxati [harf yoki None], xato matni). '1A 2B' yoki 'ABCD...' ('-' = o'tkazib yuborilgan)."""
+    t = (text or "").translate(_CYR)
+    pairs = re.findall(r"(\d{1,3})\s*[-.):=]*\s*([ABCDabcd\-\*])", t)
+    ans = [None] * total
+    if len(pairs) >= max(3, total // 2):
+        for n, ch in pairs:
+            n = int(n)
+            if 1 <= n <= total:
+                ans[n - 1] = ch.upper() if ch.upper() in "ABCD" else None
+        return ans, None
+    letters = re.sub(r"[^ABCDabcd\-\*]", "", t).upper()
+    if len(letters) != total:
+        return None, "%d ta javob topildi, kerak: %d ta." % (len(letters), total)
+    return [c if c in "ABCD" else None for c in letters], None
+
+
+def _blk_result(secs, ans):
+    lines = ["🏁 <b>Blok test natijasi</b>", ""]
+    pos, ok_all, ball_all, mx = 0, 0, 0.0, 0.0
+    for sc in secs:
+        n = len(sc["key"])
+        ok = sum(1 for i in range(n) if ans[pos + i] == sc["key"][i])
+        pos += n
+        ok_all += ok
+        ball_all += ok * sc["ball"]
+        mx += n * sc["ball"]
+        lines.append("%s: <b>%d / %d</b>" % (html.escape(sc["name"]), ok, n))
+    lines += ["", "To'g'ri javoblar: <b>%d / %d</b>" % (ok_all, pos),
+              "Ball: <b>%.1f / %.1f</b>" % (ball_all, mx), "",
+              "<i>To'g'ri javoblar ko'rsatilmaydi. Zaif fanlaringizni qayta takrorlab, yangi blok test buyurtma qiling.</i>"]
+    return "\n".join(lines)
+
+
+async def _blk_answer(msg, context, uid):
+    secs, done = _blk_load(uid)
+    if not secs:
+        context.user_data.pop("xz_ans", None)
+        await msg.reply_text("Tekshiriladigan test topilmadi. Blok testni qaytadan buyurtma qiling.")
+        return
+    if done:
+        context.user_data.pop("xz_ans", None)
+        await msg.reply_text("Bu test allaqachon tekshirilgan. Yangi blok test buyurtma qiling.")
+        return
+    total = sum(len(x["key"]) for x in secs)
+    ans, err = _parse_answers(msg.text or "", total)
+    if err:
+        await msg.reply_text("❌ %s\nJavoblarni <code>ABCDDBA...</code> (ketma-ket, %d ta harf) yoki <code>1A 2B 3C</code> ko'rinishida yozing. "
+                             "Bilmagan savolga <code>-</code> qo'ying." % (err, total), parse_mode=ParseMode.HTML)
+        return
+    _blk_done(uid)
+    context.user_data.pop("xz_ans", None)
+    flat = "".join(x["key"] for x in secs)
+    await msg.reply_text(_blk_result(secs, ans), parse_mode=ParseMode.HTML)
+
+
 async def _read_doc(msg):
     """Word (.docx) yoki .txt fayldan matn o'qish (Tarjima uchun). (matn, varoq soni, asl fayl baytlari, fayl nomi)"""
     d = msg.document
@@ -1853,6 +2172,12 @@ class Flow:
             context.user_data.pop("xz", None)
             await self.start(update, context, BY_LABEL[text])
             raise ApplicationHandlerStop
+        if context.user_data.get("xz_ans") and msg and msg.text:
+            if text.startswith("/") or text in self.H["labels"]():
+                context.user_data.pop("xz_ans", None)
+            else:
+                await _blk_answer(msg, context, update.effective_user.id)
+                raise ApplicationHandlerStop
         st = context.user_data.get("xz")
         if not st:
             return
@@ -1876,7 +2201,7 @@ class Flow:
                 await msg.reply_text("❌ %s" % exc)
                 raise ApplicationHandlerStop
         got_img = False
-        if st["svc"] == "chizma" and step[0] == "t" and msg and (
+        if st["svc"] in ("chizma", "uyvazifa") and step[0] == "t" and msg and (
                 msg.photo or (msg.document and (msg.document.mime_type or "").startswith("image/"))):
             try:
                 if msg.photo:
@@ -1892,9 +2217,10 @@ class Flow:
                 await msg.reply_text("❌ Rasmni olib bo'lmadi. %s" % (str(exc)[:80] if isinstance(exc, ValueError) else "Qayta yuboring."))
                 raise ApplicationHandlerStop
             cap = (msg.caption or "").strip()
-            default = "Rasmdagi topshiriq bo'yicha uchinchi ko'rinishni chizing"
+            default = ("Rasmdagi topshiriq bo'yicha uchinchi ko'rinishni chizing" if st["svc"] == "chizma"
+                       else "Rasmdagi topshiriqni yeching")
             text = (cap + ". " + default) if cap and len(cap) < step[3] else (cap or default)
-        elif st["svc"] == "chizma":
+        elif st["svc"] in ("chizma", "uyvazifa"):
             st["v"].pop("_img", None)
         if step[0] != "t":
             await msg.reply_text("Yuqoridagi tugmalardan tanlang yoki /cancel bosing.")
@@ -1931,6 +2257,18 @@ class Flow:
         act = q.data.split(":", 2)
         if act[1] == "q":
             await _quiz_cb(update, context, act[2] if len(act) > 2 else "")
+            raise ApplicationHandlerStop
+        if act[1] == "b":
+            secs, done = _blk_load(update.effective_user.id)
+            if not secs or done:
+                await q.message.reply_text("Tekshiriladigan test yo'q yoki allaqachon tekshirilgan.")
+            else:
+                total = sum(len(x["key"]) for x in secs)
+                context.user_data["xz_ans"] = True
+                await q.message.reply_text(
+                    "✍️ Javoblaringizni bitta xabarda yuboring (<b>%d ta</b>).\n"
+                    "Namuna: <code>ABCDDBAC...</code> yoki <code>1A 2B 3C ...</code>\nBilmagan savolga <code>-</code> qo'ying. "
+                    "Faqat bir marta tekshiriladi." % total, parse_mode=ParseMode.HTML)
             raise ApplicationHandlerStop
         if not st:
             try:
@@ -1981,6 +2319,8 @@ class Flow:
                 return
             charged = True
         st["busy"] = True
+        if key == "dtmblok":
+            st["v"]["_nokey"] = True
         await q.message.edit_text("⏳ Tayyorlanmoqda... %s. Natija shu yerga keladi." % SERVICES[key].get("wait", "1–3 daqiqa"))
         try:
             blob, fname, data = await asyncio.wait_for(asyncio.to_thread(build_ex, key, st["v"]), timeout=SERVICES[key].get("timeout", 600))
@@ -2004,7 +2344,17 @@ class Flow:
                 await context.bot.send_photo(update.effective_chat.id, InputFile(io.BytesIO(data["_preview"]), filename="korinish.png"))
             except Exception:  # noqa: BLE001
                 log.warning("Oldindan ko'rinish yuborilmadi", exc_info=True)
-        if key in ("dtm", "dtmblok"):
+        if key == "dtmblok":
+            try:
+                n = _blk_save(uid, data)
+                await context.bot.send_message(
+                    update.effective_chat.id,
+                    "✍️ Testni yechib bo'lgach, <b>%d ta javobni</b> shu yerga yuboring. Tizim tekshirib, ball va fan bo'yicha natijani aytadi "
+                    "(to'g'ri javoblar ko'rsatilmaydi)." % n,
+                    reply_markup=_ikb([[("✍️ Javoblarni yuborish", "xz:b:go")]]), parse_mode=ParseMode.HTML)
+            except Exception:  # noqa: BLE001
+                log.warning("Blok kaliti saqlanmadi", exc_info=True)
+        if key == "dtm":
             try:
                 n = _quiz_store(context, uid, data)
                 if n:
