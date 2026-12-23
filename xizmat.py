@@ -611,11 +611,38 @@ def menu_text(group):
 
 
 # ------------------------------------------------------------------ matn yaratish
+_SUP = str.maketrans("0123456789+-=()nixyabcdtk", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱˣʸᵃᵇᶜᵈᵗᵏ")
+_SUB = str.maketrans("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎")
+_RX_SUP = [re.compile(r"\^\{([^{}]{1,12})\}"), re.compile(r"\^\(([^()]{1,12})\)"),
+           re.compile(r"\^([+\-−]?\d{1,3})(?!\d)"), re.compile(r"\^([+\-−]?[nixyabcdtk])(?![A-Za-z0-9])"), re.compile(r"(?<=[\w\)])\*\*(\d{1,3})(?!\d)")]
+_RX_SUB = [re.compile(r"(?<=[A-Za-z\)])_\{([^{}]{1,8})\}"), re.compile(r"(?<=[A-Za-z\)])_(\d{1,3})(?![0-9_])")]
+
+
+def _supsub(text):
+    """x^2 -> x², x^-1 -> x⁻¹, a_1 -> a₁, H_2O -> H₂O. Hamma joyda (bot, Word, PDF) darajalar chiroyli chiqadi."""
+    if "^" not in text and "**" not in text and "_" not in text:
+        return text
+
+    def sup(m):
+        t = m.group(1).replace("−", "-")
+        out = t.translate(_SUP)
+        return out if all(c in "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱˣʸᵃᵇᶜᵈᵗᵏ" for c in out) else m.group(0)
+
+    def sub(m):
+        out = m.group(1).translate(_SUB)
+        return out if all(c in "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎" for c in out) else m.group(0)
+    for rx in _RX_SUP:
+        text = rx.sub(sup, text)
+    for rx in _RX_SUB:
+        text = rx.sub(sub, text)
+    return text
+
+
 def _norm(text):
     text = (text or "")
     for a in ("ʻ", "ʼ", "‘", "’", "`"):
         text = text.replace(a, "'")
-    return text.replace(" ", " ")
+    return _supsub(text.replace(" ", " "))
 
 
 def _walk(obj, fn):
@@ -2676,15 +2703,9 @@ def _quiz_result(qz):
         ball = sum(it["ball"] or 0 for it, a in zip(items, ans) if a == it["a"])
         mx = sum(it["ball"] or 0 for it in items)
         lines.append("To'plangan ball: <b>%.1f / %.1f</b>" % (ball, mx))
-    bad = [(i + 1, it, a) for i, (it, a) in enumerate(zip(items, ans)) if a != it["a"]]
-    if bad:
-        lines += ["", "❌ <b>Xato javoblar</b> (savol raqami — sizning javobingiz → to'g'ri javob):"]
-        shown = bad[:40]
-        lines.append(", ".join("%d: %s→%s" % (n, LET[a] if a is not None else "—", LET[it["a"]]) for n, it, a in shown))
-        if len(bad) > len(shown):
-            lines.append("… yana %d ta" % (len(bad) - len(shown)))
-    else:
-        lines += ["", "🎉 Hammasi to'g'ri!"]
+    lines += ["", "<b>Javoblaringiz:</b>"]
+    for i, (it, a) in enumerate(zip(items, ans), 1):
+        lines.append("%d %s%s" % (i, LET[a] if a is not None else "—", "✅" if a == it["a"] else "❌"))
     return "\n".join(lines)
 
 
