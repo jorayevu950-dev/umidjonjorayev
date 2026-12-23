@@ -1418,14 +1418,14 @@ async def tt_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return await _make_plan_step(query.message, context)
     if action == "t" and len(parts) == 3 and parts[2] in titul.CATALOG:
         key = parts[2]
-        context.user_data["tt"] = {"key": key, "i": 0, "f": {}}     # hech narsa so'ralmaydi: mavzu avtomatik, qolganini talaba qo'lda yozadi
+        context.user_data["tt"] = {"key": key, "i": 0, "f": {}}
         try:
             await query.message.edit_text(
-                "Titul: <b>%s</b> ✅\n<i>Mavzu avtomatik yoziladi, qolganini (fakultet, kafedra, ism, guruh) o'zingiz qalamda to'ldirasiz.</i>"
+                "Titul: <b>%s</b> ✅\n<i>Mavzu avtomatik yoziladi. Universitet nomi va shaharni hozir yozasiz, qolganini (fakultet, kafedra, ism, guruh) qalamda to'ldirasiz.</i>"
                 % html.escape(titul.CATALOG[key][2]), parse_mode=ParseMode.HTML)
         except Exception:  # noqa: BLE001
             pass
-        return await _tt_finish(query.message, context)
+        return await _tt_ask_next(query.message, context)
     if action == "blank" and context.user_data.get("tt"):
         st = context.user_data["tt"]
         st["f"][titul.fields_for(st["key"])[st["i"]]] = ""

@@ -411,6 +411,16 @@ SERVICES["sxema"] = dict(
     price=lambda v: _env("XIZMAT_SXEMA", 3000), timeout=300, wait="1–2 daqiqa", ext=".drawio",
     caption="✅ Sxema tayyor. Faylni diagrams.net (draw.io) saytida oching: tahrirlash mumkin, «File → Export as → VSDX» bilan Visio fayli ham olinadi. "
             "Pastdagi rasm tayyor ko'rinishi.")
+SERVICES["kitob"] = dict(
+    label="📘 Kitob: Kompyuter savodxonligi", group="qoshimcha", title="Kitob",
+    about="«Kompyuter savodxonligi»: noldan boshlovchilar uchun amaliy qo'llanma (265 bet, PDF). "
+          "Windows 10/11, Word, Excel, PowerPoint, AutoCAD, Photoshop va sun'iy intellekt. Mashqlar va nazorat savollari bilan.",
+    steps=[("c", "fmt", "📘 <b>Kompyuter savodxonligi</b> (265 bet, PDF)\n"
+            "Mualliflar: Jo'rayev U., Rajabov A.\n\n"
+            "Mundarija: Windows, Word, Excel, PowerPoint, AutoCAD, Photoshop, sun'iy intellekt. Rasmlar, jadvallar, amaliy ishlar va nazorat savollari bor.",
+            [("📥 Kitobni olish (PDF)", "pdf")])],
+    price=lambda v: _env("XIZMAT_KITOB", 10000), timeout=120, wait="bir necha soniya", ext=".pdf",
+    caption="✅ Kitob tayyor: «Kompyuter savodxonligi» (PDF). Foydali bo'lsin! Fayl faqat shaxsiy foydalanish uchun, tarqatmang.")
 MAKTAB_KEYS = [k for k, s in SERVICES.items() if s["group"] == "maktab"]
 OQ_KEYS = [k for k, s in SERVICES.items() if s["group"] == "oqituvchi"]
 EXTRA_KEYS = [k for k, s in SERVICES.items() if s["group"] == "qoshimcha"]
@@ -1543,10 +1553,23 @@ def doc_sxema(d, v):
     return xml
 
 
+def gen_kitob(v):
+    return {"file": "Kompyuter_savodxonligi.pdf"}
+
+
+def doc_kitob(d, v):
+    import os
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "books", d.get("file") or "Kompyuter_savodxonligi.pdf")
+    if not os.path.isfile(p):
+        raise ValueError("Kitob fayli serverda topilmadi (books papkasi).")
+    with open(p, "rb") as f:
+        return f.read()
+
+
 GEN = {"insho": (gen_insho, doc_insho), "asar": (gen_asar, doc_asar), "english": (gen_english, doc_english),
        "kalendar": (gen_kalendar, doc_kalendar), "maruza": (gen_maruza, doc_maruza), "dastur": (gen_dastur, doc_dastur),
        "amaliy": (gen_amaliy, doc_amaliy), "tezis": (gen_tezis, doc_tezis), "annot": (gen_annot, doc_annot), "unik": (gen_unik, doc_unik), "tarjima": (gen_tarjima, doc_tarjima),
-       "dtm": (gen_dtm, doc_dtm), "dtmblok": (gen_blok, doc_dtm), "excel": (gen_excel, doc_excel), "chizma": (gen_chizma, doc_chizma), "sxema": (gen_sxema, doc_sxema)}
+       "dtm": (gen_dtm, doc_dtm), "dtmblok": (gen_blok, doc_dtm), "excel": (gen_excel, doc_excel), "chizma": (gen_chizma, doc_chizma), "sxema": (gen_sxema, doc_sxema), "kitob": (gen_kitob, doc_kitob)}
 
 
 def build(key, v):
@@ -1580,6 +1603,8 @@ def build_ex(key, v):
         base = "matn"
     if key == "chizma" and isinstance(data, dict):
         base = data.get("title") or "detal"
+    if key == "kitob":
+        return blob, "Kompyuter_savodxonligi.pdf", data
     if key == "dtmblok":
         base = "%s_%s" % (SUBJ.get(v.get("fan1"), ""), SUBJ.get(v.get("fan2"), ""))
     name = re.sub(r"[^\w\-]+", "_", "%s_%s" % (SERVICES[key]["title"], base), flags=re.U)[:60].strip("_") or key

@@ -32,14 +32,18 @@ CATALOG = {
 
 # To'ldiriladigan maydonlar va savollar (til bo'yicha)
 FIELDS = ["fak", "kaf", "name", "group", "teacher"]
+ASK_FIELDS = ["otm", "city"]      # talabadan so'raladigan yagona maydonlar (qolganini qo'lda yozadi)
 ASK = {
-    "uz": {"fak": ("Fakultet nomi", "Masalan: Vagonlar"), "kaf": ("Kafedra nomi", "Masalan: Vagonlar va vagon xo'jaligi"),
+    "uz": {"otm": ("Universitet (OTM) nomi", "Masalan: Samarqand davlat universiteti"), "city": ("Shahar", "Masalan: Samarqand"),
+           "fak": ("Fakultet nomi", "Masalan: Vagonlar"), "kaf": ("Kafedra nomi", "Masalan: Vagonlar va vagon xo'jaligi"),
            "name": ("Talabaning ism-familiyasi", "Masalan: Karimov Ali"), "group": ("Guruh raqami", "Masalan: 21-01"),
            "teacher": ("Qabul qiluvchi o'qituvchi", "Masalan: Rahimov B.")},
-    "ru": {"fak": ("Факультет", "Например: Вагоны"), "kaf": ("Название кафедры", "Например: Вагоны и вагонное хозяйство"),
+    "ru": {"otm": ("Название вуза", "Например: Самаркандский государственный университет"), "city": ("Город", "Например: Самарканд"),
+           "fak": ("Факультет", "Например: Вагоны"), "kaf": ("Название кафедры", "Например: Вагоны и вагонное хозяйство"),
            "name": ("Фамилия и имя студента", "Например: Каримов Али"), "group": ("Номер группы", "Например: 21-01"),
            "teacher": ("Преподаватель (проверил)", "Например: Рахимов Б.")},
-    "en": {"fak": ("Faculty name", "e.g. Wagons"), "kaf": ("Department name", "e.g. Wagons and wagon facilities"),
+    "en": {"otm": ("University name", "e.g. Samarkand State University"), "city": ("City", "e.g. Samarkand"),
+           "fak": ("Faculty name", "e.g. Wagons"), "kaf": ("Department name", "e.g. Wagons and wagon facilities"),
            "name": ("Student's full name", "e.g. Karimov Ali"), "group": ("Group number", "e.g. 21-01"),
            "teacher": ("Teacher (accepted by)", "e.g. Rahimov B.")},
 }
@@ -53,8 +57,51 @@ def available(lang, landscape):
 
 
 def fields_for(key):
-    lang = CATALOG[key][0]
-    return [f for f in FIELDS if f != "fak" or lang in NEEDS_FAK]
+    return list(ASK_FIELDS)
+
+
+# sarlavha (universitet nomi) paragraflari: (birinchi, oxirgi) indeks
+_HEADP = {"uz_mustaqil": (0, 3), "uz_qayta": (0, 3), "uz_referat": (0, 3), "uz_mustaqil_l": (0, 0), "uz_prez_l": (0, 0),
+          "ru_samost": (0, 0), "ru_otrabotka": (0, 0), "ru_referat": (0, 0), "ru_samost_l": (0, 0), "ru_prez_l": (0, 0),
+          "en_indep": (0, 2), "en_indep_l": (0, 2)}
+_CITY_WORDS = ("Toshkent", "Ташкент", "Tashkent")
+
+
+def _otm_text(vals):
+    v = (vals.get("otm") or "").strip()
+    return v.upper() if v else "_" * 34
+
+
+def _city_text(vals):
+    v = (vals.get("city") or "").strip()
+    return v if v else "_" * 12
+
+
+def _set_header(paras, key, vals):
+    """TDTU nomi va logotipini olib tashlab, o'rniga talaba yozgan OTM nomini qo'yadi."""
+    a, b = _HEADP[key]
+    W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    for i in range(a, b + 1):
+        p = paras[i]
+        for hl in p._p.findall(W + "hyperlink"):      # havola ichidagi yozuvni ochamiz
+            for ch in list(hl):
+                hl.addprevious(ch)
+            hl.getparent().remove(hl)
+        runs = list(p.runs)
+        keep = next((r for r in runs if (r.text or "").strip()), runs[0] if runs else None)
+        keep_xml = keep._r if keep is not None else None
+        for r in runs:                       # logotip (drawing) ham shu yerda o'chadi
+            if r._r is not keep_xml:
+                r._r.getparent().remove(r._r)
+        if keep_xml is not None:
+            for ch in list(keep_xml):
+                if ch.tag in (W + "drawing", W + "pict", W + "br", W + "tab"):
+                    keep_xml.remove(ch)
+            for t in keep_xml.findall(W + "t"):
+                t.getparent().remove(t)
+            if i == a:
+                from docx.text.run import Run
+                Run(keep_xml, p).text = _otm_text(vals)
 
 
 # ----------------------------------------------------------------------------- docx to'ldirish
@@ -160,9 +207,13 @@ def fill(key, fields, out_path):
     vals.setdefault("year", str(dt.date.today().year))
     spec = _SPEC[key]
     paras = d.paragraphs
+    city = _city_text(vals)
     for idx, tpl in spec.items():
         if idx < len(paras):
+            for w in _CITY_WORDS:
+                tpl = tpl.replace(w, city)
             _set_par(paras[idx], tpl, vals)
+    _set_header(paras, key, vals)
     d.save(out_path)
     return out_path
 
@@ -274,13 +325,8 @@ def _build_slide(prs, key, fields):
         r.font.color.rgb = RGBColor(0, 0, 0)
         return tb
 
-    logo = _logo_bytes(key)
-    if logo:
-        slide.shapes.add_picture(io.BytesIO(logo), int(Inches(0.7) * k), int(Inches(0.45) * k), int(Inches(1.35) * k), int(Inches(1.35) * k))
-    heads = _HEAD[lang]
-    hy = 0.6 if len(heads) > 1 else 0.85
-    for i, t in enumerate(heads):
-        box(2.2, hy + i * 0.42, 9.2, 0.4, t, 15, bold=True, align=PP_ALIGN.CENTER)
+    heads = [_otm_text(f)]
+    box(0.8, 0.85, 11.7, 0.5, heads[0], 18, bold=True, align=PP_ALIGN.CENTER)
     ry = 1.95
     if lang in NEEDS_FAK and (f.get("fak") or True):
         v = (f.get("fak") or "").strip() or "_" * 22
@@ -302,7 +348,7 @@ def _build_slide(prs, key, fields):
         box(6.2, 5.0, 6.6, 0.35, W["by"] + gtxt, 14, align=PP_ALIGN.RIGHT)
         box(6.2, 5.38, 6.6, 0.35, name, 14, align=PP_ALIGN.RIGHT)
         box(6.2, 5.76, 6.6, 0.35, W["acc"] + teacher, 14, align=PP_ALIGN.RIGHT)
-    box(0.8, 6.7, 11.7, 0.4, W["city"] + year, 14, bold=True, align=PP_ALIGN.CENTER)
+    box(0.8, 6.7, 11.7, 0.4, W["city"].replace("Toshkent", _city_text(f)).replace("Ташкент", _city_text(f)).replace("Tashkent", _city_text(f)) + year, 14, bold=True, align=PP_ALIGN.CENTER)
     return slide
 
 
