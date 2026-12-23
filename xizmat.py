@@ -515,7 +515,7 @@ _svc("krossvord", "🧩 Krossvord", "maktab", "Krossvord",
      "Mavzu bo'yicha krossvord: katak jadvali, savollar (gorizontal va vertikal) va javoblar varag'i.",
      _STD_T + [("t", "topic", "📌 <b>Mavzuni</b> yozing.\nMasalan: <i>Hayvonot dunyosi</i>", 3, 200),
                ("c", "n", "🔢 Nechta so'z?", [("10 ta", "10"), ("15 ta", "15"), ("20 ta", "20")]), ("lang",)],
-     lambda v: _env("XIZMAT_KROSSVORD", 3000), also=("oqituvchi", "otaona"), timeout=420, wait="1–3 daqiqa")
+     lambda v: _env("XIZMAT_KROSSVORD", 3000), also=("oqituvchi",), timeout=420, wait="1–3 daqiqa")
 # ---- o'qituvchi
 _svc("dars", "📝 Dars ishlanmasi", "oqituvchi", "Dars ishlanmasi",
      "Dars ishlanmasi: maqsadlar, jihozlar, dars bosqichlari jadvali (vaqt, o'qituvchi va o'quvchi faoliyati), mustahkamlash, uy vazifasi, baholash.",
@@ -549,13 +549,13 @@ _svc("attestatsiya", "🏅 Attestatsiya va portfolio", "oqituvchi", "Attestatsiy
       ("t", "topic", "✍️ <b>Tajribangiz</b> haqida qisqa yozing: necha yillik staj, sinflar, yutuqlar, o'quvchilar natijalari.", 10, 1500), ("lang",)],
      lambda v: _env("XIZMAT_ATTEST", 6000), timeout=600, wait="2–4 daqiqa")
 # ---- ota-ona
-_svc("otatest", "📝 Farzand bilimini tekshirish", "otaona", "Bilimni tekshirish testi",
+_svc("otatest", "👨‍👩‍👧 Ota-onalar: farzand bilimini tekshirish", "maktab", "Bilimni tekshirish testi",
      "Farzandingiz mavzuni qanchalik bilishini tekshirish testi (PDF yoki Word) va natijaga qarab nimani takrorlash kerakligi bo'yicha tavsiya.",
      _STD + [("t", "topic", "📌 Tekshiriladigan <b>mavzu(lar)ni</b> yozing (bir nechta bo'lsa, vergul bilan).", 3, 400),
              ("c", "n", "🔢 Nechta savol?", [("10 ta", "10"), ("15 ta", "15")]), ("c", "fmt", "📎 Fayl turi:", FMT), ("lang",)],
      lambda v: {"10": _env("XIZMAT_OTATEST_10", 2000), "15": _env("XIZMAT_OTATEST_15", 3000)}.get(v.get("n"), 2000),
      timeout=900, wait="2–4 daqiqa", pdf_ok=True)
-_svc("otatushun", "💡 Mavzuni bolaga tushuntirish", "otaona", "Ota-onalar uchun qo'llanma",
+_svc("otatushun", "👨‍👩‍👧 Ota-onalar: mavzuni bolaga tushuntirish", "maktab", "Ota-onalar uchun qo'llanma",
      "Farzandingizga mavzuni uyda oson tushuntirish qo'llanmasi: qadamlar, o'yin va mashqlar, odatiy xatolar.",
      _STD + [_TOPIC, ("lang",)], lambda v: _env("XIZMAT_OTATUSHUN", 3000), timeout=420, wait="1–3 daqiqa")
 

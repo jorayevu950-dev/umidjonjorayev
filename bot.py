@@ -332,7 +332,7 @@ BOTTOM_LABELS = {
 import xizmat  # noqa: E402  (maktab va o'qituvchi xizmatlari)
 import roles  # noqa: E402
 ROLE_LABEL = "🔄 Rolni almashtirish"
-BOTTOM_LABELS.update({xizmat.MAKTAB_LABEL: "maktab", xizmat.OQ_LABEL: "oqituvchi", xizmat.OTA_LABEL: "ota", ROLE_LABEL: "role"})
+BOTTOM_LABELS.update({xizmat.MAKTAB_LABEL: "maktab", xizmat.OQ_LABEL: "oqituvchi", ROLE_LABEL: "role"})
 BOTTOM_LABELS.update({_s["label"]: "xizmat" for _s in xizmat.SERVICES.values()})
 
 
@@ -395,16 +395,19 @@ def _cur_role():
 
 def bottom_menu(role=None):
     """Pastda doimiy turadigan tugmalar (rolga qarab). Admin uchun balans/to'lov o'rnida 🛠 Admin panel."""
-    role = role or _cur_role() or "talaba"
-    pay = ADMIN_PANEL_LABEL if (_viewer_is_admin() and role is not None) else _PAY_LABEL
+    role = role or _cur_role()
+    admin_all = role is None and _viewer_is_admin()        # admin rol tanlamagan bo'lsa — hamma bo'lim ko'rinadi
+    role = role or "talaba"
+    pay = ADMIN_PANEL_LABEL if _viewer_is_admin() else _PAY_LABEL
     tests = xizmat.SERVICES["mavzutest"]["label"]
     rows = [[KeyboardButton("🎁 Do'st taklif qilish"), KeyboardButton(pay)]]
-    if role == "maktab":
+    if admin_all:
+        rows.append([KeyboardButton("🔵 📊 Prezentatsiya"), KeyboardButton("🔵 📝 Mustaqil ish")])
+        rows.append([KeyboardButton(xizmat.MAKTAB_LABEL), KeyboardButton(xizmat.OQ_LABEL)])
+    elif role == "maktab":
         rows.append([KeyboardButton(tests), KeyboardButton(xizmat.MAKTAB_LABEL)])
     elif role == "oqituvchi":
         rows.append([KeyboardButton(tests), KeyboardButton(xizmat.OQ_LABEL)])
-    elif role == "otaona":
-        rows.append([KeyboardButton(xizmat.OTA_LABEL)])
     else:
         rows.append([KeyboardButton("🔵 📊 Prezentatsiya"), KeyboardButton("🔵 📝 Mustaqil ish")])
     rows += [
@@ -427,9 +430,6 @@ def _role_extra_filter(labels, role):
     if role == "oqituvchi":
         bad = {"🔵 🎓 Kurs ishi / loyiha", "🔵 🧮 Misol yechish", "✍️ Qo'l konspekti"} | lab("chizma", "sxema")
         return [x for x in labels if x not in bad]
-    if role == "otaona":
-        ok = {"📦 Buyurtmalarim", "🧠 Tayyor testlar", "📄 Fayl vositalari"} | lab("tarjima", "kitob")
-        return [x for x in labels if x in ok]
     return labels
 
 
@@ -537,7 +537,9 @@ def main_menu(user_id=None):
 async def _menusync_reply(msg, uid, note):
     """Menyu o'zgarganda: roli tanlanmagan bo'lsa rol so'raladi, bo'lmasa yangi menyu yuboriladi."""
     r = roles.get(uid)
-    if not r:
+    if not r and uid == _admin_id():
+        await msg.reply_text(note, reply_markup=bottom_menu(), parse_mode=ParseMode.HTML)
+    elif not r:
         await msg.reply_text(roles.ASK_TEXT, reply_markup=_role_kb(), parse_mode=ParseMode.HTML)
     else:
         await msg.reply_text(note, reply_markup=bottom_menu(r), parse_mode=ParseMode.HTML)
@@ -551,11 +553,9 @@ ROLE_HELLO = {
     "talaba": "🎓 <b>Talaba</b> sifatida kirdingiz.\n\n🔵 <b>Prezentatsiya</b>, 🔵 <b>Mustaqil ish</b>, kurs ishi, misol yechish, tarjima, "
               "chizma, sxema, Excel va boshqa xizmatlar «🧰 Qo'shimcha xizmatlar» bo'limida.\n\nMavzuni yozib boshlang 👇",
     "maktab": "🎒 <b>Maktab o'quvchisi</b> sifatida kirdingiz.\n\n🧪 <b>Mavzu testlari</b> (sinf, fan, mavzu → PDF/Word), uy vazifasi yordamchisi, "
-              "mavzu xulosasi, insho, referat, taqdimot, krossvord, olimpiada savollari va boshqalar «🎒 Maktab xizmatlari» bo'limida.\n\nTanlang 👇",
+              "mavzu xulosasi, insho, referat, taqdimot, krossvord, olimpiada savollari, shuningdek ota-onalar uchun xizmatlar «🎒 Maktab xizmatlari» bo'limida.\n\nTanlang 👇",
     "oqituvchi": "👩‍🏫 <b>O'qituvchi</b> sifatida kirdingiz.\n\n🧪 <b>Mavzu testlari</b>, dars ishlanmasi, nazorat ishi, ochiq dars, "
                  "ota-onalar yig'ilishi, sinf rahbari hujjatlari, attestatsiya, kalendar-tematik reja va boshqalar «👩‍🏫 O'qituvchi xizmatlari» bo'limida.\n\nTanlang 👇",
-    "otaona": "👨‍👩‍👧 <b>Ota-ona</b> sifatida kirdingiz.\n\nFarzandingiz bilimini tekshirish testi, mavzuni bolaga tushuntirish qo'llanmasi "
-              "«👨‍👩‍👧 Ota-onalar uchun» bo'limida.\n\nTanlang 👇",
 }
 
 
@@ -624,7 +624,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
         return MENU
     _CUR_UID.set(user.id)
-    if not roles.get(user.id):
+    if user.id == _admin_id() and not roles.get(user.id):
+        await update.message.reply_text(HELLO, reply_markup=bottom_menu(), parse_mode=ParseMode.HTML)
+    elif not roles.get(user.id):
         await update.message.reply_text(roles.ASK_TEXT, reply_markup=_role_kb(), parse_mode=ParseMode.HTML)
     else:
         _r = roles.get(user.id)
@@ -950,10 +952,10 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return MENU
 
-    if action in ("maktab", "oqituvchi", "ota"):
+    if action in ("maktab", "oqituvchi"):
         await update.message.reply_text(
-            xizmat.menu_text("otaona" if action == "ota" else action),
-            reply_markup={"maktab": xizmat.maktab_menu, "oqituvchi": xizmat.oqituvchi_menu, "ota": xizmat.ota_menu}[action](),
+            xizmat.menu_text(action),
+            reply_markup={"maktab": xizmat.maktab_menu, "oqituvchi": xizmat.oqituvchi_menu}[action](),
             parse_mode=ParseMode.HTML,
         )
         return MENU
@@ -4484,11 +4486,10 @@ def main():
             import menusync
             menusync.install(application, {
                 "menus": {"main": bottom_menu, "extra": extra_menu, "files": files_menu,
-                          "maktab": xizmat.maktab_menu, "oqituvchi": xizmat.oqituvchi_menu, "ota": xizmat.ota_menu,
+                          "maktab": xizmat.maktab_menu, "oqituvchi": xizmat.oqituvchi_menu,
                           "m_talaba": lambda: bottom_menu("talaba"), "m_maktab": lambda: bottom_menu("maktab"),
-                          "m_oqituvchi": lambda: bottom_menu("oqituvchi"), "m_otaona": lambda: bottom_menu("otaona"),
-                          "x_maktab": lambda: extra_menu("maktab"), "x_oqituvchi": lambda: extra_menu("oqituvchi"),
-                          "x_otaona": lambda: extra_menu("otaona")},
+                          "m_oqituvchi": lambda: bottom_menu("oqituvchi"),
+                          "x_maktab": lambda: extra_menu("maktab"), "x_oqituvchi": lambda: extra_menu("oqituvchi")},
                 "reply": _menusync_reply,
                 "track": _CUR_UID})
             application.add_handler(CallbackQueryHandler(role_cb, pattern="^role:"), group=-21)

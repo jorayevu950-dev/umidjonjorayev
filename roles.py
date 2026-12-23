@@ -11,7 +11,6 @@ ROLES = {
     "talaba": ("🎓 Talaba", "Talaba"),
     "maktab": ("🎒 Maktab o'quvchisi", "Maktab o'quvchisi"),
     "oqituvchi": ("👩‍🏫 O'qituvchi", "O'qituvchi"),
-    "otaona": ("👨‍👩‍👧 Ota-ona", "Ota-ona"),
 }
 ASK_TEXT = ("<b>Assalomu alaykum!</b> 👋\n\nBot yangilandi: endi har kim o'ziga mos xizmatlarni ko'radi.\n"
             "<b>Siz kimsiz?</b> Tanlang (keyinroq «🔄 Rolni almashtirish» tugmasi bilan o'zgartirasiz):")
