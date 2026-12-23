@@ -470,7 +470,7 @@ SERVICES["olimp"] = dict(
 SCH_SUBJ["gm"] = "Geometriya"
 SCH_OPTS = [(v, k) for k, v in SCH_SUBJ.items()]
 SIN_T = [("%d-sinf" % n, str(n)) for n in range(1, 12)]
-FMT = [("📄 PDF", "pdf"), ("📝 Word", "docx")]
+FMT = [("📲 Botda yechish", "bot"), ("📄 PDF", "pdf"), ("📝 Word", "docx")]
 LEVEL3 = [("Oson", "oddiy"), ("O'rta", "orta"), ("Qiyin", "qiyin")]
 _STD = [("c", "sinf", "🏫 Nechanchi sinf?", SIN_ALL), ("c", "fan", "📚 Qaysi fan?", SCH_OPTS)]
 _STD_T = [("c", "sinf", "🏫 Nechanchi sinf?", SIN_T), ("c", "fan", "📚 Qaysi fan?", SCH_OPTS)]
@@ -482,12 +482,12 @@ def _svc(key, label, group, title, about, steps, price, also=(), **kw):
 
 
 _svc("mavzutest", "🧪 Mavzu testlari", "maktab", "Mavzu testi",
-     "Sinf, fan va mavzu(lar) bo'yicha test (PDF yoki Word), javoblar kaliti bilan. Bir nechta mavzuni vergul bilan yozish mumkin. "
-     "Testni botning o'zida ham yechish mumkin.",
+     "Sinf, fan va mavzu(lar) bo'yicha test: botning o'zida yechish (tugmalar bilan, natija va xatolar ko'rsatiladi) yoki PDF/Word fayl (javoblar kaliti bilan). "
+     "Bir nechta mavzuni vergul bilan yozish mumkin.",
      _STD + [("t", "topic", "📌 <b>Mavzu(lar)ni</b> yozing. Bir nechta bo'lsa, vergul bilan ajrating.\n"
               "Masalan: <i>Kasrlar, Foizlar, Proporsiya</i>", 3, 400),
              ("c", "n", "🔢 Nechta savol?", [("10 ta", "10"), ("20 ta", "20"), ("30 ta", "30")]),
-             ("c", "level", "📈 Qiyinlik:", LEVEL3), ("c", "fmt", "📎 Fayl turi:", FMT), ("c", "lang", "🌐 Test tili:", LANG2)],
+             ("c", "level", "📈 Qiyinlik:", LEVEL3), ("c", "fmt", "📎 Testni qanday olasiz?", FMT), ("c", "lang", "🌐 Test tili:", LANG2)],
      lambda v: {"10": _env("XIZMAT_MTEST_10", 2000), "20": _env("XIZMAT_MTEST_20", 3000), "30": _env("XIZMAT_MTEST_30", 4000)}.get(v.get("n"), 3000),
      also=("oqituvchi",), timeout=1200, wait="2–5 daqiqa", pdf_ok=True)
 _svc("ingtekshir", "🇬🇧 Ingliz tili: matnni tekshirish", "maktab", "Ingliz tili matn tekshiruvi",
@@ -552,7 +552,7 @@ _svc("attestatsiya", "🏅 Attestatsiya va portfolio", "oqituvchi", "Attestatsiy
 _svc("otatest", "👨‍👩‍👧 Ota-onalar: farzand bilimini tekshirish", "maktab", "Bilimni tekshirish testi",
      "Farzandingiz mavzuni qanchalik bilishini tekshirish testi (PDF yoki Word) va natijaga qarab nimani takrorlash kerakligi bo'yicha tavsiya.",
      _STD + [("t", "topic", "📌 Tekshiriladigan <b>mavzu(lar)ni</b> yozing (bir nechta bo'lsa, vergul bilan).", 3, 400),
-             ("c", "n", "🔢 Nechta savol?", [("10 ta", "10"), ("15 ta", "15")]), ("c", "fmt", "📎 Fayl turi:", FMT), ("lang",)],
+             ("c", "n", "🔢 Nechta savol?", [("10 ta", "10"), ("15 ta", "15")]), ("c", "fmt", "📎 Testni qanday olasiz?", FMT), ("lang",)],
      lambda v: {"10": _env("XIZMAT_OTATEST_10", 2000), "15": _env("XIZMAT_OTATEST_15", 3000)}.get(v.get("n"), 2000),
      timeout=900, wait="2–4 daqiqa", pdf_ok=True)
 _svc("otatushun", "👨‍👩‍👧 Ota-onalar: mavzuni bolaga tushuntirish", "maktab", "Ota-onalar uchun qo'llanma",
@@ -2439,6 +2439,8 @@ def build_ex(key, v):
             log.warning("Skript o'tkazish xatosi", exc_info=True)
     else:
         data = _walk(data, _norm)
+    if v.get("fmt") == "bot" and key in ("mavzutest", "otatest"):
+        return None, None, data          # fayl kerak emas: test botning o'zida yechiladi
     blob = mk(data, v)
     as_pdf = bool(SERVICES[key].get("pdf_ok") and v.get("fmt") == "pdf")
     if as_pdf:
@@ -2497,7 +2499,7 @@ def _summary(st):
     lines = ["%s <b>%s</b>" % (s["label"].split(" ")[0], s["title"]), ""]
     names = {"topic": "Mavzu", "uslub": "Uslub", "to": "Tarjima tili", "fan": "Fan", "sinf": "Sinf", "pages": "Hajm (bet)", "soat": "Soat", "n": "Soni",
              "daraja": "Daraja", "fan1": "1-fan", "fan2": "2-fan", "level": "Qiyinlik", "vars": "Variantlar", "tur": "Hujjat turi", "fmt": "Fayl turi"}
-    lv = {"oddiy": "oddiy", "dtm": "DTM darajasi", "qiyin": "qiyin", "maktab": "maktab", "tuman": "tuman/shahar", "respublika": "viloyat/respublika", "orta": "o'rta", "docx": "Word", "pdf": "PDF"}
+    lv = {"oddiy": "oddiy", "dtm": "DTM darajasi", "qiyin": "qiyin", "maktab": "maktab", "tuman": "tuman/shahar", "respublika": "viloyat/respublika", "orta": "o'rta", "docx": "Word", "pdf": "PDF", "bot": "Botda yechish"}
     for k, val in v.items():
         if k.startswith("_"):
             continue
@@ -2966,6 +2968,25 @@ class Flow:
             await q.message.reply_text("❌ Tayyorlab bo'lmadi%s. Qayta urinib ko'ring.\n%s"
                                        % (", pul balansga qaytarildi" if charged else "", str(exc)[:100]))
             return
+        if blob is None:                 # botda yechiladigan test
+            n = _quiz_store(context, uid, data)
+            if not n:
+                await q.message.reply_text("❌ Test tuzilmadi. Qayta urinib ko'ring.")
+                context.user_data.pop("xz", None)
+                return
+            await context.bot.send_message(
+                update.effective_chat.id,
+                "✅ Test tayyor: <b>%d ta savol</b>. Har savolga A/B/C/D tugmasi bilan javob bering; to'g'ri javob va natija oxirida ko'rsatiladi.\n"
+                "Pastdagi tugmani bosing 👇" % n,
+                reply_markup=_ikb([[("▶️ Testni boshlash", "xz:q:go")]]), parse_mode=ParseMode.HTML)
+            log_fn = self.H.get("log_work")
+            if log_fn:
+                try:
+                    log_fn(uid, key, str(st["v"].get("topic") or ""), "bot-test")
+                except Exception:  # noqa: BLE001
+                    pass
+            context.user_data.pop("xz", None)
+            return
         await context.bot.send_document(
             update.effective_chat.id, InputFile(io.BytesIO(blob), filename=fname),
             caption=SERVICES[key].get("caption") or ("✅ %s tayyor.%s" % (SERVICES[key]["title"], " Word'da ochib tahrirlashingiz mumkin." if fname.endswith(".docx") else "")),
@@ -3091,6 +3112,8 @@ def site_clean(key, raw, file_bytes=None, file_name=""):
 
 def site_build(key, v):
     """(baytlar, fayl nomi) — saytdagi ish uchun."""
+    if v.get("fmt") == "bot":
+        v = dict(v, fmt="pdf")           # saytda botda yechish yo'q
     blob, name, _d = build_ex(key, v)
     return blob, name
 
