@@ -559,6 +559,65 @@ _svc("otatushun", "👨‍👩‍👧 Ota-onalar: mavzuni bolaga tushuntirish", 
      "Farzandingizga mavzuni uyda oson tushuntirish qo'llanmasi: qadamlar, o'yin va mashqlar, odatiy xatolar.",
      _STD + [_TOPIC, ("lang",)], lambda v: _env("XIZMAT_OTATUSHUN", 3000), timeout=420, wait="1–3 daqiqa")
 
+# ---- 8-13 g'oyalar
+_svc("kalendar", "🗓 Kalendar-tematik reja", "oqituvchi", "Kalendar-tematik reja",
+     "Yillik kalendar-tematik reja jadvali: mavzular, soatlar, sana/chorak, jihozlar va izoh.",
+     _STD_T + [("c", "hours", "⏱ Haftada necha soat?", [("1 soat", "1"), ("2 soat", "2"), ("3 soat", "3"), ("4 soat", "4"), ("5 soat", "5"), ("6 soat", "6")]),
+               ("lang",)],
+     lambda v: _env("XIZMAT_KALENDAR", 5000), timeout=900, wait="3–6 daqiqa")
+_svc("sorov", "📊 So'rovnoma (anketa)", "oqituvchi", "So'rovnoma",
+     "Tayyor anketa va natijalarni tahlil qilish jadvali: o'quvchilar yoki ota-onalar uchun.",
+     [("c", "tur", "📊 Kim uchun anketa?", [("O'quvchilar uchun", "oquvchi"), ("Ota-onalar uchun", "otaona"), ("O'qituvchilar uchun", "oqituvchi")]),
+      ("c", "sinf", "🏫 Nechanchi sinf?", SIN_T),
+      ("t", "topic", "📌 Anketa <b>mavzusi</b>. Masalan: <i>O'qishga munosabat</i>, <i>Maktab ovqatlanishi</i>, <i>Uy vazifasi yuklamasi</i>", 3, 250), ("lang",)],
+     lambda v: _env("XIZMAT_SOROV", 3000), timeout=420, wait="1–3 daqiqa")
+_svc("tarbiya", "👨‍👩‍👧 Ota-onalar: tarbiyaviy qo'llanma", "maktab", "Tarbiyaviy qo'llanma",
+     "Ota-onalar uchun qisqa amaliy qo'llanma: telefon va ekran vaqti, uy vazifasi, o'smirlik davri, stress va boshqa mavzular.",
+     [("c", "mavzu", "📌 Mavzuni tanlang:", [("Telefon va ekran vaqti", "tel"),
+                                            ("Dars qilish odati", "dars"),
+                                            ("O'smirlik davri", "osmir"),
+                                            ("Imtihon stressi", "stress"),
+                                            ("Kitob o'qish", "kitob")]),
+      ("c", "sinf", "🏫 Farzandingiz nechanchi sinfda?", SIN_T), ("lang",)],
+     lambda v: _env("XIZMAT_TARBIYA", 2000), timeout=420, wait="1–3 daqiqa")
+_svc("hujjat", "📄 Hujjat shablonlari", "maktab", "Hujjat",
+     "Maktabga oid tayyor hujjatlar: ariza, tushuntirish xati, ruxsat so'rash va boshqalar (chop etishga tayyor).",
+     [("c", "tur", "📄 Qaysi hujjat?", [("Ruxsat so'rab ariza (kasallik/oilaviy)", "ruxsat"),
+                                       ("Tushuntirish xati", "tushun"),
+                                       ("Boshqa sinfga/maktabga o'tish", "otish"),
+                                       ("Ota-ona roziligi", "rozilik"),
+                                       ("Ma'lumotnoma so'rash", "malumot")]),
+      ("t", "topic", "✍️ <b>Ma'lumotlarni</b> yozing: kim (F.I.Sh., sinf), qaysi maktab, sana/sabab. Bo'lmagan joyni bo'sh qoldiramiz.", 10, 800), ("lang",)],
+     lambda v: _env("XIZMAT_HUJJAT", 2000), also=("oqituvchi",), timeout=300, wait="1–2 daqiqa")
+_svc("sinftest", "🔗 Sinf uchun test (havola bilan)", "oqituvchi", "Sinf testi",
+     "Test tuzing va havolani sinfga yuboring: o'quvchilar botda yechadi, natijalar sizga keladi (ro'yxat va reyting).",
+     _STD_T + [("t", "topic", "📌 <b>Mavzu(lar)ni</b> yozing (bir nechta bo'lsa, vergul bilan).", 3, 400),
+               ("c", "n", "🔢 Nechta savol?", [("10 ta", "10"), ("15 ta", "15"), ("20 ta", "20")]),
+               ("c", "level", "📈 Qiyinlik:", LEVEL3), ("c", "lang", "🌐 Test tili:", LANG2)],
+     lambda v: {"10": _env("XIZMAT_SINFTEST_10", 3000), "15": _env("XIZMAT_SINFTEST_15", 4000), "20": _env("XIZMAT_SINFTEST_20", 5000)}.get(v.get("n"), 3000),
+     timeout=900, wait="2–5 daqiqa", botonly=True)
+_svc("hisobot", "📈 Natijalarim (hisobot)", "maktab", "Natijalar hisoboti",
+     "Botdagi testlardagi natijalaringiz hisoboti: qaysi fan va mavzuda kuchli, nimani takrorlash kerak. Ota-onaga ko'rsatish uchun qulay. Bepul.",
+     [("c", "davr", "📅 Qaysi davr?", [("Oxirgi 7 kun", "7"), ("Oxirgi 30 kun", "30")])],
+     lambda v: 0, timeout=120, wait="1 daqiqa", botonly=True)
+
+# ------------------------------------------------------------------ kalendar-tematik reja va hujjat shablonlari
+_svc("kalendar", "🗓 Kalendar-tematik reja", "oqituvchi", "Kalendar-tematik reja",
+     "Fan, sinf va haftalik soat bo'yicha kalendar-tematik reja jadvali (mavzu, soat, dars turi, sana ustuni). Chorak yoki butun yil.",
+     _STD_T + [("c", "soat", "⏱ Haftada necha soat?", [("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5")]),
+               ("c", "davr", "📅 Qaysi davr?", [("1-chorak", "1"), ("2-chorak", "2"), ("3-chorak", "3"), ("4-chorak", "4"), ("Butun yil", "all")]),
+               ("lang",)],
+     lambda v: _env("XIZMAT_KALENDAR_YIL", 8000) if v.get("davr") == "all" else _env("XIZMAT_KALENDAR", 3000),
+     timeout=1500, wait="2–8 daqiqa")
+_svc("hujjat", "📄 Hujjat shablonlari", "qoshimcha", "Hujjat",
+     "Ariza, tushuntirish xati, ma'lumotnoma, ishonchnoma, tavsifnoma va xizmat xati: rasmiy shaklda, chop etishga tayyor.",
+     [("c", "tur", "📄 Qaysi hujjat?", [("Ariza", "ariza"), ("Tushuntirish xati", "tushuntirish"), ("Ma'lumotnoma", "malumotnoma"),
+                                       ("Ishonchnoma", "ishonchnoma"), ("Tavsifnoma", "tavsifnoma"), ("Xizmat xati", "xat")]),
+      ("t", "topic", "✍️ <b>Ma'lumotlarni</b> yozing: kim (ism-familiya, lavozim), kimga, nima haqida, sana va boshqa tafsilotlar. "
+       "Yozilmagan joy ____ bo'lib qoladi.", 10, 1500),
+      ("c", "lang", "🌐 Til:", LANG2)],
+     lambda v: _env("XIZMAT_HUJJAT", 2000), timeout=300, wait="1–2 daqiqa")
+
 def _in_group(s, g):
     return s["group"] == g or g in s.get("also", ())
 
@@ -1243,6 +1302,9 @@ def _table(doc, head, rows, widths_cm=None, size=12):
         for c in row.cells:
             c.paragraphs[0].paragraph_format.line_spacing = 1.0
     if widths_cm:
+        t.autofit = False
+        for i, w in enumerate(widths_cm):
+            t.columns[i].width = Cm(w)
         for row in t.rows:
             for i, w in enumerate(widths_cm):
                 row.cells[i].width = Cm(w)
@@ -1924,7 +1986,8 @@ def _topics_ctx(v):
 def gen_mavzutest(v):
     n = int(v["n"])
     qs = gen_questions(v["fan"], n, v.get("level", "orta"), v.get("lang", "uz"), [], chunk=15, ctx=_topics_ctx(v))
-    return {"sections": [{"name": v["topic"][:80], "ball": None, "qs": qs}], "mode": "mashq", "level": v.get("level", "orta")}
+    return {"sections": [{"name": v["topic"][:80], "ball": None, "qs": qs}], "mode": "mashq", "level": v.get("level", "orta"),
+            "meta": {"fan": v.get("fan"), "sinf": v.get("sinf"), "topic": v.get("topic")}}
 
 
 def doc_mavzutest(d, v):
@@ -2526,6 +2589,208 @@ def _fit_pages(key, v, data, mk, target, extra_pages=0):
     return blob
 
 
+# ------------------------------------------------------------------ 8-13 g'oyalar
+@_sec("kalendar", 7000, 0.3)
+def _p_kalendar(v):
+    return ("%s uchun YILLIK KALENDAR-TEMATIK REJA tuz (O'zbekiston maktab dasturiga mos, 34 o'quv haftasi, haftada %s soat).\n"
+            "Bitta katta jadval: № | Mavzu | Soat | Chorak va taxminiy sana (oy) | Jihoz/Izoh. Mavzular dastur mantiqida ketma-ket, "
+            "jami soatlar haftalik soat x 34 ga yaqin bo'lsin; oxirida takrorlash, nazorat ishlari va jami soat qatori. "
+            "Jadval 'tbl' maydonida, sarlavha qatori bilan, boshqa matn qisqa (maqsad, izoh)." % (_sch_ctx(v), v["hours"]))
+
+
+@_sec("sorov", 4500)
+def _p_sorov(v):
+    kim = {"oquvchi": "o'quvchilar", "otaona": "ota-onalar", "oqituvchi": "o'qituvchilar"}[v["tur"]]
+    return ("%s-sinf %s uchun SO'ROVNOMA (anketa) tuz. Mavzu: %s.\n"
+            "Bo'limlar: Anketa (kirish matni, 10-12 ta savol: yopiq savollar variantlari bilan 'li' ro'yxatida, 2 ta ochiq savol; anonimlik haqida eslatma); "
+            "Natijalarni qayd qilish jadvali (savol | variantlar bo'yicha javoblar soni, bo'sh katakli jadval); Natijani tahlil qilish yo'riqnomasi "
+            "(foiz hisoblash, xulosa yozish, qaror qabul qilish); Xulosa yozish namunasi." % (v["sinf"], kim, v["topic"]))
+
+
+@_sec("tarbiya", 4000)
+def _p_tarbiya(v):
+    mv = {"tel": "Bolaning telefon va ekran vaqtini boshqarish", "dars": "Bolada dars qilish odatini shakllantirish",
+          "osmir": "O'smir bola bilan muloqot qilish", "stress": "Imtihon oldidan bolaning stressini kamaytirish",
+          "kitob": "Bolada kitob o'qishga qiziqish uyg'otish"}.get(v["mavzu"], v["mavzu"])
+    return ("Ota-onalar uchun qisqa amaliy qo'llanma: %s. Farzand %s-sinfda.\n"
+            "Bo'limlar: Muammoning mohiyati (2-3 gap); Nima uchun bunday bo'ladi; 7-8 ta aniq amaliy maslahat ('qilish kerak' va 'qilmaslik kerak'); "
+            "Uyda sinab ko'riladigan 3 ta mashq yoki qoida; Qachon mutaxassisga (psixolog, o'qituvchi) murojaat qilish kerak. "
+            "Mehribon, hurmatli ohang, ilmiy asosli, soddalashtirilgan." % (mv, v["sinf"]))
+
+
+@_sec("hujjat", 2500, 0.2)
+def _p_hujjat(v):
+    tur = {"ruxsat": "dars qoldirish uchun ruxsat so'rab maktab direktoriga ariza", "tushun": "dars qoldirgan o'quvchi uchun tushuntirish xati",
+           "otish": "boshqa sinfga yoki maktabga o'tish uchun ariza", "rozilik": "o'quvchining maktab tadbiri yoki sayohatida qatnashishiga ota-ona rozilik xati",
+           "malumot": "o'quv joyidan ma'lumotnoma berish haqida ariza"}.get(v["tur"], v["tur"])
+    return ("O'zbekiston maktabi uchun rasmiy hujjat yoz: %s.\nBerilgan ma'lumot: %s\n"
+            "Hujjat to'g'ri rasmiy shaklda: yuqori o'ng burchakda kimga va kimdan ('Maktab direktori ________ ga'), hujjat nomi o'rtada, matn, "
+            "sana va imzo uchun joy. Berilmagan ism, sana, raqam va faktlarni uydirma: o'rniga ____ qoldir. Qisqa va aniq. "
+            "Bo'limlar: bitta bo'lim, 'p' ro'yxatida hujjatning har bir qatori/abzatsi tartib bilan." % (v["tur"], v["topic"]))
+
+
+def gen_sinftest(v):
+    d = gen_mavzutest(dict(v, fmt="bot"))
+    d["meta"] = {"fan": v.get("fan"), "sinf": v.get("sinf"), "topic": v.get("topic")}
+    return d
+
+
+def gen_hisobot(v):
+    import maktab_db
+    days = int(v.get("davr") or 7)
+    rows = maktab_db.history(int(v.get("_uid") or 0), days)
+    if not rows:
+        raise ValueError("Bu davrda botda yechilgan test topilmadi. Avval «🧪 Mavzu testlari» da «Botda yechish» orqali test yeching.")
+    by = {}
+    for ts, fan, topic, ok, tot in rows:
+        k = (fan, topic)
+        a = by.setdefault(k, [0, 0, 0])
+        a[0] += 1
+        a[1] += ok
+        a[2] += tot
+    items = [(SCH_SUBJ.get(f, f) or "—", t, n, ok, tot, round(ok * 100 / max(1, tot))) for (f, t), (n, ok, tot) in by.items()]
+    return {"days": days, "items": items, "n": len(rows), "ok": sum(r[3] for r in rows), "tot": sum(r[4] for r in rows)}
+
+
+def doc_hisobot(d, v):
+    from docx.shared import Pt
+    doc = _new_doc()
+    doc.styles["Normal"].font.size = Pt(12)
+    pr = round(d["ok"] * 100 / max(1, d["tot"]))
+    _title(doc, "Natijalar hisoboti (oxirgi %d kun)" % d["days"], 15)
+    _para(doc, "Yechilgan testlar: %d. To'g'ri javoblar: %d / %d (%d%%)." % (d["n"], d["ok"], d["tot"], pr), indent=False)
+    _head(doc, "Fan va mavzular bo'yicha")
+    _table(doc, ["Fan", "Mavzu", "Testlar", "To'g'ri", "Foiz"],
+           [[f, t, str(n), "%d / %d" % (ok, tot), "%d%%" % p] for f, t, n, ok, tot, p in sorted(d["items"], key=lambda x: -x[5])], size=10.5)
+    strong = [x for x in d["items"] if x[5] >= 80]
+    weak = [x for x in d["items"] if x[5] < 60]
+    mid = [x for x in d["items"] if 60 <= x[5] < 80]
+    doc.add_paragraph()
+    if strong:
+        _head(doc, "Kuchli tomonlari")
+        _items(doc, ["%s: %s (%d%%)" % (x[0], x[1], x[5]) for x in strong], numbered=False)
+    if mid:
+        _head(doc, "Yaxshi, lekin mustahkamlash kerak")
+        _items(doc, ["%s: %s (%d%%)" % (x[0], x[1], x[5]) for x in mid], numbered=False)
+    if weak:
+        _head(doc, "Takrorlash kerak")
+        _items(doc, ["%s: %s (%d%%) — mavzuni darslikdan qayta o'qib, yana test yeching" % (x[0], x[1], x[5]) for x in weak], numbered=False)
+    _head(doc, "Tavsiya")
+    _para(doc, "Haftada kamida 3 marta 15–20 daqiqa test yechish natijani tezda oshiradi. Avval zaif mavzularni takrorlang, so'ng yangi mavzuga o'ting.",
+          indent=False)
+    return _save(doc, "Natijalar hisoboti")
+
+
+
+KT_WEEKS = {"1": 8, "2": 8, "3": 10, "4": 8}
+KT_TYPES = "Yangi bilim, Mustahkamlash, Takrorlash, Amaliy ish, Nazorat ishi, Test, Seminar, Ijodiy ish"
+
+
+def gen_kalendar(v):
+    soat = int(v["soat"])
+    qs = list(KT_WEEKS) if v["davr"] == "all" else [v["davr"]]
+    rows = []
+    for q in qs:
+        n = KT_WEEKS[q] * soat
+        prev = "; ".join(r[1][:40] for r in rows[-6:])
+        p = ("%s uchun KALENDAR-TEMATIK REJA tuz: %s-chorak, jami %d ta dars (har dars 1 soat). Haftada %d soat. %s\n"
+             "Mavzular O'zbekiston umumta'lim maktablari dasturiga mos, mantiqiy ketma-ketlikda, har bo'lim oxirida takrorlash/nazorat ishi. "
+             "Har dars: 'm' (mavzu nomi), 't' (dars turi: %s).%s\n%s%s"
+             "JSON: {\"r\":[{\"m\":\"mavzu\",\"t\":\"dars turi\"}]} — aynan %d ta qator."
+             % (_sch_ctx(v), q, n, soat, "Oldingi chorak oxiri: " + prev if prev else "", KT_TYPES, "", LANG_TXT.get(v["lang"], LANG_TXT["uz"]), COMMON, n))
+        d = _call(p, min(7000, 800 + n * 60), temperature=0.3)
+        got = [(_str(x.get("m")), _str(x.get("t"), "Yangi bilim")) for x in _list(d.get("r")) if isinstance(x, dict) and _str(x.get("m"))]
+        if len(got) < int(n * 0.7):
+            raise ValueError("Reja to'liq tuzilmadi (%d/%d)" % (len(got), n))
+        got = (got + [("Takrorlash", "Takrorlash")] * n)[:n]
+        for m, t in got:
+            rows.append((q, m, t))
+    return {"rows": rows}
+
+
+def doc_kalendar(d, v):
+    from docx.enum.section import WD_ORIENT
+    from docx.shared import Cm, Pt
+    doc = _new_doc()
+    sec = doc.sections[0]
+    sec.orientation = WD_ORIENT.LANDSCAPE
+    sec.page_width, sec.page_height = Cm(29.7), Cm(21.0)
+    sec.left_margin = sec.right_margin = Cm(1.5)
+    sec.top_margin = sec.bottom_margin = Cm(1.5)
+    doc.styles["Normal"].font.size = Pt(11)
+    _title(doc, "Kalendar-tematik reja", 15)
+    _note(doc, "%s. Haftada %s soat. Tasdiqlayman: ____________   Sana: ____________" % (_sch_ctx(v), v["soat"]))
+    by = {}
+    for q, m, t in d["rows"]:
+        by.setdefault(q, []).append((m, t))
+    no = 0
+    for q, items in by.items():
+        _head(doc, "%s-chorak" % q)
+        rows = []
+        for m, t in items:
+            no += 1
+            rows.append([str(no), m, "1", t, "", ""])
+        _table(doc, ["№", "Mavzu", "Soat", "Dars turi", "Sana", "Izoh"], rows, widths_cm=[1.2, 11.0, 1.5, 4.0, 3.0, 4.5], size=10)
+        doc.add_paragraph()
+    _note(doc, "Reja tizim yordamchi sifatida tuzilgan: amaldagi o'quv dasturi va soatlar taqsimotiga moslab tekshiring.")
+    return _save(doc, "Kalendar tematik reja")
+
+
+HUJJAT_TUR = {
+    "ariza": "ARIZA (rasmiy ariza: kimga, kimdan, 'ARIZA' sarlavhasi, iltimos matni, ilova bo'lsa ro'yxati, sana va imzo)",
+    "tushuntirish": "TUSHUNTIRISH XATI (kimga, kimdan, sarlavha, sodir bo'lgan voqea va sabablar, sana va imzo)",
+    "malumotnoma": "MA'LUMOTNOMA (tashkilot nomi, 'MA'LUMOTNOMA', kimga berilgani, nima haqida tasdiqlanishi, qayerga taqdim etilishi, rahbar imzosi va muhr joyi)",
+    "ishonchnoma": "ISHONCHNOMA (ishonch bildiruvchi va ishonchli shaxs ma'lumotlari, vakolatlar ro'yxati, amal qilish muddati, sana va imzo)",
+    "tavsifnoma": "TAVSIFNOMA (shaxs ma'lumotlari, faoliyati, shaxsiy fazilatlari, tavsiya; rasmiy uslubda, imzo va sana)",
+    "xat": "XIZMAT XATI (rekvizitlar, kimga, mavzu, murojaat matni, hurmat bilan, imzo)",
+}
+
+
+def gen_hujjat(v):
+    p = ("Rasmiy hujjat yoz: %s. O'zbekiston davlat idoralari va tashkilotlari hujjat shakliga mos.\n"
+         "Foydalanuvchi ma'lumoti: %s\n"
+         "Berilmagan ma'lumotni (ism, sana, raqam, manzil) uydirma, o'rniga ________ qoldir. Qisqa va rasmiy uslub. %s%s"
+         "JSON: {\"head\":[\"o'ng yuqori burchak satrlari: Kimga..., Kimdan...\"],\"title\":\"ARIZA\",\"body\":[\"abzats\"],"
+         "\"extra\":[\"Ilova: ... kabi qo'shimcha satrlar\"],\"tail\":[\"Sana: ____\",\"Imzo: ____\"]}"
+         % (HUJJAT_TUR[v["tur"]], v["topic"], LANG_TXT.get(v["lang"], LANG_TXT["uz"]), COMMON))
+    d = _call(p, 2500, temperature=0.2)
+    if not _list(d.get("body")):
+        raise ValueError("Hujjat bo'sh chiqdi")
+    L = lambda k: [_str(x) for x in _list(d.get(k)) if _str(x)]
+    return {"head": L("head"), "title": _str(d.get("title"), SERVICES["hujjat"]["title"]).upper(), "body": L("body"), "extra": L("extra"), "tail": L("tail")}
+
+
+def doc_hujjat(d, v):
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Cm, Pt
+    doc = _new_doc()
+    doc.styles["Normal"].font.size = Pt(14)
+
+    def line(t, align, bold=False, indent=False, after=6):
+        p = doc.add_paragraph()
+        p.alignment = align
+        p.paragraph_format.space_after = Pt(after)
+        p.paragraph_format.line_spacing = 1.15
+        if indent:
+            p.paragraph_format.first_line_indent = Cm(1.25)
+        r = p.add_run(t)
+        r.bold = bold
+        return p
+    for t in d["head"]:
+        p = line(t, WD_ALIGN_PARAGRAPH.LEFT, after=0)
+        p.paragraph_format.left_indent = Cm(8.5)
+    doc.add_paragraph()
+    line(d["title"], WD_ALIGN_PARAGRAPH.CENTER, True, after=12)
+    for t in d["body"]:
+        line(t, WD_ALIGN_PARAGRAPH.JUSTIFY, indent=True, after=6)
+    for t in d["extra"]:
+        line(t, WD_ALIGN_PARAGRAPH.LEFT, after=2)
+    doc.add_paragraph()
+    for t in d["tail"]:
+        line(t, WD_ALIGN_PARAGRAPH.LEFT, after=2)
+    return _save(doc, d["title"])
+
+
 GEN = {"insho": (gen_insho, doc_insho), "asar": (gen_asar, doc_asar), "english": (gen_english, doc_english),
        "kalendar": (gen_kalendar, doc_kalendar), "maruza": (gen_maruza, doc_maruza), "dastur": (gen_dastur, doc_dastur),
        "amaliy": (gen_amaliy, doc_amaliy), "tezis": (gen_tezis, doc_tezis), "annot": (gen_annot, doc_annot), "unik": (gen_unik, doc_unik), "tarjima": (gen_tarjima, doc_tarjima),
@@ -2533,7 +2798,10 @@ GEN = {"insho": (gen_insho, doc_insho), "asar": (gen_asar, doc_asar), "english":
        "uyvazifa": (gen_uyvazifa, doc_uyvazifa), "xulosa": (gen_xulosa, doc_xulosa), "olimp": (gen_olimp, doc_olimp)}
 for _k in ("dars", "nazorat", "ochiqdars", "yigilish", "sinfhujjat", "attestatsiya", "otatushun", "ingtekshir"):
     GEN[_k] = (_gen_sec_wrap(_k), doc_sec)
-GEN.update({"mavzutest": (gen_mavzutest, doc_mavzutest), "otatest": (gen_otatest, doc_otatest), "referat_m": (_gen_sec_wrap("referat_m"), doc_referat_m),
+for _k in ("kalendar", "sorov", "tarbiya", "hujjat"):
+    GEN[_k] = (_gen_sec_wrap(_k), doc_sec)
+GEN.update({"sinftest": (gen_sinftest, doc_mavzutest), "hisobot": (gen_hisobot, doc_hisobot)})
+GEN.update({"kalendar": (gen_kalendar, doc_kalendar), "hujjat": (gen_hujjat, doc_hujjat), "mavzutest": (gen_mavzutest, doc_mavzutest), "otatest": (gen_otatest, doc_otatest), "referat_m": (_gen_sec_wrap("referat_m"), doc_referat_m),
             "taqdimot_m": (gen_taqdimot_m, doc_taqdimot_m), "krossvord": (gen_krossvord, doc_krossvord),
             "geometriya": (lambda v: gen_uyvazifa(dict(v, fan="gm")), doc_uyvazifa)})
 
@@ -2553,7 +2821,7 @@ def build_ex(key, v):
         v["fan"] = "gm"
     data = gen(v)
     lang = v.get("lang", "uz")
-    if key in ("english", "dtm", "dtmblok", "mavzutest", "otatest", "krossvord", "ingtekshir"):
+    if key in ("english", "dtm", "dtmblok", "mavzutest", "otatest", "krossvord", "ingtekshir", "sinftest"):
         data = _walk(data, _norm)
     elif key in ("tarjima",):
         data = _walk(data, _norm)
@@ -2565,7 +2833,7 @@ def build_ex(key, v):
             log.warning("Skript o'tkazish xatosi", exc_info=True)
     else:
         data = _walk(data, _norm)
-    if v.get("fmt") == "bot" and key in ("mavzutest", "otatest"):
+    if key == "sinftest" or (v.get("fmt") == "bot" and key in ("mavzutest", "otatest")):
         return None, None, data          # fayl kerak emas: test botning o'zida yechiladi
     if key in ("insho", "maruza", "referat_m"):
         try:
@@ -2673,7 +2941,7 @@ def _quiz_store(context, uid, data):
     now = time.time()
     for k in [k for k, x in store.items() if now - x["ts"] > QUIZ_TTL]:
         store.pop(k, None)
-    store[uid] = {"items": items, "i": 0, "ans": [], "ts": now, "mode": data.get("mode")}
+    store[uid] = {"items": items, "i": 0, "ans": [], "ts": now, "mode": data.get("mode"), "meta": data.get("meta") or {}, "class": data.get("class")}
     return len(items)
 
 
@@ -2741,10 +3009,71 @@ async def _quiz_cb(update, context, arg):
     if qz["i"] >= len(qz["items"]):
         res = _quiz_result(qz)
         (context.application.bot_data.get("xz_quiz") or {}).pop(uid, None)
+        ok_n = sum(1 for it, a in zip(qz["items"], qz["ans"]) if a == it["a"])
+        try:
+            import maktab_db
+            m = qz.get("meta") or {}
+            maktab_db.rec_result(uid, m.get("fan") or "", m.get("topic") or (qz["items"][0]["sec"] if qz["items"] else ""), ok_n, len(qz["items"]))
+            if qz.get("class"):
+                nm = update.effective_user.full_name or update.effective_user.username or str(uid)
+                maktab_db.class_add(qz["class"], uid, nm, ok_n, len(qz["items"]))
+                res += "\n\n📨 Natijangiz o'qituvchiga yuborildi."
+                ct = maktab_db.class_get(qz["class"])
+                if ct:
+                    try:
+                        await context.bot.send_message(ct["owner"], "📊 <b>%s</b>: %d / %d (%s)" % (html.escape(nm), ok_n, len(qz["items"]), html.escape(ct["title"][:40])),
+                                                       parse_mode=ParseMode.HTML)
+                    except Exception:  # noqa: BLE001
+                        pass
+        except Exception:  # noqa: BLE001
+            log.warning("Natija yozilmadi", exc_info=True)
         await q.message.edit_text(res, parse_mode=ParseMode.HTML)
         return
     kb = _ikb([[("A", "xz:q:A"), ("B", "xz:q:B"), ("C", "xz:q:C"), ("D", "xz:q:D")], [("⏹ Tugatish", "xz:q:stop")]])
     await q.message.edit_text(_quiz_text(qz), reply_markup=kb, parse_mode=ParseMode.HTML)
+
+
+# ------------------------------------------------------------------ sinf testi (havola orqali)
+async def _class_results(q, uid, code):
+    import maktab_db
+    ct = maktab_db.class_get(code)
+    if not ct or ct["owner"] != uid:
+        await q.message.reply_text("Bu test sizniki emas yoki topilmadi.")
+        return
+    rows = maktab_db.class_results(code)
+    if not rows:
+        await q.message.reply_text("Hali hech kim yechmagan. Havolani sinfga yuboring.")
+        return
+    tot = rows[0][2]
+    lines = ["📊 <b>%s</b>" % html.escape(ct["title"]), "Yechganlar: %d" % len(rows), ""]
+    for i, (nm, ok, t) in enumerate(rows, 1):
+        lines.append("%d. %s — <b>%d / %d</b> (%d%%)" % (i, html.escape(nm), ok, t, round(ok * 100 / max(1, t))))
+    avg = sum(r[1] for r in rows) / len(rows)
+    lines += ["", "O'rtacha: <b>%.1f / %d</b>" % (avg, tot)]
+    await q.message.reply_text("\n".join(lines)[:4000], parse_mode=ParseMode.HTML)
+
+
+async def class_start(update, context, code, set_role=None):
+    """t.me/bot?start=sinf_KOD — o'quvchi sinf testini boshlaydi."""
+    import maktab_db
+    msg = update.message
+    uid = update.effective_user.id
+    ct = maktab_db.class_get(code)
+    if not ct:
+        await msg.reply_text("❌ Test topilmadi yoki o'chirilgan. O'qituvchidan yangi havola so'rang.")
+        return False
+    if set_role:
+        set_role()
+    if maktab_db.class_done(code, uid) and uid != ct["owner"]:
+        await msg.reply_text("Siz bu testni allaqachon yechgansiz. Natijangiz o'qituvchiga yuborilgan.")
+        return True
+    data = {"sections": [{"name": ct["topic"][:80], "ball": None, "qs": ct["qs"]}], "mode": "mashq",
+            "meta": {"fan": ct["fan"], "sinf": ct["sinf"], "topic": ct["topic"]}, "class": code if uid != ct["owner"] else None}
+    n = _quiz_store(context, uid, data)
+    await msg.reply_text(
+        "📝 <b>%s</b>\n%d ta savol. Har savolga A/B/C/D tugmasi bilan javob bering. Natija o'qituvchiga yuboriladi.\nBoshlash 👇" % (html.escape(ct["title"]), n),
+        reply_markup=_ikb([[("▶️ Testni boshlash", "xz:q:go")]]), parse_mode=ParseMode.HTML)
+    return True
 
 
 # ------------------------------------------------------------------ blok test: javoblarni botda tekshirish
@@ -3018,6 +3347,9 @@ class Flow:
         if act[1] == "q":
             await _quiz_cb(update, context, act[2] if len(act) > 2 else "")
             raise ApplicationHandlerStop
+        if act[1] == "r":
+            await _class_results(q, update.effective_user.id, act[2] if len(act) > 2 else "")
+            raise ApplicationHandlerStop
         if act[1] == "b":
             secs, done = _blk_load(update.effective_user.id)
             if not secs or done:
@@ -3079,6 +3411,7 @@ class Flow:
                 return
             charged = True
         st["busy"] = True
+        st["v"]["_uid"] = uid
         if key == "dtmblok":
             st["v"]["_nokey"] = True
         await q.message.edit_text("⏳ Tayyorlanmoqda... %s. Natija shu yerga keladi." % SERVICES[key].get("wait", "1–3 daqiqa"))
@@ -3094,6 +3427,21 @@ class Flow:
             context.user_data.pop("xz", None)
             await q.message.reply_text("❌ Tayyorlab bo'lmadi%s. Qayta urinib ko'ring.\n%s"
                                        % (", pul balansga qaytarildi" if charged else "", str(exc)[:100]))
+            return
+        if blob is None and key == "sinftest":
+            import maktab_db
+            v = st["v"]
+            qs = [{"s": it["s"], "o": it["o"], "a": it["a"]} for sec in data["sections"] for it in sec["qs"]]
+            title = "%s, %s-sinf: %s" % (SCH_SUBJ.get(v.get("fan"), ""), v.get("sinf"), str(v.get("topic"))[:60])
+            code = maktab_db.class_new(uid, title, v.get("fan"), v.get("sinf"), v.get("topic"), qs)
+            link = "https://t.me/%s?start=sinf_%s" % (context.bot.username, code)
+            await context.bot.send_message(
+                update.effective_chat.id,
+                "✅ <b>Sinf testi tayyor</b> (%d ta savol)\n%s\n\nO'quvchilarga shu havolani yuboring:\n%s\n\n"
+                "O'quvchi havolani ochib, botda testni yechadi. Har o'quvchi tugatganda natijasi sizga keladi. "
+                "Umumiy natijani pastdagi tugma bilan ko'rasiz." % (len(qs), html.escape(title), link),
+                reply_markup=_ikb([[("📊 Natijalar", "xz:r:%s" % code)]]), parse_mode=ParseMode.HTML)
+            context.user_data.pop("xz", None)
             return
         if blob is None:                 # botda yechiladigan test
             n = _quiz_store(context, uid, data)
@@ -3175,6 +3523,8 @@ def site_schema():
     out = []
     flow = Flow({})
     for key, s in SERVICES.items():
+        if s.get("botonly"):
+            continue
         fields = []
         for step in s["steps"]:
             if step[0] == "t":
@@ -3183,7 +3533,7 @@ def site_schema():
                                "long": step[4] > 300 or key in ("tarjima", "unik", "annot")})
             elif step[0] == "c":
                 fields.append({"name": step[1], "type": "choice", "label": _plain_txt(step[2]).rstrip(":"),
-                               "options": [{"t": _plain_txt(t), "v": val} for t, val in step[3]]})
+                               "options": [{"t": _plain_txt(t), "v": val} for t, val in step[3] if val != "bot"]})
             else:
                 fields.append({"name": "lang", "type": "choice", "label": "Hujjat tili",
                                "options": [{"t": _plain_txt(LANGS[k]), "v": k} for k in ("uz", "ru", "uzc", "uzn")]})
