@@ -413,8 +413,9 @@ def bottom_menu(role=None):
     rows += [
         [KeyboardButton("🧰 Qo'shimcha xizmatlar")],
         [KeyboardButton("🌐 Sayt"), KeyboardButton("✍️ Talab va takliflar")],
-        [KeyboardButton(ROLE_LABEL)],
     ]
+    if _viewer_is_admin():                      # rolni faqat admin almashtiradi
+        rows.append([KeyboardButton(ROLE_LABEL)])
     return ReplyKeyboardMarkup(
         rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="Mavzuni yozing..."
     )
@@ -564,6 +565,8 @@ async def role_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _safe_answer(q)
     role = (q.data or "").split(":", 1)[-1]
     uid = update.effective_user.id
+    if roles.get(uid) and uid != _admin_id():      # rol bir marta tanlanadi
+        return
     if not roles.set_role(uid, role):
         return
     _CUR_UID.set(uid)
@@ -573,6 +576,26 @@ async def role_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:  # noqa: BLE001
         pass
     await q.message.reply_text(ROLE_HELLO[role], reply_markup=bottom_menu(role), parse_mode=ParseMode.HTML)
+
+
+async def rol_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Admin: /rol USER_ID [talaba|maktab|oqituvchi] — foydalanuvchi rolini ko'rish yoki o'zgartirish."""
+    if update.effective_user.id != _admin_id():
+        return
+    a = context.args or []
+    names = ", ".join(roles.ROLES)
+    if not a or not a[0].lstrip("-").isdigit():
+        c = roles.counts()
+        await update.message.reply_text("Ishlatish: /rol USER_ID [%s]\nHozir: %s" % (names, ", ".join("%s — %d" % (k, v) for k, v in c.items()) or "hali yo'q"))
+        return
+    uid = int(a[0])
+    if len(a) == 1:
+        await update.message.reply_text("%d: %s" % (uid, roles.get(uid) or "tanlanmagan"))
+        return
+    if roles.set_role(uid, a[1].lower()):
+        await update.message.reply_text("✅ %d roli: %s" % (uid, a[1].lower()))
+    else:
+        await update.message.reply_text("Noto'g'ri rol. Mumkin: %s" % names)
 
 
 # ---------------------------------------------------------------------------
@@ -624,6 +647,11 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
         return MENU
     _CUR_UID.set(user.id)
+    if _args and _args[0].startswith("sinf_"):
+        _had = roles.get(user.id)
+        _ok = await xizmat.class_start(update, context, _args[0][5:], None if _had else (lambda: roles.set_role(user.id, "maktab")))
+        if _ok:
+            return MENU
     if user.id == _admin_id() and not roles.get(user.id):
         await update.message.reply_text(HELLO, reply_markup=bottom_menu(), parse_mode=ParseMode.HTML)
     elif not roles.get(user.id):
@@ -639,7 +667,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             pass
 
     if user.id == _admin_id():
-        await update.message.reply_text("Admin: /tolovlar, /tasdiq USER_ID, /rad USER_ID, /balans USER_ID, /buyurtmalar, /hisobot (kun/kecha/hafta/oy/yil). O‘zingiz uchun ishlar bepul.")
+        await update.message.reply_text("Admin: /tolovlar, /tasdiq USER_ID, /rad USER_ID, /balans USER_ID, /buyurtmalar, /hisobot (kun/kecha/hafta/oy/yil), /rol USER_ID [talaba|maktab|oqituvchi]. O‘zingiz uchun ishlar bepul.")
     if claimed:
         await update.message.reply_text(
             "🔐 Siz <b>administrator</b> etib belgilandingiz.\n\n"
@@ -961,6 +989,9 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return MENU
 
     if action == "role":
+        if update.effective_user.id != _admin_id():
+            await update.message.reply_text("Rolni faqat administrator o'zgartira oladi.")
+            return MENU
         await update.message.reply_text(roles.ASK_TEXT, reply_markup=_role_kb(), parse_mode=ParseMode.HTML)
         return MENU
 
@@ -4750,6 +4781,7 @@ def main():
 
     app.add_handler(CallbackQueryHandler(pay_dispatch, pattern="^pay:"), group=-2)
     app.add_handler(CallbackQueryHandler(batch_delivery_cb, pattern="^bd:"), group=-2)
+    app.add_handler(CommandHandler("rol", rol_cmd))
     app.add_handler(CommandHandler(["balans", "narxlar", "tolovlar", "tasdiq", "rad", "buyurtmalar", "qaytar",
                                     "plus", "minus", "cheksiz", "cheksiz_ochir", "cheksizlar"],
                                    pay_dispatch), group=-2)
