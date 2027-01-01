@@ -323,6 +323,7 @@ BOTTOM_LABELS = {
     "🗜 Arxiv (ZIP)": "zip",
     "🔄 Fayl konvertor": "convert",
     "📋 Obyektivka": "obyektivka",
+    "🔵 🖼 Rasm 3x4": "rasm34",
     "📁 Mening ishlarim": "my",
     "📱 Ilova (Android)": "app",
     "🌐 Til / Язык / Language": "lang",
@@ -354,6 +355,7 @@ EXTRA_LABELS = (
     "🗜 Arxiv (ZIP)",
     "🔄 Fayl konvertor",
     "📋 Obyektivka",
+    "🔵 🖼 Rasm 3x4",
     "📁 Mening ishlarim",
     "📱 Ilova (Android)",
     "🌐 Til / Язык / Language",
@@ -1138,7 +1140,7 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return MENU
 
-    if action in ("konspekt", "orders", "convert", "testbank", "extract", "pdffont", "pdftools", "referal"):
+    if action in ("konspekt", "orders", "convert", "testbank", "extract", "pdffont", "pdftools", "referal", "rasm34"):
         return MENU                      # alohida modullar (konspekt.py / myfiles.py) qayta ishlaydi
 
     context.user_data.clear()
@@ -4618,6 +4620,15 @@ def main():
                 _m.install(application, {"labels": (set(BOTTOM_LABELS.keys()) | set(__import__("adminpanel").PANEL_BUTTONS) | {ADMIN_PANEL_LABEL}) - {_m.LABEL}})
             except Exception:  # noqa: BLE001
                 log.exception("%s ulab bo'lmadi", _mod)
+
+
+        try:
+            import rasm34
+            rasm34.install(application, {
+                "bottom_menu": bottom_menu, "payments": payments, "is_free": _is_free,
+                "labels": set(BOTTOM_LABELS.keys()) - {rasm34.LABEL}})
+        except Exception:  # noqa: BLE001
+            log.exception("Rasm 3x4 bo'limini ulab bo'lmadi")
 
         try:
             import adminpanel
