@@ -2236,6 +2236,19 @@ def _card_text(amount=None):
     return "\n".join(lines)
 
 
+async def _send_click_qr(message):
+    """Click QR kodi (web/click_qr.png bo'lsa) — karta bilan bir qatorda muqobil to'lov usuli."""
+    f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "click_qr.png")
+    if not os.path.isfile(f):
+        return
+    try:
+        with open(f, "rb") as fh:
+            await message.reply_photo(fh, caption="📲 Yoki Click ilovasida QR kodni skanerlab, summani kiriting va to'lang. "
+                                                  "Keyin chekni shu yerga yuboring.")
+    except Exception:  # noqa: BLE001
+        log.warning("Click QR yuborilmadi", exc_info=True)
+
+
 def _balance_text(uid):
     if _is_free(uid):
         return "\u267e <b>Sizda cheksiz foydalanish:</b> to'lov va kunlik limit yo'q."
@@ -2358,6 +2371,7 @@ async def pay_callback(update, context):
         await query.message.reply_text(
             "%s\n\nChekni (skrinshot yoki PDF) shu chatga yuboring." % _card_text(amount),
             parse_mode=ParseMode.HTML)
+        await _send_click_qr(query.message)
         return MENU
     return MENU
 
@@ -2395,6 +2409,7 @@ async def pay_receipt_gate(update, context):
         await msg.reply_text(
             "%s\n\nChekni (skrinshot yoki PDF) shu chatga yuboring." % _card_text(amount),
             parse_mode=ParseMode.HTML)
+        await _send_click_qr(msg)
         raise ApplicationHandlerStop
 
     file_id = kind = uniq = None

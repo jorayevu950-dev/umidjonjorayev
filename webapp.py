@@ -89,6 +89,7 @@ SECURITY = {
 _IMG = {"Cache-Control": "public, max-age=86400"}
 STATIC = {
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json", {"Cache-Control": "no-cache"}),
+    "/click_qr.png": ("click_qr.png", "image/png", {"Cache-Control": "public, max-age=3600"}),
     "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8", {"Cache-Control": "no-cache"}),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8", {"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"}),
     "/icons/icon-192.png": ("icons/icon-192.png", "image/png", _IMG),
