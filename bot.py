@@ -388,6 +388,8 @@ def _viewer_is_admin():
 
 def _cur_role():
     try:
+        if _viewer_is_admin():          # admin uchun rol yo'q: hamma bo'lim ochiq
+            return None
         return roles.get(int(_CUR_UID.get() or 0))
     except Exception:  # noqa: BLE001
         return None
@@ -395,6 +397,8 @@ def _cur_role():
 
 def bottom_menu(role=None):
     """Pastda doimiy turadigan tugmalar (rolga qarab). Admin uchun balans/to'lov o'rnida 🛠 Admin panel."""
+    if _viewer_is_admin():
+        role = None
     role = role or _cur_role()
     admin_all = role is None and _viewer_is_admin()        # admin rol tanlamagan bo'lsa — hamma bo'lim ko'rinadi
     role = role or "talaba"
@@ -414,8 +418,6 @@ def bottom_menu(role=None):
         [KeyboardButton("🧰 Qo'shimcha xizmatlar")],
         [KeyboardButton("🌐 Sayt"), KeyboardButton("✍️ Talab va takliflar")],
     ]
-    if _viewer_is_admin():                      # rolni faqat admin almashtiradi
-        rows.append([KeyboardButton(ROLE_LABEL)])
     return ReplyKeyboardMarkup(
         rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="Mavzuni yozing..."
     )
@@ -538,7 +540,8 @@ def main_menu(user_id=None):
 async def _menusync_reply(msg, uid, note):
     """Menyu o'zgarganda: roli tanlanmagan bo'lsa rol so'raladi, bo'lmasa yangi menyu yuboriladi."""
     r = roles.get(uid)
-    if not r and uid == _admin_id():
+    if uid == _admin_id():
+        _CUR_UID.set(uid)
         await msg.reply_text(note, reply_markup=bottom_menu(), parse_mode=ParseMode.HTML)
     elif not r:
         await msg.reply_text(roles.ASK_TEXT, reply_markup=_role_kb(), parse_mode=ParseMode.HTML)
@@ -565,7 +568,7 @@ async def role_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _safe_answer(q)
     role = (q.data or "").split(":", 1)[-1]
     uid = update.effective_user.id
-    if roles.get(uid) and uid != _admin_id():      # rol bir marta tanlanadi
+    if uid == _admin_id() or roles.get(uid):      # admin uchun rol yo'q; boshqalar bir marta tanlaydi
         return
     if not roles.set_role(uid, role):
         return
@@ -652,7 +655,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         _ok = await xizmat.class_start(update, context, _args[0][5:], None if _had else (lambda: roles.set_role(user.id, "maktab")))
         if _ok:
             return MENU
-    if user.id == _admin_id() and not roles.get(user.id):
+    if user.id == _admin_id():
         await update.message.reply_text(HELLO, reply_markup=bottom_menu(), parse_mode=ParseMode.HTML)
     elif not roles.get(user.id):
         await update.message.reply_text(roles.ASK_TEXT, reply_markup=_role_kb(), parse_mode=ParseMode.HTML)
@@ -989,10 +992,12 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return MENU
 
     if action == "role":
-        if update.effective_user.id != _admin_id():
+        # Eski klaviaturadagi tugma bosilsa: admin uchun rol yo'q, yangi menyu yuboriladi.
+        if update.effective_user.id == _admin_id():
+            _CUR_UID.set(update.effective_user.id)
+            await update.message.reply_text("Admin uchun rol kerak emas: hamma bo'lim ochiq.", reply_markup=bottom_menu())
+        else:
             await update.message.reply_text("Rolni faqat administrator o'zgartira oladi.")
-            return MENU
-        await update.message.reply_text(roles.ASK_TEXT, reply_markup=_role_kb(), parse_mode=ParseMode.HTML)
         return MENU
 
     if action == "xizmat":
