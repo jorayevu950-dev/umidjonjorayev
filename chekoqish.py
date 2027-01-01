@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Chekni tizim o'qib, kichik summalarni avtomatik tasdiqlaydi.
-Shartlar: summa so'ralgan summaga teng (yoki bank komissiyasi qadar ko'proq, standart +2%), <= CHEK_AVTO_LIMIT (standart 100 000), qabul qiluvchi karta bizniki,
+Shartlar: summa so'ralgan summaga teng (yoki bank komissiyasi qadar ko'proq, standart +2%), <= CHEK_AVTO_LIMIT (standart 50 000), qabul qiluvchi karta bizniki,
 chek yangi (36 soat ichida), holati muvaffaqiyatli, takrorlanmagan, tahrirlangan ko'rinmaydi.
 Aks holda hech narsa o'zgarmaydi - chek avvalgidek adminga tasdiqlashga qoladi."""
 import asyncio
@@ -18,8 +18,9 @@ import threading
 log = logging.getLogger("chekoqish")
 
 ENABLED = os.environ.get("CHEK_AVTO", "1") != "0"
-LIMIT = int(os.environ.get("CHEK_AVTO_LIMIT", "100000"))
+LIMIT = int(os.environ.get("CHEK_AVTO_LIMIT", "50000"))
 KOM_PCT = float(os.environ.get("CHEK_KOMISSIYA_FOIZ", "2"))   # bank komissiyasi uchun yo'l qo'yiladigan ortiqcha foiz
+QABUL_ISM = os.environ.get("CHEK_QABUL_ISM", "Jo'rayev Umidjon")   # Click QR cheklarida karta ko'rinmaydi: qabul qiluvchi ismi bo'yicha tekshiriladi
 MAX_AGE_H = float(os.environ.get("CHEK_AVTO_SOAT", "36"))
 _DB_LOCK = threading.Lock()
 TZ = datetime.timezone(datetime.timedelta(hours=5))
@@ -69,6 +70,19 @@ def _remember(keys, tid):
             con.commit()
         finally:
             con.close()
+
+
+def _norm_name(s):
+    s = str(s or "").lower()
+    for ch in "'`’ʻʼ‘´":
+        s = s.replace(ch, "")
+    return re.sub(r"[^a-zа-яё ]+", " ", s)
+
+
+def _name_ok(name):
+    need = [w for w in _norm_name(QABUL_ISM).split() if w]
+    have = _norm_name(name).split()
+    return bool(need) and all(w in have for w in need)
 
 
 def _digits(s):
@@ -168,8 +182,15 @@ def evaluate(data, amount, card, now=None):
     rc = _digits(data.get("recipient_card"))
     if not last4:
         why.append("bot kartasi sozlanmagan")
-    elif not rc or not (rc.endswith(last4) or last4 in rc):
-        why.append("qabul qiluvchi karta mos emas yoki ko'rinmadi")
+    elif rc:
+        if not (rc.endswith(last4) or last4 in rc):
+            why.append("qabul qiluvchi karta mos emas")
+    elif _name_ok(data.get("recipient_name")):
+        # Click QR cheki: karta ko'rinmaydi, qabul qiluvchi ismi mos; summa aniq teng bo'lishi shart
+        if got is not None and got != int(amount):
+            why.append("summa aniq mos emas (chekda %s, so'ralgan %s)" % (got, int(amount)))
+    else:
+        why.append("qabul qiluvchi karta yoki ism mos emas yoki ko'rinmadi")
     # sana
     dt = None
     try:
