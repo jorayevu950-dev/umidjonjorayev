@@ -445,6 +445,16 @@ def extra_menu(role=None):
     extra_svc = [x for x in xizmat.EXTRA_SVC_LABELS if x not in labels]
     pos = labels.index("📝 Savol va test") + 1 if "📝 Savol va test" in labels else len(labels)
     labels = labels[:pos] + extra_svc + labels[pos:]
+    # mantiqiy tartib: o'qish ishlari -> testlar -> matn va fayl xizmatlari -> hisob va sozlamalar
+    _S = xizmat.SERVICES
+    _lb = lambda k: _S[k]["label"] if k in _S else None
+    order = ["🔵 🎓 Kurs ishi / loyiha", "🔵 🧮 Misol yechish", "📝 Savol va test", "🧠 Tayyor testlar", "✍️ Qo'l konspekti",
+             _lb("tarjima"), _lb("unik"), _lb("excel"), _lb("chizma"), _lb("sxema"), _lb("kitob"), "📄 Fayl vositalari",
+             "📦 Buyurtmalarim", "🌐 Til / Язык / Language", "ℹ️ Yordam", "📱 Ilova (Android)", "⬅️ Orqaga"]
+    order = [x for x in order if x and x in labels]
+    labels = order + [x for x in labels if x not in order]
+    if "⬅️ Orqaga" in labels:
+        labels = [x for x in labels if x != "⬅️ Orqaga"] + ["⬅️ Orqaga"]
     labels = _role_extra_filter(labels, role)
     rows = []
     for i in range(0, len(labels), 2):
