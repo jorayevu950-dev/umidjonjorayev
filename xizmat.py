@@ -555,10 +555,39 @@ _svc("otatest", "👨‍👩‍👧 Ota-onalar: farzand bilimini tekshirish", "m
              ("c", "n", "🔢 Nechta savol?", [("10 ta", "10"), ("15 ta", "15")]), ("c", "fmt", "📎 Testni qanday olasiz?", FMT), ("lang",)],
      lambda v: {"10": _env("XIZMAT_OTATEST_10", 2000), "15": _env("XIZMAT_OTATEST_15", 3000)}.get(v.get("n"), 2000),
      timeout=900, wait="2–4 daqiqa", pdf_ok=True)
+DOC_FORM_KEYS = ("rezyume", "ariza", "tarjimai", "motiv", "tushuntirish", "tavsifnoma", "ishonchnoma")
 _svc("obyektivka", "🧾 Obyektivka (sayt formasi)", "sayt", "Obyektivka (ma'lumotnoma)",
      "Obyektivka Word (tahrirlash uchun) va PDF (chop etish uchun) shaklida. Ma'lumotlarni jadval-forma orqali kiritasiz, 3x4 rasm qo'shiladi.",
      [("t", "topic", "Obyektivka ma'lumotlari", 20, 14000)],
-     lambda v: _env("XIZMAT_OBYEKTIVKA", 0), timeout=180, wait="bir necha soniya", custom="oby")
+     lambda v: _env("XIZMAT_OBYEKTIVKA", 5000), timeout=180, wait="bir necha soniya", custom="oby")
+_svc("rezyume", "📄 Rezyume (CV)", "sayt", "Rezyume (CV)",
+     "Chiroyli rezyume: shaxsiy ma'lumot, ish tajribasi, ta'lim, ko'nikmalar, tillar. Rasm ixtiyoriy. Word va PDF.",
+     [("t", "topic", "Rezyume ma'lumotlari", 20, 20000)],
+     lambda v: _env("XIZMAT_REZYUME", 5000), timeout=180, wait="bir necha soniya", custom="form")
+_svc("ariza", "✉️ Ariza", "sayt", "Ariza",
+     "Rasmiy ariza: ishga qabul, ta'til, ishdan bo'shash, akademik ta'til, moddiy yordam yoki o'z matningiz. Word va PDF.",
+     [("t", "topic", "Ariza ma'lumotlari", 20, 20000)],
+     lambda v: _env("XIZMAT_ARIZA", 5000), timeout=180, wait="bir necha soniya", custom="form")
+_svc("tarjimai", "📝 Tarjimai hol", "sayt", "Tarjimai hol",
+     "Rasmiy tarjimai hol: tug'ilgan joy, ta'lim, mehnat faoliyati, oila. Word va PDF.",
+     [("t", "topic", "Tarjimai hol ma'lumotlari", 20, 20000)],
+     lambda v: _env("XIZMAT_TARJIMAI", 5000), timeout=180, wait="bir necha soniya", custom="form")
+_svc("motiv", "💌 Motivatsion xat", "sayt", "Motivatsion xat",
+     "Ishga yoki o'qishga topshirish uchun motivatsion xat: kimga, nima uchun, tajriba va kuchli tomonlaringiz. Word va PDF.",
+     [("t", "topic", "Motivatsion xat ma'lumotlari", 20, 20000)],
+     lambda v: _env("XIZMAT_MOTIV", 5000), timeout=180, wait="bir necha soniya", custom="form")
+_svc("tushuntirish", "🗒 Tushuntirish xati", "sayt", "Tushuntirish xati",
+     "Kechikish, qoldirilgan dars yoki boshqa holat bo'yicha rasmiy tushuntirish xati. Word va PDF.",
+     [("t", "topic", "Tushuntirish xati ma'lumotlari", 20, 20000)],
+     lambda v: _env("XIZMAT_TUSHUNTIRISH", 5000), timeout=180, wait="bir necha soniya", custom="form")
+_svc("tavsifnoma", "🏅 Tavsifnoma", "sayt", "Tavsifnoma",
+     "Ishchi yoki talabaga tavsifnoma (xarakteristika): sifatlari va yutuqlari. Word va PDF.",
+     [("t", "topic", "Tavsifnoma ma'lumotlari", 20, 20000)],
+     lambda v: _env("XIZMAT_TAVSIFNOMA", 5000), timeout=180, wait="bir necha soniya", custom="form")
+_svc("ishonchnoma", "📑 Ishonchnoma", "sayt", "Ishonchnoma",
+     "Oddiy yozma ishonchnoma: kim kimga nima qilishga ishonch bildiradi. Word va PDF.",
+     [("t", "topic", "Ishonchnoma ma'lumotlari", 20, 20000)],
+     lambda v: _env("XIZMAT_ISHONCHNOMA", 5000), timeout=180, wait="bir necha soniya", custom="form")
 _svc("otatushun", "👨‍👩‍👧 Ota-onalar: mavzuni bolaga tushuntirish", "maktab", "Ota-onalar uchun qo'llanma",
      "Farzandingizga mavzuni uyda oson tushuntirish qo'llanmasi: qadamlar, o'yin va mashqlar, odatiy xatolar.",
      _STD + [_TOPIC, ("lang",)], lambda v: _env("XIZMAT_OTATUSHUN", 3000), timeout=420, wait="1–3 daqiqa")
@@ -1389,6 +1418,22 @@ def _chunks(text, size=2500):
     if cur.strip():
         parts.append(cur)
     return parts
+
+
+def quick_translate(text, to):
+    """Saytdagi bepul «Perevodchik»: qisqa matnni tezda tarjima qiladi."""
+    text = (text or "").strip()
+    if len(text) < 2:
+        raise ValueError("Tarjima uchun matn yozing.")
+    if len(text) > 3500:
+        raise ValueError("Matn 3500 belgidan oshmasin. Uzunroq matn uchun «Tarjima» xizmatidan foydalaning.")
+    if to not in TO_NAME:
+        raise ValueError("Tilni tanlang.")
+    out = _tr_one(text, to)
+    if to in ("uzc", "uzn"):
+        import uzscript
+        out = uzscript.convert(out, to)
+    return out
 
 
 def _tr_one(chunk, to):
@@ -4092,6 +4137,16 @@ def site_clean(key, raw, file_bytes=None, file_name=""):
         else:
             val = str(raw.get("lang") or "uz")
             v["lang"] = val if val in LANGS else "uz"
+    if key in DOC_FORM_KEYS:
+        import doc_forms
+        d_ = doc_forms.parse(key, v.get("topic", ""))
+        v["jtitle"] = d_["_title"][:120]
+        if file_bytes and key == "rezyume":
+            if len(file_bytes) > 5 * 1024 * 1024:
+                raise ValueError("Rasm 5 MB dan oshmasin.")
+            if not (file_bytes[:3] == b"\xff\xd8\xff" or file_bytes[:8] == b"\x89PNG\r\n\x1a\n"):
+                raise ValueError("Rasm JPG yoki PNG bo'lsin.")
+            v["_photo"] = file_bytes
     if key == "obyektivka":
         m_ = re.search(r"(?im)^\s*F\.?I\.?SH\.?\s*:\s*(.+)$", v.get("topic", ""))
         fio = (m_.group(1).strip() if m_ else "")[:120]
@@ -4109,6 +4164,16 @@ def site_clean(key, raw, file_bytes=None, file_name=""):
 
 def site_build(key, v):
     """(baytlar, fayl nomi) — saytdagi ish uchun."""
+    if key in DOC_FORM_KEYS:
+        import doc_forms
+        d_ = doc_forms.parse(key, v.get("topic") or "")
+        blob, name = doc_forms.build(key, d_, v.get("_photo"))
+        try:
+            v["_pdf"] = _to_pdf(blob)
+            v["_pdfname"] = name[:-5] + ".pdf"
+        except Exception:  # noqa: BLE001
+            log.warning("Shakl hujjati PDF'ga o'tmadi", exc_info=True)
+        return blob, name
     if key == "obyektivka":
         import obyektivka
         data = obyektivka.parse(v.get("topic") or "")

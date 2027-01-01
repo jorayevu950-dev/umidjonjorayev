@@ -89,12 +89,28 @@ SECURITY = {
 _IMG = {"Cache-Control": "public, max-age=86400"}
 STATIC = {
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json", {"Cache-Control": "no-cache"}),
+    "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8", {"Cache-Control": "no-cache"}),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8", {"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"}),
     "/icons/icon-192.png": ("icons/icon-192.png", "image/png", _IMG),
     "/icons/icon-512.png": ("icons/icon-512.png", "image/png", _IMG),
     "/icons/maskable-512.png": ("icons/maskable-512.png", "image/png", _IMG),
     "/icons/apple-touch-icon.png": ("icons/apple-touch-icon.png", "image/png", _IMG),
 }
+
+
+# Namunalar: web/namuna/ ichidagi rasm va PDF fayllar avtomatik beriladi
+_NAMUNA_DIR = os.path.join(HERE, "web", "namuna")
+try:
+    for _fn in sorted(os.listdir(_NAMUNA_DIR)):
+        _ext = _fn.rsplit(".", 1)[-1].lower()
+        _mt = {"jpg": "image/jpeg", "png": "image/png", "pdf": "application/pdf"}.get(_ext)
+        if _mt and re.fullmatch(r"[A-Za-z0-9_-]+\.(jpg|png|pdf)", _fn):
+            STATIC["/namuna/" + _fn] = ("namuna/" + _fn, _mt, _IMG)
+except OSError:
+    pass
+
+
+_TR_HITS = {}
 
 
 class ApiError(Exception):
@@ -534,6 +550,27 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         except ValueError as exc:
             raise ApiError(409, str(exc))
         return 200, {"ok": True, "id": tid}
+
+    # ---- bepul perevodchik (qisqa matn), soatiga 25 ta so'rov
+    if path == "/translate" and method == "POST":
+        fn = CFG.get("translate_fn")
+        if not fn:
+            raise ApiError(503, "Perevodchik hozircha ishlamaydi")
+        b = jbody(limit=20000)
+        now = time.time()
+        hist = [t for t in _TR_HITS.get(tg, []) if now - t < 3600]
+        if len(hist) >= 25:
+            raise ApiError(429, "Soatiga 25 ta tarjima mumkin. Birozdan keyin urinib ko'ring.")
+        try:
+            out = fn(str(b.get("text") or ""), str(b.get("to") or ""))
+        except ValueError as exc:
+            raise ApiError(400, str(exc))
+        except Exception:  # noqa: BLE001
+            log.exception("Perevodchik xatosi")
+            raise ApiError(502, "Tarjima bo'lmadi. Birozdan keyin qayta urinib ko'ring.")
+        hist.append(now)
+        _TR_HITS[tg] = hist
+        return 200, {"text": out}
 
     # ---- botdagi barcha xizmatlar (xizmat.py) — forma sxemadan avtomatik quriladi
     if path in ("/xz/quote", "/xz/order") and method == "POST":

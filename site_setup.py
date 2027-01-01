@@ -573,12 +573,12 @@ def install(B, application):
         import xizmat
         cv, price = xizmat.site_clean(key, v or {}, raw, fname)
         out = {k: val for k, val in cv.items() if k not in ("_raw", "_photo", "_pdf")}
-        if raw and key != "obyektivka":
+        if raw and key not in ("obyektivka", "rezyume"):
             out["topic"] = "(fayl) " + (fname or "hujjat")[:120]
         return out, price
 
     import xizmat as _xz
-    webapp.CFG.update(xz_schema_fn=_xz.site_schema, xz_clean_fn=xz_clean, stats_fn=bot_stats)
+    webapp.CFG.update(translate_fn=_xz.quick_translate, xz_schema_fn=_xz.site_schema, xz_clean_fn=xz_clean, stats_fn=bot_stats)
     webapp.CFG.update(upload_fn=sitebridge.upload, topup_fn=site_topup, decide_fn=site_decide, payinfo_fn=pay_info, income_fn=income_summary)
 
     application.create_task(sitebridge.worker())
