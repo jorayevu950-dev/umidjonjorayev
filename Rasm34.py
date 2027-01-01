@@ -158,7 +158,7 @@ def _edit_image(img_bytes, gender, suit_en):
         "Even studio lighting, no shadows on the face, sharp focus. "
         "Head and shoulders portrait, facing the camera directly, neutral "
         "expression, vertical 3:4 composition. Photorealistic, high resolution.")
-    model = os.environ.get("RASM34_MODEL", "gemini-3.1-flash-lite-image")
+    model = os.environ.get("RASM34_MODEL", "gemini-2.5-flash-image")
     url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
            f"{model}:generateContent")
     payload = {"contents": [{"parts": [
@@ -280,5 +280,5 @@ def install(application, deps):
         allow_reentry=True,
         name="rasm34",
     )
-    application.add_handler(conv)
+    application.add_handler(conv, group=-1)  # asosiy suhbatdan oldin ishlashi shart
     log.info("rasm34 ulandi (kalit bor: %s)", bool(_api_key()))
