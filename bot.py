@@ -332,7 +332,7 @@ BOTTOM_LABELS = {
 import xizmat  # noqa: E402  (maktab va o'qituvchi xizmatlari)
 import roles  # noqa: E402
 ROLE_LABEL = "🔄 Rolni almashtirish"
-BOTTOM_LABELS.update({xizmat.MAKTAB_LABEL: "maktab", xizmat.OQ_LABEL: "oqituvchi", ROLE_LABEL: "role"})
+BOTTOM_LABELS.update({xizmat.MAKTAB_LABEL: "maktab", xizmat.OQ_LABEL: "oqituvchi", ROLE_LABEL: "role", xizmat.HUJ_LABEL: "hujjat"})
 BOTTOM_LABELS.update({_s["label"]: "xizmat" for _s in xizmat.SERVICES.values()})
 
 
@@ -340,11 +340,14 @@ BOTTOM_LABELS.update({_s["label"]: "xizmat" for _s in xizmat.SERVICES.values()})
 EXTRA_LABELS = (
     "🔵 🎓 Kurs ishi / loyiha",
     "🔵 🧮 Misol yechish",
-    "📦 Buyurtmalarim",
-    "🧠 Tayyor testlar",
     "📝 Savol va test",
     "✍️ Qo'l konspekti",
+    "🧠 Tayyor testlar",
     "📄 Fayl vositalari",
+    "📦 Buyurtmalarim",
+    "🌐 Til / Язык / Language",
+    "ℹ️ Yordam",
+    "📱 Ilova (Android)",
     "⬅️ Qo'shimcha xizmatlar",
     "🖼 Rasmdan matn",
     "🖼 Rasmdan PDF",
@@ -353,11 +356,6 @@ EXTRA_LABELS = (
     "📄 PDF vositalari",
     "🗜 Arxiv (ZIP)",
     "🔄 Fayl konvertor",
-    "📋 Obyektivka",
-    "📁 Mening ishlarim",
-    "📱 Ilova (Android)",
-    "🌐 Til / Язык / Language",
-    "ℹ️ Yordam",
     "⬅️ Orqaga",
 )
 
@@ -415,6 +413,7 @@ def bottom_menu(role=None):
     else:
         rows.append([KeyboardButton("🔵 📊 Prezentatsiya"), KeyboardButton("🔵 📝 Mustaqil ish")])
     rows += [
+        [KeyboardButton(xizmat.HUJ_LABEL), KeyboardButton(xizmat.PEREV_LABEL)],
         [KeyboardButton("🧰 Qo'shimcha xizmatlar")],
         [KeyboardButton("🌐 Sayt"), KeyboardButton("✍️ Talab va takliflar")],
     ]
@@ -428,7 +427,7 @@ def _role_extra_filter(labels, role):
     S = xizmat.SERVICES
     lab = lambda *ks: {S[k]["label"] for k in ks if k in S}
     if role == "maktab":
-        bad = {"🔵 🎓 Kurs ishi / loyiha", "📋 Obyektivka"} | lab("unik", "chizma", "sxema")
+        bad = {"🔵 🎓 Kurs ishi / loyiha"} | lab("unik", "chizma", "sxema")
         return [x for x in labels if x not in bad]
     if role == "oqituvchi":
         bad = {"🔵 🎓 Kurs ishi / loyiha", "🔵 🧮 Misol yechish", "✍️ Qo'l konspekti"} | lab("chizma", "sxema")
@@ -439,7 +438,9 @@ def _role_extra_filter(labels, role):
 def extra_menu(role=None):
     """🧰 Qo'shimcha xizmatlar pastki menyusi."""
     role = role or _cur_role()
-    labels = [lbl for lbl in EXTRA_LABELS if lbl in BOTTOM_LABELS and lbl not in FILE_LABELS and lbl != _BACK_EXTRA]
+    _apk = os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "optimus.apk"))
+    labels = [lbl for lbl in EXTRA_LABELS if lbl in BOTTOM_LABELS and lbl not in FILE_LABELS and lbl != _BACK_EXTRA
+              and lbl != "⬅️ Orqaga" and (_apk or lbl != "📱 Ilova (Android)")] + ["⬅️ Orqaga"]
     # xizmat.py dagi «qoshimcha» guruhi (Tarjima, Matnni qayta yozish ...) — «Savol va test» dan keyin
     extra_svc = [x for x in xizmat.EXTRA_SVC_LABELS if x not in labels]
     pos = labels.index("📝 Savol va test") + 1 if "📝 Savol va test" in labels else len(labels)
@@ -509,6 +510,8 @@ HELLO = (
     "🔵 <b>Mustaqil ish</b> — titul varaq va mundarija bilan .docx — pullik\n"
     "🎒 <b>Maktab o'quvchilari</b> — insho, asar tahlili, ingliz tili matni, misol yechish\n"
     "👩‍🏫 <b>O'qituvchilar</b> — kalendar-tematik reja, ma'ruza, fan dasturi, amaliy topshiriqlar, tezis, annotatsiya\n"
+    "📑 <b>Hujjatlar</b> — obyektivka, rezyume, ariza, tarjimai hol, motivatsion xat va boshqalar (Word + PDF)\n"
+    "🌐 <b>Perevodchik</b> — matnni zumda tarjima qilish (bepul)\n"
     "💳 <b>Balans va to'lov</b> — balansni ko'rish va hisobni to'ldirish\n"
     "🎁 <b>Do'st taklif qilish</b> — do'stingiz hisobini to'ldirsa, bonus olasiz\n"
     "🧰 <b>Qo'shimcha xizmatlar</b> — kurs ishi, misol yechish, buyurtmalarim, testlar, fayl vositalari va boshqalar\n\n"
@@ -989,6 +992,10 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reply_markup={"maktab": xizmat.maktab_menu, "oqituvchi": xizmat.oqituvchi_menu}[action](),
             parse_mode=ParseMode.HTML,
         )
+        return MENU
+
+    if action == "hujjat":
+        await update.message.reply_text(xizmat.hujjat_text(), reply_markup=xizmat.hujjat_menu(), parse_mode=ParseMode.HTML)
         return MENU
 
     if action == "role":
@@ -1692,8 +1699,23 @@ def _oby_role_kb(extra="⏭ Qarindoshlarni tugatish"):
     return InlineKeyboardMarkup(rows)
 
 
+def _oby_price():
+    try:
+        return int(os.environ.get("XIZMAT_OBYEKTIVKA") or 5000)
+    except ValueError:
+        return 5000
+
+
 async def oby_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """📋 Obyektivka — har bir maydonni bitta-bitta so'raydi."""
+    _uid = update.effective_user.id
+    _pr = _oby_price()
+    if _pr and not _is_free(_uid) and payments.get_balance(_uid) < _pr:
+        await update.message.reply_text(
+            "💳 Obyektivka narxi: <b>%s so'm</b>, balansingizda yetarli mablag' yo'q (%s so'm).\n"
+            "«💳 Balans va to'lov» orqali hisobni to'ldiring." % (_money(_pr), _money(payments.get_balance(_uid))),
+            parse_mode=ParseMode.HTML, reply_markup=bottom_menu())
+        return MENU
     context.user_data["oby"] = _oby_new()
     await update.message.reply_text(
         "📋 <b>Obyektivka (ma'lumotnoma)</b>\n\n"
@@ -1867,6 +1889,16 @@ async def oby_nophoto(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def _oby_build(message, context, photo):
     """Word + PDF tayyorlab yuboradi."""
     st = context.user_data.pop("oby", None) or _oby_new()
+    _uid = getattr(getattr(message, "chat", None), "id", 0) or 0
+    _pr = _oby_price()
+    _paid = False
+    if _pr and _uid and not _is_free(_uid):
+        if payments.get_balance(_uid) < _pr or not payments.take_balance(_uid, _pr, reason="xizmat:obyektivka"):
+            await message.reply_text(
+                "💳 Balans yetarli emas. Kerak: <b>%s so'm</b>. «💳 Balans va to'lov» orqali to'ldirib, "
+                "obyektivkani qaytadan boshlang." % _money(_pr), parse_mode=ParseMode.HTML, reply_markup=bottom_menu())
+            return MENU
+        _paid = True
     status = await message.reply_text("📋 Obyektivka tayyorlanmoqda...")
     text = "\n".join(
         list(st["lines"])
@@ -1880,10 +1912,13 @@ async def _oby_build(message, context, photo):
         )
     except Exception as exc:  # noqa: BLE001
         log.warning("Obyektivka xatosi: %s", exc)
-        await status.edit_text(
-            "❌ Fayl yasab bo'lmadi: " + str(exc)[:120] + "\n\n"
-            "python-docx o'rnatilganini tekshiring (1_BOSHLASH.bat)."
-        )
+        if _paid:
+            try:
+                payments.add_balance(_uid, _pr, "xizmat:refund")
+            except Exception:  # noqa: BLE001
+                log.warning("Obyektivka puli qaytarilmadi", exc_info=True)
+        await status.edit_text("❌ Obyektivka tayyorlanmadi%s. Birozdan keyin qayta urinib ko'ring."
+                               % (", pul balansga qaytarildi" if _paid else ""))
         return MENU
 
     safe = re.sub(r"[^A-Za-z0-9_'-]+", "_", data.get("fio") or "")[:40].strip("_")
@@ -4534,7 +4569,7 @@ def main():
             import menusync
             menusync.install(application, {
                 "menus": {"main": bottom_menu, "extra": extra_menu, "files": files_menu,
-                          "maktab": xizmat.maktab_menu, "oqituvchi": xizmat.oqituvchi_menu,
+                          "maktab": xizmat.maktab_menu, "oqituvchi": xizmat.oqituvchi_menu, "hujjat": xizmat.hujjat_menu,
                           "m_talaba": lambda: bottom_menu("talaba"), "m_maktab": lambda: bottom_menu("maktab"),
                           "m_oqituvchi": lambda: bottom_menu("oqituvchi"),
                           "x_maktab": lambda: extra_menu("maktab"), "x_oqituvchi": lambda: extra_menu("oqituvchi")},

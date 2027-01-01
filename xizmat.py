@@ -560,34 +560,135 @@ _svc("obyektivka", "🧾 Obyektivka (sayt formasi)", "sayt", "Obyektivka (ma'lum
      "Obyektivka Word (tahrirlash uchun) va PDF (chop etish uchun) shaklida. Ma'lumotlarni jadval-forma orqali kiritasiz, 3x4 rasm qo'shiladi.",
      [("t", "topic", "Obyektivka ma'lumotlari", 20, 14000)],
      lambda v: _env("XIZMAT_OBYEKTIVKA", 5000), timeout=180, wait="bir necha soniya", custom="oby")
-_svc("rezyume", "📄 Rezyume (CV)", "sayt", "Rezyume (CV)",
+_svc("rezyume", "🌐 Rezyume (sayt)", "sayt", "Rezyume (CV)",
      "Chiroyli rezyume: shaxsiy ma'lumot, ish tajribasi, ta'lim, ko'nikmalar, tillar. Rasm ixtiyoriy. Word va PDF.",
      [("t", "topic", "Rezyume ma'lumotlari", 20, 20000)],
      lambda v: _env("XIZMAT_REZYUME", 5000), timeout=180, wait="bir necha soniya", custom="form")
-_svc("ariza", "✉️ Ariza", "sayt", "Ariza",
+_svc("ariza", "🌐 Ariza (sayt)", "sayt", "Ariza",
      "Rasmiy ariza: ishga qabul, ta'til, ishdan bo'shash, akademik ta'til, moddiy yordam yoki o'z matningiz. Word va PDF.",
      [("t", "topic", "Ariza ma'lumotlari", 20, 20000)],
      lambda v: _env("XIZMAT_ARIZA", 5000), timeout=180, wait="bir necha soniya", custom="form")
-_svc("tarjimai", "📝 Tarjimai hol", "sayt", "Tarjimai hol",
+_svc("tarjimai", "🌐 Tarjimai hol (sayt)", "sayt", "Tarjimai hol",
      "Rasmiy tarjimai hol: tug'ilgan joy, ta'lim, mehnat faoliyati, oila. Word va PDF.",
      [("t", "topic", "Tarjimai hol ma'lumotlari", 20, 20000)],
      lambda v: _env("XIZMAT_TARJIMAI", 5000), timeout=180, wait="bir necha soniya", custom="form")
-_svc("motiv", "💌 Motivatsion xat", "sayt", "Motivatsion xat",
+_svc("motiv", "🌐 Motivatsion xat (sayt)", "sayt", "Motivatsion xat",
      "Ishga yoki o'qishga topshirish uchun motivatsion xat: kimga, nima uchun, tajriba va kuchli tomonlaringiz. Word va PDF.",
      [("t", "topic", "Motivatsion xat ma'lumotlari", 20, 20000)],
      lambda v: _env("XIZMAT_MOTIV", 5000), timeout=180, wait="bir necha soniya", custom="form")
-_svc("tushuntirish", "🗒 Tushuntirish xati", "sayt", "Tushuntirish xati",
+_svc("tushuntirish", "🌐 Tushuntirish xati (sayt)", "sayt", "Tushuntirish xati",
      "Kechikish, qoldirilgan dars yoki boshqa holat bo'yicha rasmiy tushuntirish xati. Word va PDF.",
      [("t", "topic", "Tushuntirish xati ma'lumotlari", 20, 20000)],
      lambda v: _env("XIZMAT_TUSHUNTIRISH", 5000), timeout=180, wait="bir necha soniya", custom="form")
-_svc("tavsifnoma", "🏅 Tavsifnoma", "sayt", "Tavsifnoma",
+_svc("tavsifnoma", "🌐 Tavsifnoma (sayt)", "sayt", "Tavsifnoma",
      "Ishchi yoki talabaga tavsifnoma (xarakteristika): sifatlari va yutuqlari. Word va PDF.",
      [("t", "topic", "Tavsifnoma ma'lumotlari", 20, 20000)],
      lambda v: _env("XIZMAT_TAVSIFNOMA", 5000), timeout=180, wait="bir necha soniya", custom="form")
-_svc("ishonchnoma", "📑 Ishonchnoma", "sayt", "Ishonchnoma",
+_svc("ishonchnoma", "🌐 Ishonchnoma (sayt)", "sayt", "Ishonchnoma",
      "Oddiy yozma ishonchnoma: kim kimga nima qilishga ishonch bildiradi. Word va PDF.",
      [("t", "topic", "Ishonchnoma ma'lumotlari", 20, 20000)],
      lambda v: _env("XIZMAT_ISHONCHNOMA", 5000), timeout=180, wait="bir necha soniya", custom="form")
+# ---- botdagi hujjat formalari (savol-javob shaklida, Word + PDF, narxi 5 000)
+class DocInputError(ValueError):
+    """Foydalanuvchi kiritgan ma'lumot yetarli emas: xabar o'zi ko'rsatiladi."""
+
+
+HUJ_LABEL = "📑 Hujjatlar (Word+PDF)"
+PEREV_LABEL = "🌐 Perevodchik (bepul)"
+_SK = "\n<code>-</code> yozsangiz, o'tkazib yuboriladi."
+_BOT_DOCS = {
+    "rezyume": ("📄 Rezyume (CV)", "Rezyume (CV)", "Chiroyli rezyume: shaxsiy ma'lumot, ish tajribasi, ta'lim, ko'nikmalar, tillar. Word va PDF.", [
+        ("fio", "👤 <b>F.I.Sh.</b> ni yozing.\nMasalan: <i>Karimov Aziz Bahodirovich</i>", 5, 120, "s"),
+        ("maqsad", "🎯 Qaysi <b>lavozimga</b> topshiryapsiz?\nMasalan: <i>Frontend dasturchi</i>" + _SK, 1, 120, "s"),
+        ("aloqa", "📞 <b>Telefon va/yoki e-pochta</b> (kamida bittasi)\nMasalan: <i>+998901234567, aziz@mail.com</i>", 5, 160, "aloqa"),
+        ("manzil", "🏠 <b>Yashash joyi</b>\nMasalan: <i>Toshkent shahri, Chilonzor tumani</i>" + _SK, 1, 160, "s"),
+        ("tugilgan", "🎂 <b>Tug'ilgan sana</b> (kun.oy.yil)" + _SK, 1, 40, "s"),
+        ("haqida", "✍️ Qisqacha <b>o'zingiz haqingizda</b> (2-3 gap)" + _SK, 1, 900, "s"),
+        ("work", "💼 <b>Ish tajribasi.</b> Har bir ish joyi alohida qatorda:\n<code>davr | tashkilot | lavozim | vazifalar (; bilan)</code>\n"
+                 "Masalan: <i>2021-hozir | Tech LLC | Dasturchi | Sayt yaratish; Xatolarni tuzatish</i>" + _SK, 1, 3000, "rows:davr,joy,lavozim,vazifa"),
+        ("edu", "🎓 <b>Ta'lim.</b> Har biri alohida qatorda:\n<code>yillar | o'quv yurti | yo'nalish</code>\n"
+                "Masalan: <i>2020-2024 | TATU | Dasturiy injiniring</i>" + _SK, 1, 2000, "rows:yil,joy,yonalish"),
+        ("skills", "🛠 <b>Ko'nikmalar</b> (vergul bilan)\nMasalan: <i>Python, Excel, Ingliz tili</i>" + _SK, 1, 600, "list"),
+        ("langs", "🌍 <b>Tillar.</b> Har biri alohida qatorda: <code>til | daraja</code>\nMasalan: <i>Ingliz tili | B2</i>" + _SK, 1, 500, "rows:til,daraja"),
+        ("extra", "➕ <b>Qo'shimcha ma'lumot</b> (har biri alohida qatorda)" + _SK, 1, 800, "list")]),
+    "ariza": ("✉️ Ariza", "Ariza", "Rasmiy ariza: ishga qabul, ta'til, ishdan bo'shash, akademik ta'til, moddiy yordam yoki o'z matningiz. Word va PDF.", [
+        ("kimga_lavozim", "🏢 <b>Kimga</b> (lavozim va tashkilot)\nMasalan: <i>Toshkent davlat transport universiteti rektori</i>", 3, 200, "s"),
+        ("kimga_fio", "👤 Rahbarning <b>F.I.Sh.</b> (masalan: <i>A.B. Aliyev</i>)" + _SK, 1, 100, "s"),
+        ("kimdan_fio", "✍️ <b>Sizning F.I.Sh.</b>\nMasalan: <i>Jorayev Navro'zbek Ikromovich</i>", 5, 120, "s"),
+        ("kimdan_info", "🎓 Lavozimingiz yoki guruhingiz\nMasalan: <i>Yurisprudensiya yo'nalishi 1-kurs talabasi</i>" + _SK, 1, 200, "s"),
+        ("tel", "📞 <b>Telefon</b>" + _SK, 1, 60, "s"),
+        ("tur", "📋 Ariza turi?", 0, 0, ("c", [("Ishga qabul", "ishga"), ("Mehnat ta'tili", "tatil"), ("Ishdan bo'shash", "ketish"),
+                                            ("Akademik ta'til", "akademik"), ("Moddiy yordam", "moddiy"), ("Boshqa", "boshqa")])),
+        ("tafsilot", "📝 <b>Tafsilot</b> (turiga qarab, bitta xabarda):\n"
+                     "• Ishga qabul: <code>lavozim | izoh</code>\n"
+                     "• Ta'til: <code>01.02.2027 | 14.02.2027 | izoh</code>\n"
+                     "• Ishdan bo'shash: <code>01.02.2027 | izoh</code>\n"
+                     "• Akademik ta'til: <code>01.02.2027 | 30.06.2027 | sabab</code>\n"
+                     "• Moddiy yordam: <code>sabab</code>\n"
+                     "• Boshqa: arizaning o'z matni\nIzoh bo'lmasa, faqat birinchi qismni yozing.", 2, 1500, "ariza")]),
+    "tarjimai": ("📝 Tarjimai hol", "Tarjimai hol", "Rasmiy tarjimai hol: tug'ilgan joy, ta'lim, mehnat faoliyati, oila. Word va PDF.", [
+        ("fio", "👤 <b>F.I.Sh.</b>\nMasalan: <i>Jorayev Navro'zbek Ikromovich</i>", 5, 120, "s"),
+        ("sana", "🎂 <b>Tug'ilgan sana</b> (kun.oy.yil)\nMasalan: <i>20.03.2007</i>", 8, 20, "s"),
+        ("joy", "📍 <b>Tug'ilgan joyi</b>\nMasalan: <i>Buxoro viloyati, Olot tumani</i>", 2, 160, "s"),
+        ("millat", "🏷 <b>Millati</b>" + _SK, 1, 40, "s"),
+        ("edu", "🎓 <b>O'qish joylari.</b> Har biri alohida qatorda:\n<code>yillar | o'quv yurti | yo'nalish</code>\n"
+                "Masalan: <i>2013-2024 | 26-maktab | </i>" + _SK, 1, 2000, "rows:yil,joy,yonalish"),
+        ("work", "💼 <b>Mehnat faoliyati.</b> Har biri alohida qatorda: <code>yillar | ish joyi va lavozimi</code>" + _SK, 1, 2000, "rows:davr,joy"),
+        ("ota", "👨 <b>Otasi</b> (ism, tug'ilgan yili, kasbi)" + _SK, 1, 300, "s"),
+        ("ona", "👩 <b>Onasi</b> (ism, tug'ilgan yili, kasbi)" + _SK, 1, 300, "s"),
+        ("oila", "👪 Turmush o'rtog'i, farzandlar, aka-uka, opa-singillar" + _SK, 1, 600, "s"),
+        ("manzil", "🏠 <b>Hozirgi yashash manzili</b>" + _SK, 1, 200, "s"),
+        ("qoshimcha", "➕ Qo'shimcha (mukofot, yutuq)" + _SK, 1, 600, "s")]),
+    "motiv": ("💌 Motivatsion xat", "Motivatsion xat", "Ishga yoki o'qishga topshirish uchun motivatsion xat. Word va PDF.", [
+        ("fio", "👤 <b>F.I.Sh.</b>", 5, 120, "s"),
+        ("aloqa", "📞 Telefon va/yoki e-pochta" + _SK, 1, 160, "aloqa"),
+        ("kimga", "🏢 <b>Kimga</b> (kompaniya yoki universitet)\nMasalan: <i>Tech Uz kompaniyasi HR bo'limi</i>", 3, 200, "s"),
+        ("maqsad", "🎯 Nimaga topshiryapsiz?\nMasalan: <i>Frontend dasturchi lavozimi</i>", 3, 160, "s"),
+        ("nega", "💭 Nima uchun aynan shu joy? (bir-ikki gap)", 20, 900, "s"),
+        ("tajriba", "📚 Tajriba va ta'lim" + _SK, 1, 900, "s"),
+        ("kuchli", "💪 Kuchli tomonlaringiz" + _SK, 1, 600, "s")]),
+    "tushuntirish": ("🗒 Tushuntirish xati", "Tushuntirish xati", "Kechikish, qoldirilgan dars yoki boshqa holat bo'yicha tushuntirish xati. Word va PDF.", [
+        ("kimga", "🏢 <b>Kimga</b> (lavozim va tashkilot)\nMasalan: <i>Fakultet dekani</i>", 3, 200, "s"),
+        ("kimga_fio", "👤 Rahbar F.I.Sh." + _SK, 1, 100, "s"),
+        ("fio", "✍️ <b>Sizning F.I.Sh.</b>", 5, 120, "s"),
+        ("info", "🎓 Lavozimingiz yoki guruhingiz" + _SK, 1, 200, "s"),
+        ("sana", "📅 Holat sanasi" + _SK, 1, 40, "s"),
+        ("voqea", "📝 <b>Nima bo'ldi?</b>", 10, 1200, "s"),
+        ("sabab", "❓ <b>Sababi</b>", 5, 800, "s"),
+        ("chora", "✅ Kelgusi chora" + _SK, 1, 400, "s")]),
+    "tavsifnoma": ("🏅 Tavsifnoma", "Tavsifnoma", "Ishchi yoki talabaga tavsifnoma (xarakteristika). Word va PDF.", [
+        ("fio", "👤 Kim haqida? <b>F.I.Sh.</b>", 5, 120, "s"),
+        ("yil", "🎂 Tug'ilgan yili (masalan: <i>2004</i>)" + _SK, 1, 10, "s"),
+        ("joy", "🏢 Ish yoki o'qish joyi va lavozimi (kursi)\nMasalan: <i>TATU 2-kurs talabasi</i>", 3, 200, "s"),
+        ("muddat", "⏳ Muddati" + _SK, 1, 120, "s"),
+        ("sifat", "💬 Shaxsiy va kasbiy sifatlari (bir-ikki gap)", 15, 900, "s"),
+        ("yutuq", "🏆 Yutuqlari" + _SK, 1, 700, "s"),
+        ("kimga", "📮 Qayerga taqdim etiladi" + _SK, 1, 200, "s"),
+        ("imzo", "✒️ Imzo qo'yuvchi lavozimi (masalan: <i>Fakultet dekani</i>)" + _SK, 1, 200, "s")]),
+    "ishonchnoma": ("📑 Ishonchnoma", "Ishonchnoma", "Oddiy yozma ishonchnoma. Word va PDF.", [
+        ("fio", "👤 <b>Ishonch bildiruvchi</b> F.I.Sh.", 5, 120, "s"),
+        ("fio_info", "ℹ️ Qo'shimcha ma'lumot (manzil va h.k.)" + _SK, 1, 200, "s"),
+        ("vakil", "🤝 <b>Ishonchli shaxs</b> F.I.Sh.", 5, 120, "s"),
+        ("vakil_info", "ℹ️ Ishonchli shaxs haqida (qarindoshligi va h.k.)" + _SK, 1, 200, "s"),
+        ("vakolat", "📝 <b>Nimaga vakolat beriladi?</b>\nMasalan: <i>mening nomimdan dekanatda hujjatlarimni olish va topshirish</i>", 10, 1200, "s"),
+        ("muddat", "⏳ Muddati (masalan: <i>6 oy</i>)" + _SK, 1, 80, "s"),
+        ("joy", "📍 Shahar" + _SK, 1, 120, "s")]),
+}
+BOT_DOC_KEYS = []
+for _rk, (_lab, _title, _about, _spec) in _BOT_DOCS.items():
+    _steps_ = []
+    for _f, _pr, _mn, _mx, _kind in _spec:
+        if isinstance(_kind, tuple):
+            _steps_.append(("c", _f, _pr, _kind[1]))
+        else:
+            _steps_.append(("t", _f, _pr, _mn, _mx))
+    _svc("b_" + _rk, _lab, "hujjat", _title, _about, _steps_,
+         (lambda _r: (lambda v: _env("XIZMAT_HUJJAT_" + _r.upper(), _env("XIZMAT_HUJJAT", 5000))))(_rk),
+         timeout=180, wait="bir necha soniya", botonly=True, also_pdf=True)
+    BOT_DOC_KEYS.append("b_" + _rk)
+_svc("perevod", PEREV_LABEL, "perevod", "Perevodchik",
+     "Qisqa matnni zumda tarjima qiladi: o'zbek, rus, ingliz. Bepul.", [("t", "topic", "Matn", 1, 3500)],
+     lambda v: 0, timeout=120, wait="bir necha soniya", botonly=True)
 _svc("otatushun", "👨‍👩‍👧 Ota-onalar: mavzuni bolaga tushuntirish", "maktab", "Ota-onalar uchun qo'llanma",
      "Farzandingizga mavzuni uyda oson tushuntirish qo'llanmasi: qadamlar, o'yin va mashqlar, odatiy xatolar.",
      _STD + [_TOPIC, ("lang",)], lambda v: _env("XIZMAT_OTATUSHUN", 3000), timeout=420, wait="1–3 daqiqa")
@@ -637,7 +738,7 @@ _svc("kalendar_m", "🗓 Kalendar-tematik reja (maktab)", "oqituvchi", "Kalendar
                ("lang",)],
      lambda v: _env("XIZMAT_KALENDARM_YIL", 8000) if v.get("davr") == "all" else _env("XIZMAT_KALENDARM", 3000),
      timeout=1500, wait="2–8 daqiqa")
-_svc("hujjat_r", "📄 Rasmiy hujjatlar (ariza, ishonchnoma...)", "qoshimcha", "Rasmiy hujjat",
+_svc("hujjat_r", "✍️ Boshqa hujjat (o'z matnim)", "hujjat", "Rasmiy hujjat",
      "Ariza, tushuntirish xati, ma'lumotnoma, ishonchnoma, tavsifnoma va xizmat xati: rasmiy shaklda, chop etishga tayyor.",
      [("c", "tur", "📄 Qaysi hujjat?", [("Ariza", "ariza"), ("Tushuntirish xati", "tushuntirish"), ("Ma'lumotnoma", "malumotnoma"),
                                        ("Ishonchnoma", "ishonchnoma"), ("Tavsifnoma", "tavsifnoma"), ("Xizmat xati", "xat")]),
@@ -1058,6 +1159,7 @@ MAKTAB_KEYS = [k for k, s in SERVICES.items() if _in_group(s, "maktab")]
 OTA_KEYS = [k for k, s in SERVICES.items() if _in_group(s, "otaona")]
 OQ_KEYS = [k for k, s in SERVICES.items() if _in_group(s, "oqituvchi")]
 EXTRA_KEYS = [k for k, s in SERVICES.items() if s["group"] == "qoshimcha"]
+HUJ_KEYS = [k for k, s in SERVICES.items() if s["group"] == "hujjat"]
 EXTRA_SVC_LABELS = [SERVICES[k]["label"] for k in EXTRA_KEYS]
 BY_LABEL = {s["label"]: k for k, s in SERVICES.items()}
 ALL_LABELS = [MAKTAB_LABEL, OQ_LABEL] + [s["label"] for s in SERVICES.values()]
@@ -1081,6 +1183,18 @@ def oqituvchi_menu():
     labels = [SERVICES[k]["label"] for k in OQ_KEYS] + [BACK_LABEL]
     return ReplyKeyboardMarkup(_kb_rows(labels), resize_keyboard=True, is_persistent=True,
                                input_field_placeholder="Xizmatni tanlang...")
+
+
+def hujjat_menu():
+    labels = ["📋 Obyektivka"] + [SERVICES[k]["label"] for k in HUJ_KEYS] + [BACK_LABEL]
+    return ReplyKeyboardMarkup(_kb_rows(labels), resize_keyboard=True, is_persistent=True,
+                               input_field_placeholder="Hujjatni tanlang...")
+
+
+def hujjat_text():
+    pr = _money(_env("XIZMAT_HUJJAT", 5000))
+    return ("📑 <b>Hujjatlar (Word + PDF)</b>\n\nSavollarga javob berasiz, tayyor hujjatni Word (tahrirlash uchun) va PDF (chop etish uchun) "
+            "ko'rinishida olasiz. Narxi: <b>%s so'm</b>.\n\nKerakli hujjatni tanlang 👇" % pr)
 
 
 def ota_menu():
@@ -3323,6 +3437,85 @@ def build(key, v):
     return blob, name
 
 
+def _dash(x):
+    x = str(x or "").strip()
+    return "" if x in ("-", "—", "–", ".") else x
+
+
+def _split_rows(text, keys):
+    out = []
+    for ln in str(text or "").split("\n"):
+        ln = ln.strip()
+        if not ln or ln in ("-", "—", "–"):
+            continue
+        parts = [x.strip() for x in ln.split("|")]
+        out.append({k: (parts[i] if i < len(parts) else "") for i, k in enumerate(keys)})
+    return out
+
+
+def gen_botdoc(key):
+    real = key[2:]
+
+    def gen(v):
+        import doc_forms
+        spec = _BOT_DOCS[real][3]
+        d = {}
+        for f, _pr, _mn, _mx, kind in spec:
+            raw = v.get(f, "")
+            if isinstance(kind, tuple):
+                d[f] = raw
+            elif kind == "s":
+                d[f] = _dash(raw)
+            elif kind == "aloqa":
+                txt = _dash(raw)
+                em = re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", txt)
+                d["email"] = em.group(0) if em else ""
+                tel = txt.replace(em.group(0), "") if em else txt
+                d["tel"] = tel.strip(" ,;")
+            elif kind == "list":
+                t = _dash(raw)
+                d[f] = [x.strip() for x in re.split(r"[\n,;]", t) if x.strip()] if t else []
+            elif kind.startswith("rows:"):
+                d[f] = _split_rows(raw, kind[5:].split(","))
+        if real == "ariza":
+            t = d["tur"]
+            parts = [x.strip() for x in str(v.get("tafsilot", "")).split("|")]
+            g = lambda i: parts[i] if i < len(parts) else ""
+            if t == "ishga":
+                d["lavozim"], d["sabab"] = g(0), g(1)
+            elif t == "tatil":
+                d["dan"], d["gacha"], d["sabab"] = g(0), g(1), g(2)
+            elif t == "ketish":
+                d["dan"], d["sabab"] = g(0), g(1)
+            elif t == "akademik":
+                d["dan"], d["gacha"], d["sabab"] = g(0), g(1), g(2)
+            elif t == "moddiy":
+                d["sabab"] = str(v.get("tafsilot", "")).strip()
+            else:
+                d["matn"] = str(v.get("tafsilot", "")).strip()
+        try:
+            parsed = doc_forms.parse(real, json.dumps(d, ensure_ascii=False))
+        except ValueError as exc:
+            raise DocInputError(str(exc))
+        return {"d": parsed}
+    return gen
+
+
+def mk_botdoc(key):
+    real = key[2:]
+
+    def mk(data, v):
+        import doc_forms
+        doc = doc_forms.BUILD[real](data["d"], None)
+        return _save(doc, data["d"].get("_title", ""))
+    return mk
+
+
+for _k in BOT_DOC_KEYS:
+    GEN[_k] = (gen_botdoc(_k), mk_botdoc(_k))
+GEN["perevod"] = (lambda v: {}, lambda d, v: b"")
+
+
 def build_ex(key, v):
     """(docx bayt, fayl nomi, tayyor ma'lumot)."""
     gen, mk = GEN[key]
@@ -3358,6 +3551,8 @@ def build_ex(key, v):
     if as_pdf:
         blob = _to_pdf(blob)
     base = v.get("topic") or SCH_SUBJ.get(v.get("fan") or "", v.get("fan")) or SERVICES[key]["title"]
+    if key in BOT_DOC_KEYS and isinstance(data, dict):
+        base = re.sub(r"^[^-]*-\s*", "", str(data["d"].get("_title") or "")) or base
     if key == "uyvazifa" and isinstance(data, dict):
         base = data.get("title") or base
     if key in ("unik", "tarjima"):
@@ -3409,6 +3604,16 @@ def _prompt(st):
     return "🌐 Hujjat tilini tanlang:", _ikb(rows)
 
 
+_FNAMES = {"fio": "F.I.Sh.", "maqsad": "Maqsad", "aloqa": "Aloqa", "manzil": "Manzil", "tugilgan": "Tug'ilgan sana", "haqida": "O'zi haqida",
+           "work": "Ish tajribasi", "edu": "Ta'lim", "skills": "Ko'nikmalar", "langs": "Tillar", "extra": "Qo'shimcha",
+           "kimga_lavozim": "Kimga", "kimga_fio": "Rahbar", "kimdan_fio": "Kimdan", "kimdan_info": "Lavozimi/guruhi", "tel": "Telefon",
+           "tafsilot": "Tafsilot", "sana": "Sana", "joy": "Joyi", "millat": "Millati", "ota": "Otasi", "ona": "Onasi", "oila": "Oila",
+           "qoshimcha": "Qo'shimcha", "kimga": "Kimga", "nega": "Nima uchun", "tajriba": "Tajriba", "kuchli": "Kuchli tomonlari",
+           "info": "Lavozimi/guruhi", "voqea": "Nima bo'ldi", "sabab": "Sababi", "chora": "Chora", "yil": "Tug'ilgan yili", "muddat": "Muddati",
+           "sifat": "Sifatlari", "yutuq": "Yutuqlari", "imzo": "Imzo qo'yuvchi", "fio_info": "Qo'shimcha", "vakil": "Ishonchli shaxs",
+           "vakil_info": "Ishonchli shaxs haqida", "vakolat": "Vakolat"}
+
+
 def _summary(st):
     key, v = st["svc"], st["v"]
     s = SERVICES[key]
@@ -3434,7 +3639,7 @@ def _summary(st):
             sv = lv.get(str(val), str(val)) if k == "fmt" else str(val)
             if len(sv) > 300:
                 sv = sv[:300] + "… (jami %d belgi)" % len(sv)
-            lines.append("%s: %s" % (names.get(k, k), html.escape(sv)))
+            lines.append("%s: %s" % (names.get(k) or _FNAMES.get(k, k), html.escape(sv)))
     if key == "tekshir":
         lines.append("Rasmlar: %d ta" % len(v.get("_imgs") or []))
     if key == "tarjima":
@@ -3756,6 +3961,14 @@ class Flow:
 
     async def start(self, update, context, key):
         s = SERVICES[key]
+        if key == "perevod":
+            context.user_data["pv"] = {"to": None}
+            await update.effective_message.reply_text(
+                "🌐 <b>Perevodchik</b> (bepul)\n\nQaysi tilga tarjima qilamiz? Manba tili o'zi aniqlanadi.",
+                reply_markup=_ikb([[("🇺🇿 O'zbekcha (lotin)", "xz:pv:uz"), ("🇺🇿 Ўзбекча (кирилл)", "xz:pv:uzc")],
+                                   [("🇷🇺 Русский", "xz:pv:ru"), ("🇬🇧 English", "xz:pv:en")]]),
+                parse_mode=ParseMode.HTML)
+            return
         context.user_data["xz"] = {"svc": key, "i": 0, "v": {}}
         text, kb = _prompt(context.user_data["xz"])
         base = ("%s <b>%s</b>\n%s\n💰 Narxi: <b>%s so'mdan</b> (tanlovga qarab)\n\n"
@@ -3776,8 +3989,19 @@ class Flow:
         text = (msg.text or "").strip() if msg else ""
         if text in BY_LABEL:
             context.user_data.pop("xz", None)
+            context.user_data.pop("pv", None)
             await self.start(update, context, BY_LABEL[text])
             raise ApplicationHandlerStop
+        pv = context.user_data.get("pv")
+        if pv and pv.get("to") and msg and msg.text:
+            if text.startswith("/") or text in self.H["labels"]():
+                context.user_data.pop("pv", None)
+                if text.split()[0].split("@")[0] == "/cancel":
+                    await msg.reply_text("Perevodchik yopildi.", reply_markup=self.H["bottom_menu"]())
+                    raise ApplicationHandlerStop
+            else:
+                await self._translate(msg, context, pv, text, update.effective_user.id)
+                raise ApplicationHandlerStop
         if context.user_data.get("xz_ans") and msg and msg.text:
             if text.startswith("/") or text in self.H["labels"]():
                 context.user_data.pop("xz_ans", None)
@@ -3865,6 +4089,31 @@ class Flow:
         await self._next(msg, st, context)
         raise ApplicationHandlerStop
 
+    async def _translate(self, msg, context, pv, text, uid):
+        import time
+        hist = [t for t in pv.get("hits", []) if time.time() - t < 3600]
+        if len(hist) >= 30:
+            await msg.reply_text("Soatiga 30 ta tarjima mumkin. Birozdan keyin urinib ko'ring.")
+            return
+        wait = await msg.reply_text("⏳ Tarjima qilinmoqda...")
+        try:
+            out = await asyncio.wait_for(asyncio.to_thread(quick_translate, text, pv["to"]), timeout=120)
+        except ValueError as exc:
+            await wait.edit_text("❗️ %s" % exc)
+            return
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Perevodchik xatosi", exc_info=True)
+            try:
+                import aikey
+                why = aikey.friendly(exc)
+            except Exception:  # noqa: BLE001
+                why = "Qayta urinib ko'ring."
+            await wait.edit_text("❌ Tarjima bo'lmadi. %s" % why)
+            return
+        hist.append(time.time())
+        pv["hits"] = hist
+        await wait.edit_text(out[:4000] + "\n\n— Yana matn yuboring yoki boshqa tugmani bosing. Tilni o'zgartirish: «%s»" % PEREV_LABEL)
+
     async def _next(self, target, st, context, edit=False):
         st["i"] += 1
         if st["i"] >= len(_steps(st["svc"])):
@@ -3885,6 +4134,15 @@ class Flow:
         await self.H["safe_answer"](q)
         st = context.user_data.get("xz")
         act = q.data.split(":", 2)
+        if act[1] == "pv":
+            to = act[2] if len(act) > 2 else ""
+            if to not in ("uz", "uzc", "ru", "en"):
+                raise ApplicationHandlerStop
+            context.user_data["pv"] = {"to": to}
+            await q.message.edit_text("✅ Tarjima tili: <b>%s</b>\n\nEndi tarjima qilinadigan matnni yuboring (3 500 belgigacha). "
+                                      "Chiqish: /cancel" % {"uz": "O'zbekcha (lotin)", "uzc": "Ўзбекча (кирилл)", "ru": "Русский", "en": "English"}[to],
+                                      parse_mode=ParseMode.HTML)
+            raise ApplicationHandlerStop
         if act[1] == "q":
             await _quiz_cb(update, context, act[2] if len(act) > 2 else "")
             raise ApplicationHandlerStop
@@ -3975,7 +4233,7 @@ class Flow:
             context.user_data.pop("xz", None)
             try:
                 import aikey
-                _why = aikey.friendly(exc)
+                _why = str(exc) if isinstance(exc, DocInputError) else aikey.friendly(exc)
             except Exception:  # noqa: BLE001
                 _why = "Qayta urinib ko'ring."
             await q.message.reply_text("❌ Tayyorlab bo'lmadi%s.\n%s"
@@ -4019,6 +4277,13 @@ class Flow:
             update.effective_chat.id, InputFile(io.BytesIO(blob), filename=fname),
             caption=SERVICES[key].get("caption") or ("✅ %s tayyor.%s" % (SERVICES[key]["title"], " Word'da ochib tahrirlashingiz mumkin." if fname.endswith(".docx") else "")),
             reply_markup=self.H["bottom_menu"]())
+        if SERVICES[key].get("also_pdf") and fname.endswith(".docx"):
+            try:
+                _pdf = await asyncio.to_thread(_to_pdf, blob)
+                await context.bot.send_document(update.effective_chat.id, InputFile(io.BytesIO(_pdf), filename=fname[:-5] + ".pdf"),
+                                                caption="📄 PDF (chop etish uchun)")
+            except Exception:  # noqa: BLE001
+                log.warning("Hujjat PDF'ga o'tmadi", exc_info=True)
         if isinstance(data, dict) and data.get("_preview"):
             try:
                 await context.bot.send_photo(update.effective_chat.id, InputFile(io.BytesIO(data["_preview"]), filename="korinish.png"))
