@@ -323,7 +323,6 @@ BOTTOM_LABELS = {
     "🗜 Arxiv (ZIP)": "zip",
     "🔄 Fayl konvertor": "convert",
     "📋 Obyektivka": "obyektivka",
-    "🔵 🖼 Rasm 3x4": "rasm34",
     "📁 Mening ishlarim": "my",
     "📱 Ilova (Android)": "app",
     "🌐 Til / Язык / Language": "lang",
@@ -355,7 +354,6 @@ EXTRA_LABELS = (
     "🗜 Arxiv (ZIP)",
     "🔄 Fayl konvertor",
     "📋 Obyektivka",
-    "🔵 🖼 Rasm 3x4",
     "📁 Mening ishlarim",
     "📱 Ilova (Android)",
     "🌐 Til / Язык / Language",
@@ -1140,7 +1138,7 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return MENU
 
-    if action in ("konspekt", "orders", "convert", "testbank", "extract", "pdffont", "pdftools", "referal", "rasm34"):
+    if action in ("konspekt", "orders", "convert", "testbank", "extract", "pdffont", "pdftools", "referal"):
         return MENU                      # alohida modullar (konspekt.py / myfiles.py) qayta ishlaydi
 
     context.user_data.clear()
@@ -4003,7 +4001,19 @@ async def solve_pay(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
     except Exception as exc:  # noqa: BLE001
         log.exception("Solve PDF xatosi")
-        await query.message.reply_text("❌ PDF yaratilmadi: " + str(exc)[:120])
+        _back = ""
+        if not _is_free(uid) and price > 0:
+            try:
+                payments.add_balance(uid, price, "solve:refund")
+                _back = " Pul balansga qaytarildi."
+            except Exception:  # noqa: BLE001
+                log.warning("Solve pulini qaytarib bo'lmadi", exc_info=True)
+        try:
+            import aikey
+            _why = aikey.friendly(exc)
+        except Exception:  # noqa: BLE001
+            _why = "Qayta urinib ko'ring."
+        await query.message.reply_text("❌ PDF yaratilmadi." + _back + "\n" + _why)
         return MENU
     await context.bot.send_document(
         chat_id=update.effective_chat.id,
@@ -4550,6 +4560,12 @@ def main():
             log.exception("Xatolar nazoratini ulab bo'lmadi")
 
         try:
+            import aikey
+            aikey.install(application, {"admin_id": _admin_id})
+        except Exception:  # noqa: BLE001
+            log.exception("Claude kaliti nazoratini ulab bo'lmadi")
+
+        try:
             import broadcast
             broadcast.install(application, {"admin_id": _admin_id})
         except Exception:  # noqa: BLE001
@@ -4620,15 +4636,6 @@ def main():
                 _m.install(application, {"labels": (set(BOTTOM_LABELS.keys()) | set(__import__("adminpanel").PANEL_BUTTONS) | {ADMIN_PANEL_LABEL}) - {_m.LABEL}})
             except Exception:  # noqa: BLE001
                 log.exception("%s ulab bo'lmadi", _mod)
-
-
-        try:
-            import rasm34
-            rasm34.install(application, {
-                "bottom_menu": bottom_menu, "payments": payments, "is_free": _is_free,
-                "labels": set(BOTTOM_LABELS.keys()) - {rasm34.LABEL}})
-        except Exception:  # noqa: BLE001
-            log.exception("Rasm 3x4 bo'limini ulab bo'lmadi")
 
         try:
             import adminpanel

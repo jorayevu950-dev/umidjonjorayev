@@ -555,16 +555,15 @@ _svc("otatest", "👨‍👩‍👧 Ota-onalar: farzand bilimini tekshirish", "m
              ("c", "n", "🔢 Nechta savol?", [("10 ta", "10"), ("15 ta", "15")]), ("c", "fmt", "📎 Testni qanday olasiz?", FMT), ("lang",)],
      lambda v: {"10": _env("XIZMAT_OTATEST_10", 2000), "15": _env("XIZMAT_OTATEST_15", 3000)}.get(v.get("n"), 2000),
      timeout=900, wait="2–4 daqiqa", pdf_ok=True)
+_svc("obyektivka", "🧾 Obyektivka (sayt formasi)", "sayt", "Obyektivka (ma'lumotnoma)",
+     "Obyektivka Word (tahrirlash uchun) va PDF (chop etish uchun) shaklida. Ma'lumotlarni jadval-forma orqali kiritasiz, 3x4 rasm qo'shiladi.",
+     [("t", "topic", "Obyektivka ma'lumotlari", 20, 14000)],
+     lambda v: _env("XIZMAT_OBYEKTIVKA", 0), timeout=180, wait="bir necha soniya", custom="oby")
 _svc("otatushun", "👨‍👩‍👧 Ota-onalar: mavzuni bolaga tushuntirish", "maktab", "Ota-onalar uchun qo'llanma",
      "Farzandingizga mavzuni uyda oson tushuntirish qo'llanmasi: qadamlar, o'yin va mashqlar, odatiy xatolar.",
      _STD + [_TOPIC, ("lang",)], lambda v: _env("XIZMAT_OTATUSHUN", 3000), timeout=420, wait="1–3 daqiqa")
 
 # ---- 8-13 g'oyalar
-_svc("kalendar", "🗓 Kalendar-tematik reja", "oqituvchi", "Kalendar-tematik reja",
-     "Yillik kalendar-tematik reja jadvali: mavzular, soatlar, sana/chorak, jihozlar va izoh.",
-     _STD_T + [("c", "hours", "⏱ Haftada necha soat?", [("1 soat", "1"), ("2 soat", "2"), ("3 soat", "3"), ("4 soat", "4"), ("5 soat", "5"), ("6 soat", "6")]),
-               ("lang",)],
-     lambda v: _env("XIZMAT_KALENDAR", 5000), timeout=900, wait="3–6 daqiqa")
 _svc("sorov", "📊 So'rovnoma (anketa)", "oqituvchi", "So'rovnoma",
      "Tayyor anketa va natijalarni tahlil qilish jadvali: o'quvchilar yoki ota-onalar uchun.",
      [("c", "tur", "📊 Kim uchun anketa?", [("O'quvchilar uchun", "oquvchi"), ("Ota-onalar uchun", "otaona"), ("O'qituvchilar uchun", "oqituvchi")]),
@@ -602,21 +601,425 @@ _svc("hisobot", "📈 Natijalarim (hisobot)", "maktab", "Natijalar hisoboti",
      lambda v: 0, timeout=120, wait="1 daqiqa", botonly=True)
 
 # ------------------------------------------------------------------ kalendar-tematik reja va hujjat shablonlari
-_svc("kalendar", "🗓 Kalendar-tematik reja", "oqituvchi", "Kalendar-tematik reja",
+_svc("kalendar_m", "🗓 Kalendar-tematik reja (maktab)", "oqituvchi", "Kalendar-tematik reja",
      "Fan, sinf va haftalik soat bo'yicha kalendar-tematik reja jadvali (mavzu, soat, dars turi, sana ustuni). Chorak yoki butun yil.",
      _STD_T + [("c", "soat", "⏱ Haftada necha soat?", [("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5")]),
                ("c", "davr", "📅 Qaysi davr?", [("1-chorak", "1"), ("2-chorak", "2"), ("3-chorak", "3"), ("4-chorak", "4"), ("Butun yil", "all")]),
                ("lang",)],
-     lambda v: _env("XIZMAT_KALENDAR_YIL", 8000) if v.get("davr") == "all" else _env("XIZMAT_KALENDAR", 3000),
+     lambda v: _env("XIZMAT_KALENDARM_YIL", 8000) if v.get("davr") == "all" else _env("XIZMAT_KALENDARM", 3000),
      timeout=1500, wait="2–8 daqiqa")
-_svc("hujjat", "📄 Hujjat shablonlari", "qoshimcha", "Hujjat",
+_svc("hujjat_r", "📄 Rasmiy hujjatlar (ariza, ishonchnoma...)", "qoshimcha", "Rasmiy hujjat",
      "Ariza, tushuntirish xati, ma'lumotnoma, ishonchnoma, tavsifnoma va xizmat xati: rasmiy shaklda, chop etishga tayyor.",
      [("c", "tur", "📄 Qaysi hujjat?", [("Ariza", "ariza"), ("Tushuntirish xati", "tushuntirish"), ("Ma'lumotnoma", "malumotnoma"),
                                        ("Ishonchnoma", "ishonchnoma"), ("Tavsifnoma", "tavsifnoma"), ("Xizmat xati", "xat")]),
       ("t", "topic", "✍️ <b>Ma'lumotlarni</b> yozing: kim (ism-familiya, lavozim), kimga, nima haqida, sana va boshqa tafsilotlar. "
        "Yozilmagan joy ____ bo'lib qoladi.", 10, 1500),
       ("c", "lang", "🌐 Til:", LANG2)],
-     lambda v: _env("XIZMAT_HUJJAT", 2000), timeout=300, wait="1–2 daqiqa")
+     lambda v: _env("XIZMAT_HUJJATR", 2000), timeout=300, wait="1–2 daqiqa")
+
+# ------------------------------------------------------------------ 10-11-12: didaktik material, javob varaqlari, sinf jurnali
+_svc("didakt", "🃏 Didaktik materiallar", "oqituvchi", "Didaktik material",
+     "Dars uchun tayyor tarqatma: kesib ishlatiladigan kartochkalar, ish varag'i yoki qiziqarli topshiriqlar (javoblari bilan).",
+     _STD_T + [("t", "topic", "📌 <b>Mavzuni</b> yozing.", 3, 250),
+               ("c", "tur", "🧩 Qaysi turda?", [("Kartochkalar (kesib beriladi)", "kart"), ("Ish varag'i", "varaq"), ("Qiziqarli topshiriqlar", "qiziq")]),
+               ("c", "n", "🔢 Nechta topshiriq?", [("6 ta", "6"), ("10 ta", "10"), ("16 ta", "16")]), ("lang",)],
+     lambda v: _env("XIZMAT_DIDAKT", 3000), timeout=600, wait="1–3 daqiqa")
+_svc("javobvaraq", "🖨 Javob varag'i (chop etish uchun)", "oqituvchi", "Javob varag'i",
+     "Testlar uchun bo'sh javob varag'i: ism, sinf, sana va A B C D doirachalar. Chop etib o'quvchilarga bering, keyin rasmini «Javob varaqlarini tekshirish» ga yuboring.",
+     [("c", "n", "🔢 Nechta savol?", [("20 ta", "20"), ("30 ta", "30"), ("45 ta", "45"), ("90 ta", "90")]),
+      ("c", "ch", "🔤 Nechta variant?", [("A B C D", "4"), ("A B C D E", "5")])],
+     lambda v: _env("XIZMAT_JAVOBVARAQ", 1000), timeout=120, wait="1 daqiqa", ext=".docx", botonly=True)
+_svc("tekshir", "✅ Javob varaqlarini tekshirish", "oqituvchi", "Javob varaqlari tekshiruvi",
+     "Kalitni yozing va to'ldirilgan javob varaqlarining rasmini yuboring: tizim har o'quvchining javobini o'qib, ball va baho jadvalini Excel'da beradi.",
+     [("t", "key", "🔑 <b>Test kalitini</b> yozing: harflar ketma-ket, masalan <code>ABCDDBAC...</code> (5–100 ta). Hamma o'quvchida bir xil variant bo'lishi kerak.", 5, 300),
+      ("p", "imgs", "📷 <b>Javob varaqlari rasmini</b> yuboring (bir nechta rasm mumkin; bitta rasmda bir yoki bir nechta varaq bo'lishi mumkin). "
+       "Rasm aniq, yorug' va to'liq ko'rinsin. Hammasini yuborib bo'lgach «Tayyor» tugmasini bosing."),
+      ],
+     lambda v: max(2000, 300 * len(v.get("_imgs") or [])), timeout=900, wait="2–6 daqiqa", ext=".xlsx", botonly=True,
+     caption="✅ Natijalar jadvali tayyor. Sariq katak — rasmdan aniq o'qib bo'lmagan javob: o'zingiz tekshirib oling.")
+_svc("jurnal", "📒 Sinf jurnali (Excel)", "oqituvchi", "Sinf jurnali",
+     "Avtomatik hisoblaydigan Excel: baho jurnali (o'rtacha, chorak bahosi), davomat va o'zlashtirish ko'rsatkichlari. O'quvchilar ro'yxatini yozasiz.",
+     [("c", "tur", "📒 Nima kerak?", [("Baho jurnali", "baho"), ("Davomat", "dav"), ("Ikkalasi + ko'rsatkichlar", "hammasi")]),
+      ("c", "sinf", "🏫 Nechanchi sinf?", SIN_T),
+      ("t", "royxat", "👥 <b>O'quvchilar ro'yxatini</b> yozing (har biri yangi qatorda) yoki faqat <b>sonini</b> yozing (masalan <code>25</code>).", 1, 3000)],
+     lambda v: _env("XIZMAT_JURNAL", 2000), timeout=120, wait="1 daqiqa", ext=".xlsx", botonly=True)
+
+
+def gen_didakt(v):
+    tur = {"kart": "KARTOCHKALAR: har biri alohida qisqa topshiriq (t) va javob (j); kesib beriladi",
+           "varaq": "ISH VARAG'I: 1 dan n gacha tartib bilan topshiriqlar (t) sodda dan murakkabga, javoblar (j)",
+           "qiziq": "QIZIQARLI TOPSHIRIQLAR: o'yin, topishmoq, mantiqiy savol, juftlash, rebus kabi turli ko'rinishdagi topshiriqlar (t) va javoblar (j)"}[v["tur"]]
+    n = int(v["n"])
+    p = ("%s uchun dars tarqatma materiali tuz. Mavzu: %s.\nTuri: %s.\nAynan %d ta topshiriq. Topshiriq matni to'liq va o'zi tushunarli bo'lsin "
+         "(javob variantlari, jadval o'rniga matn bilan). Javoblar aniq va to'g'ri bo'lsin, ularni o'zing qayta tekshir.\n"
+         "JSON: {\"title\":\"sarlavha\",\"intro\":\"o'quvchiga qisqa ko'rsatma (1 gap)\",\"cards\":[{\"t\":\"topshiriq\",\"j\":\"javob\"}]}\n%s\n%s"
+         % (_sch_ctx(v), v["topic"], tur, n, LANG_TXT.get(v.get("lang", "uz"), LANG_TXT["uz"]), COMMON))
+    d = _call(p, 4500, temperature=0.5)
+    cards = [{"t": _str(c.get("t")), "j": _str(c.get("j"))} for c in _list(d.get("cards")) if isinstance(c, dict) and _str(c.get("t"))]
+    if len(cards) < 3:
+        raise ValueError("Topshiriqlar tuzilmadi")
+    return {"title": _str(d.get("title"), v["topic"])[:120], "intro": _str(d.get("intro")), "cards": cards[:n]}
+
+
+def doc_didakt(d, v):
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Cm, Pt
+    doc = _new_doc()
+    sec = doc.sections[0]
+    sec.left_margin = sec.right_margin = Cm(1.8)
+    for p in doc.styles["Normal"], :
+        p.font.size = Pt(13)
+        p.paragraph_format.line_spacing = 1.15
+    _title(doc, d["title"], 15)
+    subj = "%s, %s-sinf" % (SCH_SUBJ.get(v.get("fan"), ""), v.get("sinf"))
+    if v["tur"] == "kart":
+        _para(doc, "%s. Kartochkalarni qirqib, o'quvchilarga bering." % subj, indent=False)
+        cards = d["cards"]
+        rows = (len(cards) + 1) // 2
+        t = doc.add_table(rows=rows, cols=2)
+        t.style = "Table Grid"
+        for i, c in enumerate(cards):
+            cell = t.rows[i // 2].cells[i % 2]
+            cell.text = ""
+            r = cell.paragraphs[0].add_run("%d. " % (i + 1))
+            r.bold = True
+            cell.paragraphs[0].add_run(c["t"])
+            cell.paragraphs[0].paragraph_format.space_before = Pt(6)
+            cell.paragraphs[0].paragraph_format.space_after = Pt(6)
+        for row in t.rows:
+            trPr = row._tr.get_or_add_trPr()
+            h = OxmlElement("w:trHeight")
+            h.set(qn("w:val"), "2300")
+            h.set(qn("w:hRule"), "atLeast")
+            trPr.append(h)
+            cs = OxmlElement("w:cantSplit")
+            trPr.append(cs)
+            for cell in row.cells:
+                cell.width = Cm(8.7)
+    else:
+        if v["tur"] == "varaq":
+            _para(doc, "Ism-familiya: ______________________   Sinf: ________   Sana: ____________", indent=False)
+        else:
+            _para(doc, subj, indent=False)
+        if d.get("intro"):
+            _para(doc, d["intro"], indent=False)
+        for i, c in enumerate(d["cards"], 1):
+            p = doc.add_paragraph()
+            p.paragraph_format.space_before = Pt(8)
+            r = p.add_run("%d. " % i)
+            r.bold = True
+            p.add_run(c["t"])
+            if v["tur"] == "varaq":
+                a = doc.add_paragraph("Javob: ______________________________________________")
+                a.paragraph_format.space_before = Pt(4)
+    doc.add_page_break()
+    _head(doc, "O'qituvchi uchun javoblar")
+    for i, c in enumerate(d["cards"], 1):
+        _para(doc, "%d. %s" % (i, c["j"]), indent=False)
+    return _save(doc, d["title"])
+
+
+def gen_javobvaraq(v):
+    return {}
+
+
+def doc_javobvaraq(d, v):
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Cm, Pt
+    n, ch = int(v["n"]), int(v["ch"])
+    letters = "ABCDE"[:ch]
+    doc = _new_doc()
+    sec = doc.sections[0]
+    sec.left_margin = sec.right_margin = Cm(1.5)
+    sec.top_margin = sec.bottom_margin = Cm(1.2)
+    st = doc.styles["Normal"]
+    st.font.size = Pt(11)
+    st.paragraph_format.line_spacing = 1.0
+    _title(doc, "JAVOB VARAG'I", 15)
+    _para(doc, "F.I.Sh.: ____________________________   Sinf: ______   Sana: __________   Variant: ______", indent=False)
+    _note(doc, "Javobni to'liq bo'yash bilan belgilang (●). Bir savolga bitta javob. Rasmga olinganda butun varaq ko'rinsin.")
+    cols = 3 if n > 30 else 2 if n > 20 else 1
+    per = -(-n // cols)
+    t = doc.add_table(rows=per, cols=cols * 2)
+    t.autofit = False
+    circ = {"A": "Ⓐ", "B": "Ⓑ", "C": "Ⓒ", "D": "Ⓓ", "E": "Ⓔ"}
+    for k in range(n):
+        r, c = k % per, k // per
+        a, b = t.rows[r].cells[c * 2], t.rows[r].cells[c * 2 + 1]
+        a.text = ""
+        rr = a.paragraphs[0].add_run(str(k + 1))
+        rr.bold = True
+        a.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        b.text = ""
+        b.paragraphs[0].add_run(" ".join(circ[x] for x in letters)).font.size = Pt(13)
+        b.paragraphs[0].paragraph_format.space_after = Pt(3)
+    for i in range(cols * 2):
+        t.columns[i].width = Cm(0.9 if i % 2 == 0 else (18.0 / cols - 0.9))
+    for row in t.rows:
+        for i, cell in enumerate(row.cells):
+            cell.width = Cm(0.9 if i % 2 == 0 else (18.0 / cols - 0.9))
+    return _save(doc, "Javob varag'i")
+
+
+def _clean_key(s):
+    s = (s or "").translate(_CYR).upper()
+    return re.sub(r"[^A-E]", "", s)
+
+
+def _read_sheet(raw, nq, letters):
+    prompt = ("Rasmda test javob varag'i (yoki varaqlari) bor. Rasmdagi HAR BIR o'quvchi varag'ini alohida o'qi. "
+              "Har o'quvchi uchun: 'name' — varaqdagi ism-familiya (o'qib bo'lmasa bo'sh qator), 'answers' — aynan %d ta belgidan iborat qator: "
+              "1-savoldan boshlab har savol uchun belgilangan variant harfi (%s). Belgilanmagan savol uchun '-', bir nechta belgilangan yoki "
+              "aniq o'qib bo'lmaydigan savol uchun '?'. Taxmin qilma: ishonching komil bo'lmasa '?' yoz. Varaq bo'lmasa, 'students' bo'sh bo'lsin.\n"
+              "Faqat JSON: {\"students\":[{\"name\":\"...\",\"answers\":\"ABCD-?...\"}]}" % (nq, ", ".join(letters)))
+    d = _vision_call([{"type": "text", "text": prompt}, _img_block(raw)], max_tokens=4000, timeout=150)
+    out = []
+    for s in _list(d.get("students")):
+        if not isinstance(s, dict):
+            continue
+        a = re.sub(r"[^A-E\-?]", "", _str(s.get("answers")).upper().replace("—", "-"))
+        a = (a + "?" * nq)[:nq]
+        out.append({"name": _str(s.get("name")), "a": a})
+    return out
+
+
+def gen_tekshir(v):
+    from concurrent.futures import ThreadPoolExecutor
+    key = _clean_key(v.get("key"))
+    if not (5 <= len(key) <= 100):
+        raise ValueError("Kalit 5–100 ta harfdan (A–E) iborat bo'lishi kerak")
+    imgs = v.get("_imgs") or []
+    if not imgs:
+        raise ValueError("Rasm yuborilmagan")
+    letters = "ABCDE" if "E" in key else "ABCD"
+
+    def one(raw):
+        for _ in range(2):
+            try:
+                return _read_sheet(raw, len(key), letters)
+            except Exception:  # noqa: BLE001
+                log.warning("Javob varag'i o'qilmadi", exc_info=True)
+        return None
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        res = list(ex.map(one, imgs))
+    students, bad = [], 0
+    for r in res:
+        if r is None:
+            bad += 1
+        else:
+            students += r
+    if not students:
+        raise ValueError("Rasmlardan javob varag'i o'qib bo'lmadi. Aniqroq, yorug' rasm yuboring")
+    for i, s in enumerate(students, 1):
+        if not s["name"]:
+            s["name"] = "O'quvchi %d" % i
+    return {"key": key, "students": students, "bad": bad}
+
+
+def _grade(pct):
+    return 5 if pct >= 86 else 4 if pct >= 71 else 3 if pct >= 56 else 2
+
+
+def doc_tekshir(d, v):
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter as L
+    key, sts = d["key"], d["students"]
+    n = len(key)
+    green, red, yel, hdr = (PatternFill("solid", fgColor=c) for c in ("C6EFCE", "FFC7CE", "FFEB9C", "D9E1F2"))
+    ctr = Alignment(horizontal="center", vertical="center")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Natijalar"
+    head = ["№", "O'quvchi", "To'g'ri", "Foiz", "Baho"] + list(range(1, n + 1))
+    ws.append(head)
+    ws.append(["", "KALIT", "", "", ""] + list(key))
+    for c in ws[1] + ws[2]:
+        c.font = Font(bold=True)
+        c.fill = hdr
+        c.alignment = ctr
+    qok = [0] * n
+    unclear = 0
+    for i, s in enumerate(sts, 1):
+        ok = sum(1 for j in range(n) if s["a"][j] == key[j])
+        pct = round(ok * 100 / n)
+        ws.append([i, s["name"], ok, pct / 100, _grade(pct)] + list(s["a"]))
+        r = ws.max_row
+        ws.cell(r, 4).number_format = "0%"
+        for j in range(n):
+            c = ws.cell(r, 6 + j)
+            c.alignment = ctr
+            if s["a"][j] == key[j]:
+                c.fill = green
+                qok[j] += 1
+            elif s["a"][j] == "?":
+                c.fill = yel
+                unclear += 1
+            else:
+                c.fill = red
+        for k in (1, 3, 4, 5):
+            ws.cell(r, k).alignment = ctr
+    ws.column_dimensions["A"].width = 5
+    ws.column_dimensions["B"].width = 28
+    for k in "CDE":
+        ws.column_dimensions[k].width = 8
+    for j in range(n):
+        ws.column_dimensions[L(6 + j)].width = 4.2
+    ws.freeze_panes = "F3"
+    r = ws.max_row + 2
+    ws.cell(r, 2, "Baho me'yori: 86%+ → 5, 71–85% → 4, 56–70% → 3, qolgani → 2").font = Font(italic=True)
+    ws.cell(r + 1, 2, "Sariq katak — aniq o'qib bo'lmagan javob (xato hisoblangan). Tekshirib, qo'lda tuzating.").font = Font(italic=True)
+    w2 = wb.create_sheet("Savollar tahlili")
+    w2.append(["Savol", "Kalit", "To'g'ri javob bergan", "Foiz"])
+    for c in w2[1]:
+        c.font = Font(bold=True)
+        c.fill = hdr
+        c.alignment = ctr
+    for j in range(n):
+        p = qok[j] / len(sts)
+        w2.append([j + 1, key[j], qok[j], p])
+        w2.cell(w2.max_row, 4).number_format = "0%"
+        w2.cell(w2.max_row, 4).fill = green if p >= 0.7 else yel if p >= 0.4 else red
+    w2.append([])
+    avg = sum(qok) / len(sts) / n
+    w2.append(["", "O'rtacha", "", avg])
+    w2.cell(w2.max_row, 4).number_format = "0%"
+    w2.append(["", "Eng qiyin savollar: " + ", ".join(str(j + 1) for j in sorted(range(n), key=lambda x: qok[x])[:5])])
+    for k, w in zip("ABCD", (8, 8, 20, 10)):
+        w2.column_dimensions[k].width = w
+    w3 = wb.create_sheet("Baholar")
+    w3.append(["Baho", "Soni"])
+    for c in w3[1]:
+        c.font = Font(bold=True)
+        c.fill = hdr
+    for g in (5, 4, 3, 2):
+        w3.append([g, "=COUNTIF(Natijalar!E3:E%d,%d)" % (2 + len(sts), g)])
+    w3.append(["Sifat (4 va 5), %", "=ROUND((B2+B3)*100/SUM(B2:B5),1)"])
+    w3.append(["O'zlashtirish (3+), %", "=ROUND((B2+B3+B4)*100/SUM(B2:B5),1)"])
+    w3.column_dimensions["A"].width = 24
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def gen_jurnal(v):
+    s = (v.get("royxat") or "").strip()
+    if re.fullmatch(r"\d{1,2}", s):
+        names = ["%d-o'quvchi" % i for i in range(1, min(int(s), 45) + 1)]
+    else:
+        names = [re.sub(r"^\s*\d+[.)\-\s]+", "", x).strip() for x in re.split(r"[\n;]+", s)]
+        names = [x for x in names if x][:45]
+    if not names:
+        raise ValueError("Ro'yxat bo'sh")
+    return {"names": names}
+
+
+def doc_jurnal(d, v):
+    from openpyxl import Workbook
+    from openpyxl.formatting.rule import CellIsRule
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter as L
+    names = d["names"]
+    N = len(names)
+    tur = v.get("tur", "hammasi")
+    hdr = PatternFill("solid", fgColor="D9E1F2")
+    ctr = Alignment(horizontal="center", vertical="center")
+    thin = Side(style="thin", color="999999")
+    brd = Border(left=thin, right=thin, top=thin, bottom=thin)
+    wb = Workbook()
+    wb.remove(wb.active)
+    sub = "%s-sinf" % v.get("sinf")
+
+    def top(ws, title, ncol):
+        ws["A1"] = "%s — %s" % (title, sub)
+        ws["A1"].font = Font(bold=True, size=14)
+        ws["A2"] = "Fan: ____________   O'qituvchi: ____________________   Chorak: ____"
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncol)
+
+    if tur in ("baho", "hammasi"):
+        ws = wb.create_sheet("Baho")
+        nd = 20
+        top(ws, "Baho jurnali", nd + 4)
+        ws.append([])
+        ws.append(["№", "O'quvchi"] + [""] * nd + ["O'rtacha", "Chorak bahosi"])
+        ws.cell(4, 2).value = "O'quvchi  /  sana →"
+        for r, nm in enumerate(names, 5):
+            ws.cell(r, 1, r - 4)
+            ws.cell(r, 2, nm)
+            a, b = L(3), L(2 + nd)
+            ws.cell(r, nd + 3, '=IFERROR(ROUND(AVERAGE(%s%d:%s%d),2),"")' % (a, r, b, r))
+            ws.cell(r, nd + 4, '=IF(%s%d="","",ROUND(%s%d,0))' % (L(nd + 3), r, L(nd + 3), r))
+        for r in range(4, 5 + N):
+            for c in range(1, nd + 5):
+                cell = ws.cell(r, c)
+                cell.border = brd
+                if c != 2:
+                    cell.alignment = ctr
+                if r == 4:
+                    cell.font = Font(bold=True)
+                    cell.fill = hdr
+        ws.column_dimensions["A"].width = 4
+        ws.column_dimensions["B"].width = 28
+        for c in range(3, nd + 3):
+            ws.column_dimensions[L(c)].width = 5
+        ws.column_dimensions[L(nd + 3)].width = 10
+        ws.column_dimensions[L(nd + 4)].width = 14
+        ws.freeze_panes = "C5"
+        ws.cell(N + 7, 2, "Sana ustuniga kun.oy (masalan 12.09) yozing, kataklarga 2–5 baho kiriting.").font = Font(italic=True)
+        rng = "%s5:%s%d" % (L(3), L(2 + nd), 4 + N)
+        ws.conditional_formatting.add(rng, CellIsRule(operator="equal", formula=["2"], fill=PatternFill("solid", bgColor="FFC7CE")))
+        ws.conditional_formatting.add(rng, CellIsRule(operator="equal", formula=["5"], fill=PatternFill("solid", bgColor="C6EFCE")))
+    if tur in ("dav", "hammasi"):
+        ws = wb.create_sheet("Davomat")
+        top(ws, "Davomat jurnali", 36)
+        ws.cell(2, 1).value = "Oy: ____________   Belgi: n — kelmagan, k — kasal, s — sababli"
+        ws.append([])
+        ws.append(["№", "O'quvchi"] + list(range(1, 32)) + ["n", "k", "s"])
+        for r, nm in enumerate(names, 5):
+            ws.cell(r, 1, r - 4)
+            ws.cell(r, 2, nm)
+            rg = "C%d:AG%d" % (r, r)
+            for i, ch in enumerate("nks"):
+                ws.cell(r, 34 + i, '=COUNTIF(%s,"%s")' % (rg, ch))
+        for r in range(4, 5 + N):
+            for c in range(1, 37):
+                cell = ws.cell(r, c)
+                cell.border = brd
+                if c != 2:
+                    cell.alignment = ctr
+                if r == 4:
+                    cell.font = Font(bold=True)
+                    cell.fill = hdr
+        ws.column_dimensions["A"].width = 4
+        ws.column_dimensions["B"].width = 28
+        for c in range(3, 37):
+            ws.column_dimensions[L(c)].width = 3.6
+        ws.freeze_panes = "C5"
+    if tur == "hammasi":
+        ws = wb.create_sheet("Ko'rsatkichlar")
+        ws.append(["O'zlashtirish ko'rsatkichlari (Baho varag'idagi chorak baholari asosida)"])
+        ws["A1"].font = Font(bold=True, size=13)
+        ws.append([])
+        ws.append(["Baho", "O'quvchilar soni"])
+        for c in ws[3]:
+            c.font = Font(bold=True)
+            c.fill = hdr
+        col = L(nd + 4)
+        for g in (5, 4, 3, 2):
+            ws.append([g, "=COUNTIF(Baho!%s5:%s%d,%d)" % (col, col, 4 + N, g)])
+        ws.append(["Jami baholanganlar", "=SUM(B4:B7)"])
+        ws.append(["Sifat ko'rsatkichi, % (4 va 5)", '=IFERROR(ROUND((B4+B5)*100/B8,1),"")'])
+        ws.append(["O'zlashtirish, % (3 va undan yuqori)", '=IFERROR(ROUND((B4+B5+B6)*100/B8,1),"")'])
+        ws.append(["Kelmagan kunlar (jami)", "=SUM(Davomat!AH5:AJ%d)" % (4 + N)])
+        ws.column_dimensions["A"].width = 38
+        ws.column_dimensions["B"].width = 18
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
 
 def _in_group(s, g):
     return s["group"] == g or g in s.get("also", ())
@@ -2055,9 +2458,79 @@ def _sec(key, tokens=5000, temp=0.4):
     return deco
 
 
+# ------------------------------------------------------------------ darslik (PDF) asosida ishlanma
+_BOOK_CACHE = {}
+
+
+def _book_pages(fan, sinf):
+    """books/darslik/<fan>_<sinf>*.pdf fayllaridan sahifalar matni: [(fayl, bet, matn)]. Fayl yo'q bo'lsa — []."""
+    import glob
+    import subprocess
+    base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "books", "darslik")
+    files = sorted(glob.glob(os.path.join(base, "%s_%s*.pdf" % (fan, sinf))))
+    out = []
+    for f in files:
+        if f not in _BOOK_CACHE:
+            try:
+                txt = subprocess.run(["pdftotext", "-layout", f, "-"], capture_output=True, timeout=120).stdout.decode("utf-8", "ignore")
+            except Exception:  # noqa: BLE001
+                txt = ""
+            _BOOK_CACHE[f] = txt.split("\f")
+        out += [(os.path.basename(f), i + 1, t) for i, t in enumerate(_BOOK_CACHE[f])]
+    return out
+
+
+def _bnorm(t):
+    return re.sub(r"[‘’ʻʼ`´]", "'", t or "").lower()
+
+
+def _book_ctx(v, limit=7000):
+    """Mavzuga eng mos darslik sahifalari matni (bo'lmasa bo'sh qator)."""
+    try:
+        pages = _book_pages(v.get("fan"), v.get("sinf"))
+    except Exception:  # noqa: BLE001
+        return ""
+    if not pages or sum(len(p[2].strip()) for p in pages) < 2000:
+        return ""
+    topic = _bnorm(v.get("topic"))
+    words = [w for w in re.findall(r"[\w']+", topic) if len(w) >= 4]
+    if not words:
+        return ""
+    best, bi = 0, -1
+    for i, (_f, _n, t) in enumerate(pages):
+        low = _bnorm(t)
+        if len(low) < 200:
+            continue
+        sc = sum(min(low.count(w[:max(4, len(w) - 2)]), 6) for w in words)
+        head = low[:300]
+        sc += 8 * sum(1 for w in words if w[:max(4, len(w) - 2)] in head)
+        if topic and topic in low:
+            sc += 15
+        if sc > best:
+            best, bi = sc, i
+    if bi < 0 or best < 6:
+        return ""
+    txt, used = "", []
+    for j in range(bi, min(len(pages), bi + 5)):
+        part = re.sub(r"[ \t]+", " ", pages[j][2]).strip()
+        if len(txt) + len(part) > limit and txt:
+            break
+        txt += "\n[%d-bet]\n%s" % (pages[j][1], part)
+        used.append(pages[j][1])
+    return ("\n\nDARSLIK MATNI (rasmiy darslikdan parcha, %s-%s betlar). Ishlanmani AYNAN shu darslik mazmuniga tayanib yoz: "
+            "atamalar, ta'riflar, qoidalar, misollar va mashqlar darslikdagidek bo'lsin, darslikka zid narsa yozma; "
+            "ishlanma ichida 'Darslik: %s-%s betlar' deb ko'rsat.\n%s" % (used[0], used[-1], used[0], used[-1], txt))
+
+
+BOOK_KEYS = ("dars", "ochiqdars", "nazorat")
+
+
+
 def _gen_sec(key, v):
     fn, tokens, temp = _SEC[key]
     p = fn(v) + "\n" + LANG_TXT.get(v.get("lang", "uz"), LANG_TXT["uz"]) + "\n" + COMMON + SECFMT
+    if key in BOOK_KEYS:
+        p += _book_ctx(v)
     d = _call(p, tokens, temperature=temp)
     secs = []
     for x in _list(d.get("sections")):
@@ -2590,14 +3063,6 @@ def _fit_pages(key, v, data, mk, target, extra_pages=0):
 
 
 # ------------------------------------------------------------------ 8-13 g'oyalar
-@_sec("kalendar", 7000, 0.3)
-def _p_kalendar(v):
-    return ("%s uchun YILLIK KALENDAR-TEMATIK REJA tuz (O'zbekiston maktab dasturiga mos, 34 o'quv haftasi, haftada %s soat).\n"
-            "Bitta katta jadval: № | Mavzu | Soat | Chorak va taxminiy sana (oy) | Jihoz/Izoh. Mavzular dastur mantiqida ketma-ket, "
-            "jami soatlar haftalik soat x 34 ga yaqin bo'lsin; oxirida takrorlash, nazorat ishlari va jami soat qatori. "
-            "Jadval 'tbl' maydonida, sarlavha qatori bilan, boshqa matn qisqa (maqsad, izoh)." % (_sch_ctx(v), v["hours"]))
-
-
 @_sec("sorov", 4500)
 def _p_sorov(v):
     kim = {"oquvchi": "o'quvchilar", "otaona": "ota-onalar", "oqituvchi": "o'qituvchilar"}[v["tur"]]
@@ -2686,7 +3151,7 @@ KT_WEEKS = {"1": 8, "2": 8, "3": 10, "4": 8}
 KT_TYPES = "Yangi bilim, Mustahkamlash, Takrorlash, Amaliy ish, Nazorat ishi, Test, Seminar, Ijodiy ish"
 
 
-def gen_kalendar(v):
+def gen_kalendar_m(v):
     soat = int(v["soat"])
     qs = list(KT_WEEKS) if v["davr"] == "all" else [v["davr"]]
     rows = []
@@ -2708,7 +3173,7 @@ def gen_kalendar(v):
     return {"rows": rows}
 
 
-def doc_kalendar(d, v):
+def doc_kalendar_m(d, v):
     from docx.enum.section import WD_ORIENT
     from docx.shared import Cm, Pt
     doc = _new_doc()
@@ -2736,7 +3201,7 @@ def doc_kalendar(d, v):
     return _save(doc, "Kalendar tematik reja")
 
 
-HUJJAT_TUR = {
+HUJJATR_TUR = {
     "ariza": "ARIZA (rasmiy ariza: kimga, kimdan, 'ARIZA' sarlavhasi, iltimos matni, ilova bo'lsa ro'yxati, sana va imzo)",
     "tushuntirish": "TUSHUNTIRISH XATI (kimga, kimdan, sarlavha, sodir bo'lgan voqea va sabablar, sana va imzo)",
     "malumotnoma": "MA'LUMOTNOMA (tashkilot nomi, 'MA'LUMOTNOMA', kimga berilgani, nima haqida tasdiqlanishi, qayerga taqdim etilishi, rahbar imzosi va muhr joyi)",
@@ -2746,21 +3211,21 @@ HUJJAT_TUR = {
 }
 
 
-def gen_hujjat(v):
+def gen_hujjat_r(v):
     p = ("Rasmiy hujjat yoz: %s. O'zbekiston davlat idoralari va tashkilotlari hujjat shakliga mos.\n"
          "Foydalanuvchi ma'lumoti: %s\n"
          "Berilmagan ma'lumotni (ism, sana, raqam, manzil) uydirma, o'rniga ________ qoldir. Qisqa va rasmiy uslub. %s%s"
          "JSON: {\"head\":[\"o'ng yuqori burchak satrlari: Kimga..., Kimdan...\"],\"title\":\"ARIZA\",\"body\":[\"abzats\"],"
          "\"extra\":[\"Ilova: ... kabi qo'shimcha satrlar\"],\"tail\":[\"Sana: ____\",\"Imzo: ____\"]}"
-         % (HUJJAT_TUR[v["tur"]], v["topic"], LANG_TXT.get(v["lang"], LANG_TXT["uz"]), COMMON))
+         % (HUJJATR_TUR[v["tur"]], v["topic"], LANG_TXT.get(v["lang"], LANG_TXT["uz"]), COMMON))
     d = _call(p, 2500, temperature=0.2)
     if not _list(d.get("body")):
         raise ValueError("Hujjat bo'sh chiqdi")
     L = lambda k: [_str(x) for x in _list(d.get(k)) if _str(x)]
-    return {"head": L("head"), "title": _str(d.get("title"), SERVICES["hujjat"]["title"]).upper(), "body": L("body"), "extra": L("extra"), "tail": L("tail")}
+    return {"head": L("head"), "title": _str(d.get("title"), SERVICES["hujjat_r"]["title"]).upper(), "body": L("body"), "extra": L("extra"), "tail": L("tail")}
 
 
-def doc_hujjat(d, v):
+def doc_hujjat_r(d, v):
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Cm, Pt
     doc = _new_doc()
@@ -2798,10 +3263,11 @@ GEN = {"insho": (gen_insho, doc_insho), "asar": (gen_asar, doc_asar), "english":
        "uyvazifa": (gen_uyvazifa, doc_uyvazifa), "xulosa": (gen_xulosa, doc_xulosa), "olimp": (gen_olimp, doc_olimp)}
 for _k in ("dars", "nazorat", "ochiqdars", "yigilish", "sinfhujjat", "attestatsiya", "otatushun", "ingtekshir"):
     GEN[_k] = (_gen_sec_wrap(_k), doc_sec)
-for _k in ("kalendar", "sorov", "tarbiya", "hujjat"):
+for _k in ("sorov", "tarbiya", "hujjat"):
     GEN[_k] = (_gen_sec_wrap(_k), doc_sec)
 GEN.update({"sinftest": (gen_sinftest, doc_mavzutest), "hisobot": (gen_hisobot, doc_hisobot)})
-GEN.update({"kalendar": (gen_kalendar, doc_kalendar), "hujjat": (gen_hujjat, doc_hujjat), "mavzutest": (gen_mavzutest, doc_mavzutest), "otatest": (gen_otatest, doc_otatest), "referat_m": (_gen_sec_wrap("referat_m"), doc_referat_m),
+GEN.update({"didakt": (gen_didakt, doc_didakt), "javobvaraq": (gen_javobvaraq, doc_javobvaraq), "tekshir": (gen_tekshir, doc_tekshir), "jurnal": (gen_jurnal, doc_jurnal)})
+GEN.update({"kalendar_m": (gen_kalendar_m, doc_kalendar_m), "hujjat_r": (gen_hujjat_r, doc_hujjat_r), "mavzutest": (gen_mavzutest, doc_mavzutest), "otatest": (gen_otatest, doc_otatest), "referat_m": (_gen_sec_wrap("referat_m"), doc_referat_m),
             "taqdimot_m": (gen_taqdimot_m, doc_taqdimot_m), "krossvord": (gen_krossvord, doc_krossvord),
             "geometriya": (lambda v: gen_uyvazifa(dict(v, fan="gm")), doc_uyvazifa)})
 
@@ -2853,6 +3319,8 @@ def build_ex(key, v):
         base = "matn"
     if key == "chizma" and isinstance(data, dict):
         base = data.get("title") or "detal"
+    if key in ("tekshir", "javobvaraq", "jurnal"):
+        base = ("%s-sinf" % v["sinf"]) if v.get("sinf") else "tayyor"
     if key == "kitob":
         return blob, "Kompyuter_savodxonligi.pdf", data
     if key == "dtmblok":
@@ -2876,6 +3344,8 @@ def _steps(key):
 def _prompt(st):
     step = _steps(st["svc"])[st["i"]]
     if step[0] == "t":
+        return step[2] + "\n\nBekor qilish: /cancel", None
+    if step[0] == "p":
         return step[2] + "\n\nBekor qilish: /cancel", None
     if step[0] == "c":
         opts = step[3]
@@ -2920,6 +3390,8 @@ def _summary(st):
             if len(sv) > 300:
                 sv = sv[:300] + "… (jami %d belgi)" % len(sv)
             lines.append("%s: %s" % (names.get(k, k), html.escape(sv)))
+    if key == "tekshir":
+        lines.append("Rasmlar: %d ta" % len(v.get("_imgs") or []))
     if key == "tarjima":
         lines.append("Hajmi: taxminan %d varoq" % _tr_pages(v))
     return "\n".join(lines)
@@ -3311,6 +3783,30 @@ class Flow:
             text = (cap + ". " + default) if cap and len(cap) < step[3] else (cap or default)
         elif st["svc"] in ("chizma", "uyvazifa", "geometriya"):
             st["v"].pop("_img", None)
+        if step[0] == "p":
+            imgs = st["v"].setdefault("_imgs", [])
+            is_img = msg.photo or (msg.document and (msg.document.mime_type or "").startswith("image/"))
+            if not is_img:
+                await msg.reply_text("Rasm yuboring (foto yoki rasm fayli). Tugatgan bo'lsangiz «Tayyor» tugmasini bosing.")
+                raise ApplicationHandlerStop
+            if len(imgs) >= 30:
+                await msg.reply_text("Eng ko'pi bilan 30 ta rasm. «Tayyor» tugmasini bosing.")
+                raise ApplicationHandlerStop
+            try:
+                if msg.photo:
+                    f_ = await msg.photo[-1].get_file()
+                else:
+                    if msg.document.file_size and msg.document.file_size > 15 * 1024 * 1024:
+                        raise ValueError("Rasm juda katta (15 MB gacha).")
+                    f_ = await msg.document.get_file()
+                imgs.append(bytes(await f_.download_as_bytearray()))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Varaq rasmi olinmadi", exc_info=True)
+                await msg.reply_text("❌ Rasmni olib bo'lmadi. %s" % (str(exc)[:80] if isinstance(exc, ValueError) else "Qayta yuboring."))
+                raise ApplicationHandlerStop
+            await msg.reply_text("📷 %d ta rasm qabul qilindi. Yana yuborishingiz yoki tugatishingiz mumkin." % len(imgs),
+                                 reply_markup=_ikb([[("✅ Tayyor — tekshirish", "xz:pd")], [("❌ Bekor qilish", "xz:x")]]))
+            raise ApplicationHandlerStop
         if step[0] != "t":
             await msg.reply_text("Yuqoridagi tugmalardan tanlang yoki /cancel bosing.")
             raise ApplicationHandlerStop
@@ -3390,6 +3886,13 @@ class Flow:
             else:
                 raise ApplicationHandlerStop
             await self._next(q.message, st, context, edit=True)
+        elif act[1] == "pd":
+            if st.get("stage") == "confirm" or st["i"] >= len(_steps(st["svc"])) or _steps(st["svc"])[st["i"]][0] != "p":
+                raise ApplicationHandlerStop
+            if not st["v"].get("_imgs"):
+                await q.message.reply_text("Hali rasm yuborilmadi.")
+                raise ApplicationHandlerStop
+            await self._next(q.message, st, context)
         elif act[1] == "go":
             await self._go(update, context, st)
         raise ApplicationHandlerStop
@@ -3425,8 +3928,13 @@ class Flow:
                 except Exception:  # noqa: BLE001
                     log.warning("Qaytarib bo'lmadi", exc_info=True)
             context.user_data.pop("xz", None)
-            await q.message.reply_text("❌ Tayyorlab bo'lmadi%s. Qayta urinib ko'ring.\n%s"
-                                       % (", pul balansga qaytarildi" if charged else "", str(exc)[:100]))
+            try:
+                import aikey
+                _why = aikey.friendly(exc)
+            except Exception:  # noqa: BLE001
+                _why = "Qayta urinib ko'ring."
+            await q.message.reply_text("❌ Tayyorlab bo'lmadi%s.\n%s"
+                                       % (", pul balansga qaytarildi" if charged else "", _why))
             return
         if blob is None and key == "sinftest":
             import maktab_db
@@ -3543,7 +4051,7 @@ def site_schema():
             lo = 0
         out.append({"key": key, "title": s["title"], "about": s["about"], "group": s.get("group", ""),
                     "fields": fields, "from_price": lo, "wait": s.get("wait") or "1–5 daqiqa",
-                    "file": key == "tarjima"})
+                    "file": key == "tarjima", "custom": s.get("custom", "")})
     return out
 
 
@@ -3584,11 +4092,31 @@ def site_clean(key, raw, file_bytes=None, file_name=""):
         else:
             val = str(raw.get("lang") or "uz")
             v["lang"] = val if val in LANGS else "uz"
+    if key == "obyektivka":
+        m_ = re.search(r"(?im)^\s*F\.?I\.?SH\.?\s*:\s*(.+)$", v.get("topic", ""))
+        fio = (m_.group(1).strip() if m_ else "")[:120]
+        if len(fio) < 5:
+            raise ValueError("F.I.Sh. ni to'liq yozing.")
+        v["jtitle"] = fio
+        if file_bytes:
+            if len(file_bytes) > 5 * 1024 * 1024:
+                raise ValueError("Rasm 5 MB dan oshmasin.")
+            if not (file_bytes[:3] == b"\xff\xd8\xff" or file_bytes[:8] == b"\x89PNG\r\n\x1a\n"):
+                raise ValueError("Rasm JPG yoki PNG bo'lsin.")
+            v["_photo"] = file_bytes
     return v, int(SERVICES[key]["price"](v))
 
 
 def site_build(key, v):
     """(baytlar, fayl nomi) — saytdagi ish uchun."""
+    if key == "obyektivka":
+        import obyektivka
+        data = obyektivka.parse(v.get("topic") or "")
+        docx_b, pdf_b = obyektivka.build_all(data, v.get("_photo"))
+        safe = re.sub(r"[^A-Za-z0-9_'-]+", "_", data.get("fio") or "")[:40].strip("_") or "obyektivka"
+        v["_pdf"] = pdf_b
+        v["_pdfname"] = "Obyektivka_%s.pdf" % safe
+        return docx_b, "Obyektivka_%s.docx" % safe
     if v.get("fmt") == "bot":
         v = dict(v, fmt="pdf")           # saytda botda yechish yo'q
     blob, name, _d = build_ex(key, v)

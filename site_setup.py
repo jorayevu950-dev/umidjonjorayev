@@ -294,6 +294,11 @@ def install(B, application):
         pth = _out(re.sub(r"[^A-Za-z0-9._-]+", "_", name) if name else "ish.docx")
         with open(pth, "wb") as fh:
             fh.write(blob)
+        if v.get("_pdf"):                       # obyektivka: Word + PDF (PDF qo'shimcha fayl sifatida)
+            pp = _out(re.sub(r"[^A-Za-z0-9._-]+", "_", v.get("_pdfname") or "obyektivka.pdf"))
+            with open(pp, "wb") as fh:
+                fh.write(v["_pdf"])
+            info["_parts"] = [pp]
         return pth
 
     def generate(kind, topic, info, size, lang):      # noqa: F811
@@ -567,8 +572,8 @@ def install(B, application):
     def xz_clean(key, v, raw, fname):
         import xizmat
         cv, price = xizmat.site_clean(key, v or {}, raw, fname)
-        out = {k: val for k, val in cv.items() if k != "_raw"}
-        if raw:
+        out = {k: val for k, val in cv.items() if k not in ("_raw", "_photo", "_pdf")}
+        if raw and key != "obyektivka":
             out["topic"] = "(fayl) " + (fname or "hujjat")[:120]
         return out, price
 

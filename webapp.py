@@ -567,7 +567,7 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         active = sb("optimus_jobs", "GET", "?telegram_id=eq.%d&status=in.(%s)&select=id" % (tg, ",".join(ACTIVE)))
         if len(active or []) >= MAX_ACTIVE_JOBS:
             raise ApiError(429, "Tugallanmagan buyurtmalar ko'p. Avval oldingilari tugasin.")
-        topic = str(v.get("topic") or v.get("fan") or v.get("fan1") or key)
+        topic = str(v.get("jtitle") or v.get("topic") or v.get("fan") or v.get("fan1") or key)
         topic = (topic if len(topic) >= 3 else topic + "   ")[:300]
         lang = v.get("lang") if v.get("lang") in ("uz", "ru") else "uz"
         created = sb("optimus_jobs", "POST", "", {"telegram_id": tg, "kind": "xz_" + key, "topic": topic, "size": 1,

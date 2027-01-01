@@ -1321,7 +1321,7 @@ class Flow:
                 except Exception:  # noqa: BLE001
                     log.warning("Qaytarib bo'lmadi", exc_info=True)
             context.user_data.pop("ks", None)
-            await q.message.reply_text("❌ Tayyorlab bo'lmadi, pul balansga qaytarildi. Qayta urinib ko'ring.\n" + str(exc)[:120])
+            await q.message.reply_text("❌ Tayyorlab bo'lmadi, pul balansga qaytarildi.\n" + _friendly(exc))
             return
         chat = update.effective_chat.id
         await context.bot.send_document(chat, InputFile(io.BytesIO(res["docx"]), filename="kurs_ishi.docx"),
@@ -1430,7 +1430,7 @@ class Flow:
                         pay.add_balance(uid, PRICE_REWRITE, "kurs:rewrite_refund")
                     except Exception:  # noqa: BLE001
                         log.warning("Qaytarib bo'lmadi", exc_info=True)
-                await q.message.reply_text("❌ Qayta yozib bo'lmadi, pul qaytarildi. Yana urinib ko'ring.\n" + str(exc)[:100])
+                await q.message.reply_text("❌ Qayta yozib bo'lmadi, pul qaytarildi.\n" + _friendly(exc))
                 return
             await context.bot.send_document(update.effective_chat.id, InputFile(io.BytesIO(data), filename="kurs_ishi_yangi.docx"),
                                             caption="✅ «%s» qayta yozildi. Taxminan %s bet." % (title[:80], pages))
@@ -1445,3 +1445,11 @@ def install(app, helpers):
     app.add_handler(MessageHandler(filters.ALL & ~filters.StatusUpdate.ALL, f.on_msg), group=-3)
     app.add_handler(CallbackQueryHandler(f.on_cb, pattern="^ks:"), group=-3)
     return f
+
+
+def _friendly(exc):
+    try:
+        import aikey
+        return aikey.friendly(exc)
+    except Exception:  # noqa: BLE001
+        return "Qayta urinib ko'ring."

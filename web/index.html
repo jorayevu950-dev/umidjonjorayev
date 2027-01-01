@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>MaximusX — Mustaqil ish, Prezentatsiya, Kurs ishi | Talaba yordamchisi</title>
 <meta name="description" content="MaximusX — talaba yordamchisi. Mustaqil ish, referat, prezentatsiya, kurs ishi va misol yechish. Mavzuni yozing, tayyor .docx / .pptx faylni oling. Narxlar 3 000 so'mdan boshlanadi.">
-<meta name="keywords" content="MaximusX, Maximus X, Optimus, optimusbot, referat, prezentatsiya, mustaqil ish, amaliy ish, tezis, misol yechish, talaba yordamchisi, referat buyurtma, prezentatsiya tayyorlash, slayd tayyorlash, viktorina, test savollari, obyektivka, referat narxi">
+<meta name="keywords" content="MaximusX, Maximus X, referat, prezentatsiya, mustaqil ish, amaliy ish, tezis, misol yechish, talaba yordamchisi, referat buyurtma, prezentatsiya tayyorlash, slayd tayyorlash, viktorina, test savollari, obyektivka, referat narxi">
 <meta name="robots" content="index, follow">
 <meta name="author" content="MaximusX">
 <meta name="language" content="Uzbek">
@@ -245,6 +245,47 @@ section[id]{scroll-margin-top:84px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 @media(max-width:520px){.nav{gap:8px}.logo{flex:none;gap:8px;font-size:17px}.logo .mark{width:34px;height:34px}.navr{gap:6px}.balpill{font-size:13px}}
 .logo{flex:none}.navr{margin-left:auto}
+.modal.wide{max-width:900px;padding:24px 26px}
+.ob-h{font-size:17px;font-weight:800;margin:4px 0 12px}
+.ob-sec{display:flex;align-items:center;gap:12px;font-weight:800;font-size:16px;margin:26px 0 12px}
+.ob-sec:after{content:"";flex:1;height:1px;background:var(--line)}
+.ob-row{display:grid;gap:12px;margin-bottom:12px}
+.ob-row.c2{grid-template-columns:1fr 1fr}
+.ob-row.c3a{grid-template-columns:3fr 1fr}
+.ob-row.c1b{grid-template-columns:1fr 2fr}
+.ob-row.c2b{grid-template-columns:1fr 3fr}
+@media(max-width:640px){.ob-row.c2,.ob-row.c3a,.ob-row.c1b,.ob-row.c2b{grid-template-columns:1fr}.modal.wide{padding:18px 14px}}
+.ob-f{display:block;font-weight:700;font-size:13.5px;color:#334155}
+.ob-f i{color:#e11d48;font-style:normal}
+.ob-f small{display:block;font-weight:500;font-size:12px;color:var(--muted);margin-top:3px}
+.modal .ob-f input[type=text],.modal .ob-f select{margin-top:6px;border-radius:10px;padding:11px 12px;font-size:14.5px}
+.ob-drop{display:flex;align-items:center;justify-content:center;min-height:150px;border:2px dashed #c9c2e6;border-radius:14px;background:#faf9ff;cursor:pointer;text-align:center;padding:14px;margin-top:6px;overflow:hidden}
+.ob-drop:hover{border-color:var(--violet2)}
+.ob-drop b{display:block;font-size:13.5px;margin-top:8px}
+.ob-drop span{font-size:12px;color:var(--muted)}
+.ob-drop img{max-height:170px;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.ob-drop .ic{width:34px;height:34px;border-radius:50%;background:#eee9ff;display:inline-grid;place-items:center;color:var(--violet)}
+.ob-drop .ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2}
+.ob-list{display:grid;gap:8px;margin-top:6px}
+.ob-li{display:flex;gap:8px;align-items:center}
+.ob-li input{margin:0!important;flex:1}
+.ob-li .ob-x{flex:none;width:34px;height:34px;border-radius:9px;border:0;background:#fee2e2;color:#b91c1c;font-size:18px;font-weight:800;cursor:pointer;line-height:1}
+.ob-add{display:inline-flex;align-items:center;gap:7px;margin-top:8px;background:#111827;color:#fff;border:0;border-radius:10px;padding:8px 14px;font:inherit;font-weight:800;font-size:13px;cursor:pointer}
+.ob-add:hover{background:#000}
+.ob-add svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+.ob-grp{margin-bottom:14px}
+.ob-work{display:grid;grid-template-columns:1fr 3fr 34px;gap:8px;align-items:center}
+.ob-work input{margin:0!important}
+@media(max-width:640px){.ob-work{grid-template-columns:1fr 34px}.ob-work input:nth-child(2){grid-column:1/2}}
+.ob-rel{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px;background:#fcfbff;position:relative}
+.ob-rel .bd{display:inline-block;background:#16a34a;color:#fff;font-weight:800;font-size:12px;border-radius:7px;padding:2px 9px;margin-bottom:10px}
+.ob-rel .rm{position:absolute;right:10px;top:10px;border:0;background:#fee2e2;color:#b91c1c;border-radius:8px;padding:4px 10px;font:inherit;font-weight:700;font-size:12px;cursor:pointer}
+.ob-chk{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;margin:4px 0 10px}
+.ob-chk input{width:18px;height:18px}
+.ob-note{font-size:12.5px;color:var(--muted);margin:10px 0 0;padding-left:18px}
+.ob-note li{margin-top:4px}
+.ob-go{width:100%;margin-top:18px}
+.ob-err{background:#fff1f2;border:1px solid #fecdd3;color:#9f1239;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:12px;display:none}
 </style>
 </head>
 <body>
@@ -677,7 +718,7 @@ async function loadWorks(){
         var st = j.status === "done" ? "<span class='pill ok'>Tayyor</span>" : j.status === "working" ? "<span class='pill wait'>Yasalmoqda</span>" : j.status === "failed" ? "<span class='pill bad'>Xato</span>" : j.status === "need_payment" ? "<span class='pill bad'>To'lov kerak</span>" : "<span class='pill wait'>Navbatda</span>";
         var act = "";
         var pts = (j.meta && j.meta.parts) || [];
-        if(j.status === "done" && pts.length > 1) act = pts.map(function(_n, i){ return "<button type='button' class='go dlbtn' data-id='" + esc(j.id) + "' data-part='" + i + "'>" + (i + 1) + "-qism ↓</button>"; }).join(" ");
+        if(j.status === "done" && pts.length > 1) act = pts.map(function(_n, i){ return "<button type='button' class='go dlbtn' data-id='" + esc(j.id) + "' data-part='" + i + "'>" + (j.kind === "xz_obyektivka" ? (i === 0 ? "Word" : "PDF") : (i + 1) + "-qism") + " ↓</button>"; }).join(" ");
         else if(j.status === "done" && j.file_name) act = "<button type='button' class='go dlbtn' data-id='" + esc(j.id) + "'>Yuklab olish ↓</button>";
         else if(j.status === "done" && j.result_text) act = "<details><summary class='go' style='cursor:pointer'>Natijani ko'rish</summary><pre style='white-space:pre-wrap;font-size:13px;margin-top:8px'>" + esc(j.result_text) + "</pre></details>";
         else if(j.status === "need_payment") act = "<span class='muted'>" + esc(j.error || "Balans yetarli emas") + "</span> <button type='button' class='go retrybtn' data-id='" + esc(j.id) + "'>Qayta urinish</button>";
@@ -1174,8 +1215,7 @@ var BOTONLY = [
   {icon:"font", title:"PDF shrifti", text:"Faylni Times New Roman, 14, interval 1.5 ko'rinishiga keltirish."},
   {icon:"rasm", title:"Rasmdan matn va PDF", text:"Rasmdagi matnni ajratish, rasmlarni bitta PDF qilish."},
   {icon:"konvert", title:"Fayl konvertor", text:"Fayllarni bir formatdan boshqasiga o'tkazish, ZIP arxiv."},
-  {icon:"baza", title:"Tayyor testlar", text:"Fanlar bo'yicha tayyor test savollari bazasi."},
-  {icon:"obyektivka", title:"Obyektivka", text:"Obyektivka (ma'lumotnoma) Word va PDF shaklida."}
+  {icon:"baza", title:"Tayyor testlar", text:"Fanlar bo'yicha tayyor test savollari bazasi."}
 ];
 var XICON = {amaliy: "amaliy2"};
 function goArrow(){ return '<span class="go2">Buyurtma <svg viewBox="0 0 24 24">' + ICONS.arrow + '</svg></span>'; }
@@ -1185,14 +1225,14 @@ function sCard(attr, icon, title, text, price, tag, cls){
 function grp(t, s, cards){ return cards.length ? '<div class="group-h"><h3>' + esc(t) + '</h3><span>' + esc(s || "") + '</span></div><div class="sgrid">' + cards.join("") + '</div>' : ""; }
 function renderServices(){
   var el = $("svcRoot"); if(!el) return;
-  var by = {maktab: [], oqituvchi: [], qoshimcha: [], other: []};
+  var by = {maktab: [], oqituvchi: [], qoshimcha: [], other: [], sayt: []};
   Object.keys(XZ).forEach(function(k){
     var s = XZ[k], g = by[s.group] ? s.group : "other";
-    by[g].push(sCard('data-xz="' + esc(k) + '"', XICON[k] || k, s.title, s.about, s.from_price ? s.from_price.toLocaleString("uz-UZ") + " so'mdan" : "", ""));
+    by[g].push(sCard('data-xz="' + esc(k) + '"', XICON[k] || k, s.title, s.about, s.from_price ? s.from_price.toLocaleString("uz-UZ") + " so'mdan" : (s.custom ? "Bepul" : ""), ""));
   });
   var core = CORE.map(function(c){ return sCard('data-core="' + c.kind + '"', c.icon, c.title, c.text, c.price, ""); });
   var bot = BOTONLY.map(function(c){ return sCard('data-bot="1"', c.icon, c.title, c.text, "", "Botda", "bot"); });
-  el.innerHTML = grp("Asosiy xizmatlar", "Saytning o'zida buyurtma berasiz", core)
+  el.innerHTML = grp("Asosiy xizmatlar", "Saytning o'zida buyurtma berasiz", core.concat(by.sayt))
     + grp("Maktab o'quvchilari va abituriyentlar", "DTM testlari, insho, asar tahlili, ingliz tili", by.maktab)
     + grp("O'qituvchilar uchun", "Reja, ma'ruza, dastur, topshiriqlar, tezis", by.oqituvchi)
     + grp("Qo'shimcha xizmatlar", "Tarjima, matnni qayta yozish va fayl vositalari", by.qoshimcha.concat(by.other).concat(bot));
@@ -1216,12 +1256,14 @@ $("svcRoot").addEventListener("click", function(ev){
 
 /* ---- botdagi xizmatlar uchun avtomatik forma ---- */
 var XS = null, quoteT = null;
-function closeXz(){ $("xzBack").classList.remove("open"); document.body.style.overflow = ""; XS = null; }
+function closeXz(){ $("xzBack").classList.remove("open"); $("xzBox").classList.remove("wide"); document.body.style.overflow = ""; XS = null; }
 function fileToB64(f){
   return new Promise(function(res, rej){ var r = new FileReader(); r.onerror = function(){ rej(new Error("Fayl o'qilmadi")); }; r.onload = function(){ res(String(r.result).split(",")[1] || ""); }; r.readAsDataURL(f); });
 }
 function openXz(key){
   var s = XZ[key]; if(!s) return;
+  if(s.custom === "oby") return openOby(key);
+  $("xzBox").classList.remove("wide");
   if(!session){ toast("Avval saytga kiring"); $("kirish").scrollIntoView({behavior: "smooth"}); return; }
   XS = {key: key, s: s, v: {}, file: "", fname: "", price: 0};
   var h = '<div class="mh">' + ico(XICON[key] || key, "sm") + '<h3>' + esc(s.title) + '</h3><button type="button" class="x" id="xzClose" aria-label="Yopish"><svg viewBox="0 0 24 24">' + ICONS.close + '</svg></button></div><p class="about">' + esc(s.about) + '</p>';
@@ -1296,6 +1338,163 @@ async function submitXz(){
 }
 $("xzBack").addEventListener("mousedown", function(e){ if(e.target === $("xzBack")) closeXz(); });
 document.addEventListener("keydown", function(e){ if(e.key === "Escape" && XS) closeXz(); });
+
+/* ---- Obyektivka: jadval-forma (botdagi bilan bir xil natija: Word + PDF) ---- */
+var OBY_ROLES = ["Otasi","Onasi","Akasi","Ukasi","Opasi","Singlisi","Turmush o'rtog'i","O'g'li","Qizi","Qaynotasi","Qaynonasi","Tog'asi","Amakisi","Xolasi","Ammasi","Buvisi","Buvasi"];
+var OBY_EDU = ["Oliy","Oliy (magistratura)","O'rta maxsus","O'rta","Tugallanmagan oliy"];
+var OB = {photo: ""};
+function obEl(tag, attrs, html){ var e = document.createElement(tag); if(attrs){ for(var k in attrs){ e.setAttribute(k, attrs[k]); } } if(html != null) e.innerHTML = html; return e; }
+function obCl(s){ return String(s == null ? "" : s).replace(/[|\r\n]+/g, " ").replace(/\s+/g, " ").trim(); }
+function obIn(id, label, ph, req, hint, val){ return '<label class="ob-f">' + label + (req ? ' <i>*</i>' : '') + '<input type="text" id="' + id + '" placeholder="' + esc(ph || "") + '" maxlength="200"' + (val ? ' value="' + esc(val) + '"' : '') + '>' + (hint ? '<small>' + hint + '</small>' : '') + '</label>'; }
+function obList(id, title, ph){ return '<div class="ob-grp"><div class="ob-f">' + title + '</div><div class="ob-list" id="' + id + '"></div><button type="button" class="ob-add" data-ob-add="' + id + '" data-ph="' + esc(ph) + '"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Maydon qo\'shish</button></div>'; }
+function obAddItem(id, ph, val, nofocus){
+  var box = $(id); if(!box) return;
+  var row = obEl("div", {"class": "ob-li"});
+  var inp = obEl("input", {type: "text", maxlength: "200", placeholder: ph || ""}); if(val) inp.value = val;
+  var x = obEl("button", {type: "button", "class": "ob-x", "aria-label": "O'chirish"}, "×");
+  x.onclick = function(){ row.remove(); };
+  row.appendChild(inp); row.appendChild(x); box.appendChild(row);
+  if(!val && !nofocus) inp.focus();
+}
+function obAddWork(){
+  var box = $("obWork"); var row = obEl("div", {"class": "ob-work"});
+  var a = obEl("input", {type: "text", maxlength: "40", placeholder: "Yillari: 2013-2024"});
+  var b = obEl("input", {type: "text", maxlength: "200", placeholder: "Ish joyi va lavozimi: Olot tumani 26-maktab o'quvchisi"});
+  var x = obEl("button", {type: "button", "class": "ob-x", "aria-label": "O'chirish"}, "×"); x.onclick = function(){ row.remove(); };
+  row.appendChild(a); row.appendChild(b); row.appendChild(x); box.appendChild(row);
+}
+function obRelCount(){ return document.querySelectorAll("#obRels .ob-rel").length; }
+function obRenumber(){ var rs = document.querySelectorAll("#obRels .ob-rel"); for(var i = 0; i < rs.length; i++){ var sel = rs[i].querySelector("select.role"); rs[i].querySelector(".bd").textContent = (i + 1) + ". " + sel.value; rs[i].querySelector(".rm").style.display = rs.length > 1 ? "" : "none"; } }
+function obAddRel(role){
+  var n = obRelCount() + 1; role = role || (n === 1 ? "Otasi" : n === 2 ? "Onasi" : "Akasi");
+  var c = obEl("div", {"class": "ob-rel"});
+  c.innerHTML = '<span class="bd"></span><button type="button" class="rm">O\'chirish</button>'
+    + '<div class="ob-row c1b"><label class="ob-f">Qarindoshligi <i>*</i><select class="role">' + OBY_ROLES.map(function(r){ return '<option' + (r === role ? ' selected' : '') + '>' + esc(r) + '</option>'; }).join("") + '</select></label>'
+    + '<label class="ob-f">F.I.Sh. (Familiya Ism Sharif) <i>*</i><input type="text" class="fio" maxlength="120" placeholder="Misol: Abdullayev Bahodir Salimovich"></label></div>'
+    + '<label class="ob-f" style="margin-bottom:12px">Tug\'ilgan yili va joyi <i>*</i><input type="text" class="yil" maxlength="160" placeholder="Misol: 1941 yil, Samarqand shahri"></label>'
+    + '<label class="ob-chk"><input type="checkbox" class="dead"> Vafot etgan</label>'
+    + '<div class="ob-row c2b deadrow" style="display:none"><label class="ob-f">Vafot yili<input type="text" class="dyil" maxlength="4" placeholder="2019"></label><span></span></div>'
+    + '<label class="ob-f" style="margin-bottom:12px"><span class="ishl">Ish joyi va lavozimi</span> <i class="ishreq">*</i><input type="text" class="ish" maxlength="200" placeholder="Misol: Pensiyada (Toshkent davlat iqtisodiyot universiteti o\'qituvchisi)"></label>'
+    + '<label class="ob-f">Turar joyi <i class="joyreq">*</i><input type="text" class="joy" maxlength="200" placeholder="Misol: Toshkent shahri, Mirzo Ulug\'bek tumani, B.Niyozov ko\'chasi, 30-uy"></label>';
+  $("obRels").appendChild(c);
+  var dead = c.querySelector(".dead");
+  dead.onchange = function(){
+    c.querySelector(".deadrow").style.display = dead.checked ? "" : "none";
+    c.querySelector(".ishl").textContent = dead.checked ? "Sobiq ish joyi va lavozimi" : "Ish joyi va lavozimi";
+    c.querySelector(".ishreq").style.display = dead.checked ? "none" : "";
+    c.querySelector(".joyreq").style.display = dead.checked ? "none" : "";
+  };
+  c.querySelector("select.role").onchange = obRenumber;
+  c.querySelector(".rm").onclick = function(){ if(obRelCount() > 1){ c.remove(); obRenumber(); } };
+  obRenumber();
+}
+function obVals(id){ var o = []; document.querySelectorAll("#" + id + " input").forEach(function(i){ var v = obCl(i.value).replace(/;/g, ","); if(v) o.push(v); }); return o; }
+function obPhotoPick(file){
+  var err = $("obErr");
+  if(!file) return;
+  if(file.size > 5 * 1024 * 1024){ obFail("Rasm 5 MB dan oshmasin."); return; }
+  var url = URL.createObjectURL(file), img = new Image();
+  img.onload = function(){
+    var W = 600, H = 800, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    var sw = img.width, sh = img.height, r = 3 / 4, cw = sw, ch = sh;
+    if(sw / sh > r){ cw = Math.round(sh * r); } else { ch = Math.round(sw / r); }
+    var sx = Math.round((sw - cw) / 2), sy = Math.round((sh - ch) / 2);
+    var ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); ctx.drawImage(img, sx, sy, cw, ch, 0, 0, W, H);
+    var data = cv.toDataURL("image/jpeg", 0.9); OB.photo = data.split(",")[1] || "";
+    $("obDropIn").innerHTML = '<div><img alt="" src="' + data + '"><b>Rasm tanlandi</b><span>Almashtirish uchun bosing</span></div>';
+    URL.revokeObjectURL(url);
+    if(err) err.style.display = "none";
+  };
+  img.onerror = function(){ obFail("Rasm o'qilmadi. JPG yoki PNG tanlang."); URL.revokeObjectURL(url); };
+  img.src = url;
+}
+function obFail(t){ var e = $("obErr"); if(!e) return; e.textContent = t; e.style.display = "block"; e.scrollIntoView({behavior: "smooth", block: "center"}); }
+function openOby(key){
+  if(!session){ toast("Avval saytga kiring"); $("kirish").scrollIntoView({behavior: "smooth"}); return; }
+  OB = {photo: ""};
+  XS = {key: key, s: XZ[key], v: {}, oby: true};
+  var box = $("xzBox"); box.classList.add("wide");
+  var s = XZ[key];
+  var h = '<div class="mh">' + ico(XICON[key] || key, "sm") + '<h3>' + esc(s.title) + '</h3><button type="button" class="x" id="xzClose" aria-label="Yopish"><svg viewBox="0 0 24 24">' + ICONS.close + '</svg></button></div>'
+    + '<p class="about">' + esc(s.about) + '</p><div class="ob-h">Ma\'lumotlarni kiriting:</div>'
+    + '<div class="ob-f">Rasm (3x4)</div><label class="ob-drop"><input type="file" accept="image/*" id="obPhoto" style="display:none!important"><span id="obDropIn"><span class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17l5-5 4 4 2-2 3 3"/></svg></span><b>Rasm yuklash</b><span>3x4 nisbatda · Maks: 5MB</span></span></label>'
+    + '<p class="muted" style="font-size:12px;margin:6px 0 14px">Rasm avtomatik 3x4 ga qirqiladi. Yuklamasangiz, o\'sha joyda bo\'sh ramka qoladi.</p>'
+    + '<div class="ob-row c3a">' + obIn("obFio", "F.I.Sh. (Familiya Ism Sharif)", "Misol: Abdullayev Bahodir Bahodirovich", true) + obIn("obMillat", "Millati", "Misol: O'zbek", true) + '</div>'
+    + '<div class="ob-row c1b">' + obIn("obTyil", "Tug'ilgan sana", "Misol: 27.02.1972", true, "Format: kun.oy.yil") + obIn("obTjoy", "Tug'ilgan joyi", "Misol: Qashqadaryo viloyati, Nishon tumani", true) + '</div>'
+    + '<div class="ob-row c1b"><label class="ob-f">Ma\'lumoti <i>*</i><select id="obEdu"><option value="">Tanlang</option>' + OBY_EDU.map(function(e){ return '<option>' + esc(e) + '</option>'; }).join("") + '</select></label>' + obIn("obMut", "Ma'lumoti bo'yicha mutaxassisligi", "Misol: Falsafa") + '</div>'
+    + '<div class="ob-row">' + obIn("obSana", "Joriy lavozim sanasi", "Misol: 2023 yil 1 dekabrdan", true) + '</div>'
+    + '<div class="ob-row">' + obIn("obLav", "Joriy lavozim to'liq", "Misol: Toshkent davlat transport universiteti yurisprudensiya yo'nalishi talabasi", true) + '</div>'
+    + '<div class="ob-row">' + obIn("obPartiya", "Partiyaviyligi", "Misol: O'zbekiston Xalq demokratik partiyasi a'zosi") + '</div>'
+    + '<div class="ob-row">' + obIn("obDep", "Xalq deputatlari respublika, viloyat, shahar va tuman Kengashi deputatimi yoki boshqa saylanadigan organlarning a'zosimi", "Misol: Xalq deputatlari Toshkent shahar Kengashi deputati, 2019–2024 y.y.") + '</div>'
+    + obList("obTil", "Qaysi chet tillarini biladi", "Misol: Ingliz tili")
+    + obList("obEdus", "Tamomlagan (O'quv yurtlari)", "Misol: 2025-yil 26-maktab (11-sinf)")
+    + obList("obDar", "Ilmiy darajasi", "Misol: Fan nomzodi (PhD)")
+    + obList("obUnv", "Ilmiy unvoni", "Misol: Dotsent")
+    + obList("obMuk", "Davlat mukofotlari bilan taqdirlanganmi", "Misol: «Mehnat shuhrati» ordeni")
+    + '<div class="ob-sec">Mehnat faoliyati</div><div id="obWork" class="ob-list"></div><button type="button" class="ob-add" id="obWorkAdd"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Maydon qo\'shish</button>'
+    + '<div class="ob-sec">Qarindoshlari haqida ma\'lumot</div><div id="obRels"></div><button type="button" class="ob-add" id="obRelAdd"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Maydon qo\'shish</button>'
+    + '<div class="ob-err" id="obErr"></div>'
+    + '<div class="pricebar" style="margin-top:18px"><span>Narxi</span><b>Bepul</b></div>'
+    + '<button class="btn ob-go" id="obGo" type="button">Tasdiqlash</button>'
+    + '<ul class="ob-note"><li><i style="color:#e11d48;font-style:normal">*</i> bilan belgilangan maydonlarni to\'ldirish majburiy.</li><li>Hujjat faqat O\'zbek (lotin) tilida tayyorlanadi. Word (tahrirlash uchun) va PDF (chop etish uchun) beriladi.</li></ul>';
+  box.innerHTML = h;
+  $("xzBack").classList.add("open"); document.body.style.overflow = "hidden";
+  $("xzClose").onclick = closeXz;
+  obAddItem("obTil", "Misol: Ingliz tili", "", true); obAddWork(); obAddRel("Otasi");
+  /* bo'sh boshlang'ich qatorlar: fokus olmasin */
+  box.addEventListener("click", obClick);
+  $("obPhoto").addEventListener("change", function(){ obPhotoPick(this.files[0]); });
+  $("obWorkAdd").onclick = obAddWork;
+  $("obRelAdd").onclick = function(){ obAddRel(); };
+  $("obGo").onclick = obSubmit;
+}
+function obClick(e){
+  var b = e.target.closest("[data-ob-add]"); if(!b) return;
+  obAddItem(b.dataset.obAdd, b.dataset.ph || "", "");
+}
+function obBuild(){
+  var g = function(id){ return obCl(($(id) || {}).value); };
+  var miss = [];
+  var need = function(id, name){ if(!g(id)) miss.push(name); };
+  need("obFio", "F.I.Sh."); need("obMillat", "Millati"); need("obTyil", "Tug'ilgan sana"); need("obTjoy", "Tug'ilgan joyi");
+  if(!g("obEdu")) miss.push("Ma'lumoti"); need("obSana", "Joriy lavozim sanasi"); need("obLav", "Joriy lavozim");
+  if(miss.length) return {err: "To'ldiring: " + miss.join(", ") + "."};
+  if(!/^\d{1,2}\.\d{1,2}\.\d{4}$/.test(g("obTyil"))) return {err: "Tug'ilgan sana kun.oy.yil ko'rinishida bo'lsin. Masalan: 27.02.1972"};
+  var L = [];
+  var put = function(k, v, d){ L.push(k + ": " + (v || d)); };
+  put("F.I.SH", g("obFio")); put("Sana", g("obSana")); put("Lavozim", g("obLav"));
+  put("Tug'ilgan yili", g("obTyil")); put("Tug'ilgan joyi", g("obTjoy")); put("Millati", g("obMillat"));
+  put("Partiyaviyligi", g("obPartiya"), "-"); put("Ma'lumoti", g("obEdu")); 
+  put("Tamomlagan", obVals("obEdus").join("; "), "-"); put("Mutaxassisligi", g("obMut"), "-");
+  put("Ilmiy darajasi", obVals("obDar").join("; "), "yo'q"); put("Ilmiy unvoni", obVals("obUnv").join("; "), "yo'q");
+  put("Chet tillari", obVals("obTil").join(", "), "-"); put("Mukofot", obVals("obMuk").join("; "), "yo'q"); put("Deputat", g("obDep"), "yo'q");
+  document.querySelectorAll("#obWork .ob-work").forEach(function(r){
+    var i = r.querySelectorAll("input"), d = obCl(i[0].value), w = obCl(i[1].value);
+    if(d && w) L.push("Mehnat: " + d + " | " + w);
+  });
+  var rels = document.querySelectorAll("#obRels .ob-rel"), k = 0;
+  for(var n = 0; n < rels.length; n++){
+    var c = rels[n], q = function(s){ return obCl(c.querySelector(s).value); };
+    var role = q("select.role"), fio = q(".fio"), yil = q(".yil"), ish = q(".ish"), joy = q(".joy"), dead = c.querySelector(".dead").checked;
+    if(!fio && !yil && !ish && !joy) continue;
+    if(!fio || !yil || (!dead && (!ish || !joy))) return {err: (n + 1) + "-qarindosh (" + role + "): majburiy maydonlarni to'ldiring."};
+    var parts = [fio, yil, ish || "-", joy || "-"];
+    if(dead) parts.push("vafot " + (q(".dyil").replace(/\D/g, "").slice(0, 4) || ""));
+    L.push(role + ": " + parts.join(" | ")); k++;
+  }
+  if(!k) return {err: "Kamida bitta qarindosh ma'lumotini kiriting."};
+  return {text: L.join("\n")};
+}
+async function obSubmit(){
+  var btn = $("obGo"), e = $("obErr"); e.style.display = "none";
+  var r = obBuild(); if(r.err){ obFail(r.err); return; }
+  btn.disabled = true; btn.textContent = "Yuborilmoqda...";
+  try{
+    await api("/xz/order", {method: "POST", body: {key: "obyektivka", v: {topic: r.text}, file: OB.photo || undefined, file_name: OB.photo ? "rasm.jpg" : undefined}});
+    closeXz(); toast("Buyurtma qabul qilindi. Bir necha soniyada «Buyurtmalarim»da Word va PDF chiqadi.");
+    loadWorks(); refreshMe(); $("myPanel").scrollIntoView({behavior: "smooth"});
+  }catch(err){ obFail(err.message || "Xato bo'ldi"); btn.disabled = false; btn.textContent = "Tasdiqlash"; }
+}
 
 /* ---- admin analitika ---- */
 function shortMoney(n){ n = Number(n || 0); return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + " mln" : n >= 1e3 ? Math.round(n / 1e3) + " ming" : String(n); }
