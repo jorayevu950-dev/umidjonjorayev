@@ -237,9 +237,9 @@ def make_card(name, orders, streak, points):
 
 
 # ---------------------------------------------------------------- sayt uchun sof funksiyalar (bot bilan bir xil ma'lumot va qoidalar)
-def quiz_today():
-    from oyin_savollar import BANK
-    return BANK[datetime.date.fromisoformat(today()).toordinal() % len(BANK)]
+def quiz_today(uid):
+    from oyin_savollar import quiz_for
+    return quiz_for(uid, today())
 
 
 def site_state(uid):
@@ -254,7 +254,7 @@ def site_state(uid):
            "points": n * 10 + u["streak"], "badge": bname, "level": lvl + 1, "next_in": (nxt - n) if nxt else 0,
            "quiz_prize": QUIZ_PRIZE, "streak_prizes": STREAK_PRIZE}
     if not out["quiz_done"]:
-        q = quiz_today()
+        q = quiz_today(uid)
         out["quiz"] = {"text": q[0], "options": q[1]}
     return out
 
@@ -278,7 +278,7 @@ def site_wheel(uid):
 def site_quiz_answer(uid, idx):
     if done_today(uid, "quiz"):
         return {"error": "Bugun javob bergansiz. Ertaga yangi savol bor!"}
-    text, opts, correct, fact = quiz_today()
+    text, opts, correct, fact = quiz_today(uid)
     ok = int(idx) == correct
     _log(uid, "quiz", 0, 1 if ok else 0)
     got = credit(uid, QUIZ_PRIZE, "quiz") if ok else 0
@@ -387,14 +387,14 @@ def install(app, helpers):
         except Exception:  # noqa: BLE001
             await q.message.reply_text(res + extra, parse_mode=ParseMode.HTML)
 
-    def quiz_q():
-        return BANK[datetime.date.fromisoformat(today()).toordinal() % len(BANK)]
+    def quiz_q(uid):
+        return quiz_today(uid)
 
     async def quiz(q, uid):
         if await asyncio.to_thread(done_today, uid, "quiz"):
             await q.message.reply_text("🧠 Bugungi savolga javob bergansiz. Ertaga yangi savol bor!")
             return
-        text, opts, _c, _f = quiz_q()
+        text, opts, _c, _f = quiz_q(uid)
         kb = [[InlineKeyboardButton(o, callback_data="oy:ans:%d" % i)] for i, o in enumerate(opts)]
         await q.message.reply_text("🧠 <b>Kunlik viktorina</b>\n\n%s\n\nTo'g'ri javobga +%d so'm." % (esc(text), QUIZ_PRIZE),
                                    reply_markup=InlineKeyboardMarkup(kb), parse_mode=ParseMode.HTML)
@@ -403,7 +403,7 @@ def install(app, helpers):
         if await asyncio.to_thread(done_today, uid, "quiz"):
             await q.answer("Bugun allaqachon javob berdingiz", show_alert=True)
             return
-        text, opts, correct, fact = quiz_q()
+        text, opts, correct, fact = quiz_q(uid)
         ok = idx == correct
         await asyncio.to_thread(_log, uid, "quiz", 0, 1 if ok else 0)
         got = await asyncio.to_thread(credit, uid, QUIZ_PRIZE, "quiz") if ok else 0
