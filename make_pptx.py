@@ -151,8 +151,13 @@ def _alpha(shape, color_hex, alpha_pct):
             alpha.set("val", str(int(alpha_pct * 1000)))
 
 
+MARK = "__mark__"   # raqam belgisi: shakli dizayndan olinadi
+
+
 def _rect(slide, left, top, width, height, color_hex, alpha_pct=None,
           shape=MSO_SHAPE.RECTANGLE, radius=None):
+    if shape == MARK:
+        shape, radius = P_MARK, P_MARK_R
     s = slide.shapes.add_shape(shape, Inches(left), Inches(top), Inches(width), Inches(height))
     if alpha_pct is None:
         _solid(s, color_hex)
@@ -740,9 +745,10 @@ def _panel_layout(index, premium=False, has_image=False):
 
 
 def _create_presentation(data, out_dir, stamp="", theme=None):
-    th = get_theme(theme or data.get("theme"))
-    if th.get("engine") == "premium":
-        return _create_premium(data, out_dir, stamp, th)
+    key = theme or data.get("theme")
+    th = dict(get_theme(key))
+    th["style"] = key if key in STYLES else "premium"
+    return _create_premium(data, out_dir, stamp, th)
     lang = data.get("lang", "uz")
     work_title = i18n.kind_title(lang, data.get("kind") or "prezentatsiya")
     topic = data["topic"]
@@ -808,7 +814,7 @@ def _create_presentation(data, out_dir, stamp="", theme=None):
             pal = _theme_palette(th)
             hh = 4.0 if take else 4.95
             v = _plain_variant(number, len(bullets[:5]))
-            fn = {1: _v_columns, 2: _v_timeline, 4: _v_zigzag, 5: _v_grid}.get(v)
+            fn = {1: _v_columns, 2: _v_timeline, 4: _v_zigzag, 5: _v_grid, 6: _v_chevron, 7: _v_bignum}.get(v)
             if fn:
                 fn(slide, bullets[:5], 0.95, 1.65, 11.4, hh, pal, th["card_bg"], th["text"], th["font"],
                    False, number)
@@ -885,6 +891,89 @@ P_LIGHT = ("EEF4FC", "C9DBF2")
 P_DARK = ("0A1F44", "1C4E9A")
 P_BGS = [("EEF4FC", "C9DBF2"), ("FFF7EC", "FBDFBC"), ("EBF8F5", "BDE5DC"), ("F3F0FD", "D5CBF3")]
 P_HEAD_FONT = "Georgia"
+P_BODY_FONT = "Calibri"
+P_MARK = MSO_SHAPE.OVAL          # raqam belgisi shakli
+P_MARK_R = None                  # yumaloq to'rtburchak uchun burchak radiusi
+P_RADIUS = 0.07                  # kartochka burchaklari
+P_SHADOW = True
+P_EDGE = None                    # kartochka chizig'i rangi
+P_DECOR = "circles"              # och slaydlar bezagi
+P_RULE = "bar"                   # sarlavha ostidagi chiziq turi
+P_TSTYLE = "circles"             # to'q slaydlar (titul, xulosa, yakun) bezagi
+P_BUBBLE = MSO_SHAPE.CLOUD       # ko'rsatkich belgisi
+P_PILL = True                    # nishon (badge) yumaloqmi
+
+_S = MSO_SHAPE
+STYLES = {
+    "premium": dict(
+        colors=["F7931E", "1B9AAA", "3A6EA5", "4CAF50", "E5484D"], dark=("0A1F44", "1C4E9A"), light=("EEF4FC", "C9DBF2"),
+        bgs=[("EEF4FC", "C9DBF2"), ("FFF7EC", "FBDFBC"), ("EBF8F5", "BDE5DC"), ("F3F0FD", "D5CBF3")],
+        title="0B2447", text="1B2A41", lead="2F6BC2", sub="BFD0EA", muted="5B6B82", head="Georgia", body="Calibri",
+        mark=_S.OVAL, mark_r=None, radius=0.07, shadow=True, edge=None, decor="circles", rule="bar", tstyle="circles",
+        bubble=_S.CLOUD, pill=True),
+    "classic": dict(
+        colors=["C8962E", "1F4E79", "8C2F39", "2E7D5B", "5C6B7A"], dark=("0C2A4A", "1F4E79"), light=("FBFAF6", "ECE7DA"),
+        bgs=[("FBFAF6", "ECE7DA"), ("F6F8FB", "DCE4EF"), ("FAF6F0", "EBDDC8"), ("F4F7F4", "D9E4DA")],
+        title="10375C", text="1F2A37", lead="8C2F39", sub="D8DEE8", muted="667085", head="Cambria", body="Arial",
+        mark=_S.ROUNDED_RECTANGLE, mark_r=0.08, radius=0.02, shadow=True, edge="D9CFB8", decor="corner", rule="double",
+        tstyle="frame", bubble=_S.ROUNDED_RECTANGLE, pill=False),
+    "emerald": dict(
+        colors=["16A34A", "CA8A04", "0F766E", "84CC16", "DD6B20"], dark=("0F3D24", "1C7A45"), light=("F3FAF4", "CFE8D6"),
+        bgs=[("F3FAF4", "CFE8D6"), ("FFFBEA", "F7E7A6"), ("ECFDF5", "B7EBD0"), ("F7FEE7", "DDEFB0")],
+        title="14532D", text="12351F", lead="15803D", sub="CDE8D4", muted="587A66", head="Trebuchet MS", body="Tahoma",
+        mark=_S.HEXAGON, mark_r=None, radius=0.2, shadow=True, edge=None, decor="dots", rule="pill", tstyle="hex",
+        bubble=_S.OVAL, pill=True),
+    "modern": dict(
+        colors=["FF5A5F", "0EA5A4", "6366F1", "D97706", "10B981"], dark=("0B3B40", "0F766E"), light=("FFFFFF", "E6F6F5"),
+        bgs=[("FFFFFF", "E6F6F5"), ("FFF5F5", "FFD9D9"), ("F5F7FF", "DCE0FF"), ("FFFBEB", "FDE9B0")],
+        title="0F172A", text="1F2937", lead="0F766E", sub="B6E3E0", muted="64748B", head="Segoe UI", body="Segoe UI",
+        mark=_S.ROUNDED_RECTANGLE, mark_r=0.3, radius=0.16, shadow=False, edge="E2E8F0", decor="stripes", rule="bar",
+        tstyle="panel", bubble=_S.ROUNDED_RECTANGLE, pill=True),
+    "night": dict(
+        colors=["06B6D4", "8B5CF6", "F43F5E", "22C55E", "CA8A04"], dark=("070B1A", "1E2A5A"), light=("F1F5F9", "D5DFEC"),
+        bgs=[("F1F5F9", "D5DFEC"), ("EEF2FF", "D2DAFF"), ("ECFEFF", "BDEFF6"), ("F8FAFC", "DEE5EE")],
+        title="0F172A", text="1E293B", lead="0E7490", sub="A5B4D4", muted="64748B", head="Tahoma", body="Calibri",
+        mark=_S.OCTAGON, mark_r=None, radius=0.03, shadow=True, edge=None, decor="stripes", rule="thin", tstyle="diag",
+        bubble=_S.HEXAGON, pill=False),
+    "royal": dict(
+        colors=["C026D3", "7C3AED", "DB2777", "4F46E5", "D97706"], dark=("2E1065", "6D28D9"), light=("FBF8FF", "E9DDFB"),
+        bgs=[("FBF8FF", "E9DDFB"), ("FFF1F8", "FBD0E6"), ("F3F0FF", "D9D0FF"), ("FFF8EB", "FBE3B5")],
+        title="3B0F7A", text="2E1065", lead="7C3AED", sub="E0D0FA", muted="6B5B8C", head="Palatino Linotype", body="Calibri",
+        mark=_S.OVAL, mark_r=None, radius=0.2, shadow=True, edge=None, decor="circles", rule="diamond", tstyle="diamonds",
+        bubble=_S.OVAL, pill=True),
+    "minimal": dict(
+        colors=["E11D48", "111827", "6B7280", "0EA5E9", "D97706"], dark=("111827", "374151"), light=("FFFFFF", "EEF0F3"),
+        bgs=[("FFFFFF", "EEF0F3"), ("FFFFFF", "F5F5F4"), ("FAFAFA", "E7E9EE"), ("FFFFFF", "FDECEF")],
+        title="111827", text="1F2937", lead="E11D48", sub="D1D5DB", muted="6B7280", head="Garamond", body="Arial",
+        mark=_S.ROUNDED_RECTANGLE, mark_r=0.02, radius=0.01, shadow=False, edge="D6DAE0", decor="none", rule="thin",
+        tstyle="left", bubble=_S.ROUNDED_RECTANGLE, pill=False),
+    "ocean": dict(
+        colors=["0EA5E9", "0369A1", "14B8A6", "6366F1", "D97706"], dark=("04263F", "0C6AA6"), light=("F0F9FF", "CDEBFB"),
+        bgs=[("F0F9FF", "CDEBFB"), ("ECFEFF", "BFF0F5"), ("EFF6FF", "C8DBFA"), ("F0FDFA", "C3EFE5")],
+        title="075985", text="0C3B5A", lead="0369A1", sub="BAE6FD", muted="4F7A99", head="Trebuchet MS", body="Calibri",
+        mark=_S.REGULAR_PENTAGON, mark_r=None, radius=0.12, shadow=True, edge=None, decor="waves", rule="pill", tstyle="waves",
+        bubble=_S.CLOUD, pill=True),
+    "sunset": dict(
+        colors=["F97316", "DC2626", "D97706", "B45309", "0D9488"], dark=("5A1A0A", "C2410C"), light=("FFF8F1", "FBE3CF"),
+        bgs=[("FFF8F1", "FBE3CF"), ("FFFBEB", "FCE7A6"), ("FFF1F2", "FECDD3"), ("FEF7ED", "F9D9B5")],
+        title="7C2D12", text="3B1708", lead="C2410C", sub="FED7AA", muted="8A5A44", head="Constantia", body="Calibri",
+        mark=_S.SNIP_1_RECTANGLE, mark_r=None, radius=0.1, shadow=True, edge=None, decor="rings", rule="double", tstyle="sun",
+        bubble=_S.OVAL, pill=True),
+}
+_BASE_LIT = {"1B2A41": "text", "0B2447": "title", "2F6BC2": "lead", "BFD0EA": "sub", "5B6B82": "muted"}
+_PREM_LOCK = threading.RLock()
+
+
+def _apply_style(key):
+    st = STYLES.get(key) or STYLES["premium"]
+    g = globals()
+    g["P_COLORS"] = list(st["colors"])
+    g["P_DARK"], g["P_LIGHT"], g["P_BGS"] = st["dark"], st["light"], list(st["bgs"])
+    g["P_HEAD_FONT"], g["P_BODY_FONT"] = st["head"], st["body"]
+    g["P_MARK"], g["P_MARK_R"], g["P_RADIUS"] = st["mark"], st["mark_r"], st["radius"]
+    g["P_SHADOW"], g["P_EDGE"], g["P_DECOR"], g["P_RULE"] = st["shadow"], st["edge"], st["decor"], st["rule"]
+    g["P_TSTYLE"], g["P_BUBBLE"], g["P_PILL"] = st["tstyle"], st["bubble"], st["pill"]
+    return st
 
 
 def _gradient(slide, c1, c2, angle=315):
@@ -914,10 +1003,15 @@ def _shadow(shape, alpha=16):
     etree.SubElement(clr, qn("a:alpha")).set("val", str(alpha * 1000))
 
 
-def _card(slide, left, top, width, height, color="FFFFFF", radius=0.07, alpha=None, shadow=True):
+def _card(slide, left, top, width, height, color="FFFFFF", radius=None, alpha=None, shadow=True):
+    if radius is None or radius == 0.07:
+        radius = P_RADIUS
     s = _rect(slide, left, top, width, height, color, alpha_pct=alpha,
               shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=radius)
-    if shadow and alpha is None:
+    if alpha is None and color.upper() == "FFFFFF" and P_EDGE:
+        s.line.color.rgb = _c(P_EDGE)
+        s.line.width = Pt(1)
+    if shadow and alpha is None and P_SHADOW:
         _shadow(s)
     return s
 
@@ -959,7 +1053,7 @@ def _rich_text(slide, left, top, width, height, items, size=15, color="1B2A41",
 
 def _bubble(slide, left, top, width, height, value, label, color):
     """Ko'rsatkich «buluti»: katta raqam + qisqa izoh."""
-    shp = slide.shapes.add_shape(MSO_SHAPE.CLOUD, Inches(left), Inches(top), Inches(width), Inches(height))
+    shp = slide.shapes.add_shape(P_BUBBLE, Inches(left), Inches(top), Inches(width), Inches(height))
     _solid(shp, color)
     shp.shadow.inherit = False
     tf = shp.text_frame
@@ -1023,6 +1117,133 @@ def _round_picture(slide, path, left, top, width, height, radius=7000):
     return pic
 
 
+
+# ---------------------------------------------------------------------------
+# Dizaynga xos bezaklar
+# ---------------------------------------------------------------------------
+def _outline(slide, l, t, w, h, color, width=1.25, shape=MSO_SHAPE.RECTANGLE, alpha=None):
+    sh = slide.shapes.add_shape(shape, Inches(l), Inches(t), Inches(w), Inches(h))
+    sh.fill.background()
+    sh.line.color.rgb = _c(color)
+    sh.line.width = Pt(width)
+    sh.shadow.inherit = False
+    return sh
+
+
+def _decor_light(slide, index):
+    """Och slaydlar bezagi (dizaynga qarab)."""
+    col = P_COLORS[index % len(P_COLORS)]
+    col2 = P_COLORS[(index + 1) % len(P_COLORS)]
+    k = P_DECOR
+    if k == "circles":
+        _rect(slide, 10.4, -1.3, 4.0, 4.0, col, alpha_pct=8, shape=MSO_SHAPE.OVAL)
+        _rect(slide, 11.6, 0.9, 1.6, 1.6, col2, alpha_pct=8, shape=MSO_SHAPE.OVAL)
+    elif k == "corner":
+        _outline(slide, 0.3, 0.25, SLIDE_W - 0.6, SLIDE_H - 0.5, col, 1.0)
+        _rect(slide, 0.3, 0.25, 0.5, 0.08, col)
+        _rect(slide, 0.3, 0.25, 0.08, 0.5, col)
+        _rect(slide, SLIDE_W - 0.8, SLIDE_H - 0.33, 0.5, 0.08, col)
+        _rect(slide, SLIDE_W - 0.38, SLIDE_H - 0.75, 0.08, 0.5, col)
+    elif k == "dots":
+        for r_ in range(3):
+            for c_ in range(5):
+                _rect(slide, 11.0 + c_ * 0.34, 0.25 + r_ * 0.34, 0.14, 0.14, col, alpha_pct=30 if (r_ + c_) % 2 else 55,
+                      shape=MSO_SHAPE.OVAL)
+    elif k == "stripes":
+        _rect(slide, 0, 0, 0.22, SLIDE_H, col)
+        _rect(slide, 0.22, 0, 0.07, SLIDE_H, col2, alpha_pct=60)
+        for j in range(4):
+            sh = _rect(slide, 11.6 + j * 0.32, -0.3, 0.14, 2.0, col, alpha_pct=14)
+            sh.rotation = 25
+    elif k == "waves":
+        for j, (l_, a_) in enumerate(((-2.5, 10), (1.5, 8), (5.5, 10), (9.5, 8))):
+            _rect(slide, l_, 7.05, 6.6, 1.5, col if j % 2 == 0 else col2, alpha_pct=a_, shape=MSO_SHAPE.OVAL)
+    elif k == "rings":
+        d = _rect(slide, 10.6, -1.2, 3.6, 3.6, col, alpha_pct=14, shape=MSO_SHAPE.DONUT)
+        _rect(slide, -0.9, 5.7, 2.6, 2.6, col2, alpha_pct=12, shape=MSO_SHAPE.DONUT)
+    elif k == "none":
+        _rect(slide, 0, 0, SLIDE_W, 0.09, col)
+        _rect(slide, 0.75, 6.92, 11.83, 0.015, "D1D5DB")
+
+
+def _rule(slide, x, y, col):
+    """Sarlavha ostidagi chiziq: dizaynga qarab."""
+    k = P_RULE
+    if k == "bar":
+        _rect(slide, x, y, 1.1, 0.07, col)
+    elif k == "double":
+        _rect(slide, x, y, 1.6, 0.03, col)
+        _rect(slide, x, y + 0.08, 1.6, 0.015, col)
+    elif k == "pill":
+        _rect(slide, x, y - 0.02, 1.5, 0.11, col, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.5)
+        _rect(slide, x + 1.6, y - 0.02, 0.11, 0.11, col, shape=MSO_SHAPE.OVAL)
+    elif k == "diamond":
+        _rect(slide, x, y + 0.03, 1.4, 0.025, col)
+        _rect(slide, x + 1.45, y - 0.04, 0.16, 0.16, col, shape=MSO_SHAPE.DIAMOND)
+    elif k == "thin":
+        _rect(slide, x, y + 0.03, SLIDE_W - 2 * x, 0.02, col, alpha_pct=55)
+        _rect(slide, x, y + 0.01, 0.8, 0.05, col)
+
+
+def _dark_decor(slide, closing=False):
+    """To'q slaydlar (titul, xulosa, yakun) bezagi."""
+    k = P_TSTYLE
+    c0, c1, c2 = P_COLORS[0], P_COLORS[1], P_COLORS[2]
+    W, H = SLIDE_W, SLIDE_H
+    seg_strip = False
+    if k == "circles":
+        _rect(slide, 8.8, -1.8, 6.4, 6.4, "FFFFFF", alpha_pct=5, shape=MSO_SHAPE.OVAL)
+        _rect(slide, -2.0, 4.8, 5.2, 5.2, "FFFFFF", alpha_pct=4, shape=MSO_SHAPE.OVAL)
+        seg_strip = True
+    elif k == "frame":
+        _outline(slide, 0.35, 0.3, W - 0.7, H - 0.6, c0, 1.5)
+        _outline(slide, 0.5, 0.45, W - 1.0, H - 0.9, c0, 0.5)
+        for (x_, y_) in ((0.2, 0.15), (W - 0.5, 0.15), (0.2, H - 0.45), (W - 0.5, H - 0.45)):
+            _rect(slide, x_, y_, 0.3, 0.3, c0, shape=MSO_SHAPE.DIAMOND)
+    elif k == "hex":
+        for (x_, y_, d_, a_, c_) in ((9.3, -0.7, 2.6, 10, c0), (11.0, 0.9, 1.8, 14, c1), (10.0, 5.6, 2.4, 9, c1),
+                                    (-0.9, 5.3, 2.2, 8, c0), (0.4, 6.4, 1.2, 14, c2)):
+            _rect(slide, x_, y_, d_, d_ * 0.9, c_, alpha_pct=a_, shape=MSO_SHAPE.HEXAGON)
+        seg_strip = True
+    elif k == "panel":
+        _rect(slide, 0, 0, 0.38, H, c0)
+        _rect(slide, 0.38, 0, 0.1, H, c1, alpha_pct=70)
+        if not closing:
+            _rect(slide, 8.55, 0.5, 4.3, 6.3, "FFFFFF", alpha_pct=7, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.08)
+            _rect(slide, 8.55, 0.5, 4.3, 0.12, c0, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.5)
+        else:
+            _rect(slide, W - 0.38, 0, 0.38, H, c0)
+    elif k == "diag":
+        for j, (x_, w_, a_, c_) in enumerate(((7.2, 1.4, 9, c0), (8.9, 0.7, 14, c1), (10.0, 2.0, 7, "FFFFFF"),
+                                              (12.2, 0.5, 16, c0))):
+            sh = _rect(slide, x_, -1.5, w_, 10.5, c_, alpha_pct=a_)
+            sh.rotation = 24
+        seg_strip = True
+    elif k == "left":
+        _rect(slide, 0.85, 0.55, 0.9, 0.08, c0)
+        _rect(slide, 11.4, 5.4, 1.9, 1.9, "FFFFFF", alpha_pct=6)
+        _rect(slide, 12.0, 6.0, 1.3, 1.3, c0, alpha_pct=30)
+    elif k == "waves":
+        for j, (x_, y_, a_) in enumerate(((-3.0, 5.6, 9), (0.5, 6.0, 8), (4.5, 5.7, 10), (8.5, 6.1, 8), (11.5, 5.5, 9))):
+            _rect(slide, x_, y_, 6.5, 2.6, c0 if j % 2 == 0 else c1, alpha_pct=a_, shape=MSO_SHAPE.OVAL)
+    elif k == "sun":
+        _rect(slide, 8.4, 1.0, 7.0, 7.0, c0, alpha_pct=16, shape=MSO_SHAPE.OVAL)
+        _rect(slide, 9.3, 1.9, 5.2, 5.2, c1, alpha_pct=16, shape=MSO_SHAPE.OVAL)
+        _rect(slide, 10.2, 2.8, 3.4, 3.4, c2, alpha_pct=22, shape=MSO_SHAPE.OVAL)
+        _rect(slide, -1.0, -1.0, 2.6, 2.6, c0, alpha_pct=18, shape=MSO_SHAPE.DONUT)
+    elif k == "diamonds":
+        for (x_, y_, d_, a_, c_) in ((9.2, -0.5, 2.4, 12, c0), (11.2, 1.3, 1.6, 16, c1), (9.8, 5.2, 2.2, 10, c1),
+                                    (-0.8, 5.6, 2.0, 12, c0)):
+            _rect(slide, x_, y_, d_, d_, c_, alpha_pct=a_, shape=MSO_SHAPE.DIAMOND)
+        seg_strip = True
+    if seg_strip:
+        seg = W / len(P_COLORS)
+        for j, col in enumerate(P_COLORS):
+            _rect(slide, j * seg, 7.3, seg, 0.2, col)
+    elif k in ("waves", "sun", "left"):
+        _rect(slide, 0, 7.36, W, 0.14, c0)
+
+
 def _p_title(slide, text, dark=False, hint=""):
     size = 30 if len(text) <= 38 else (26 if len(text) <= 60 else 22)
     col = P_COLORS[sum(ord(ch) for ch in text) % len(P_COLORS)] if not dark else "F7931E"
@@ -1058,8 +1279,7 @@ def _p_title_slide(prs, data, work_title, lang):
     _gradient(slide, *P_DARK, angle=330)
     info = data["info"]
     topic = data["topic"]
-    _rect(slide, 8.8, -1.8, 6.4, 6.4, "FFFFFF", alpha_pct=5, shape=MSO_SHAPE.OVAL)
-    _rect(slide, -2.0, 4.8, 5.2, 5.2, "FFFFFF", alpha_pct=4, shape=MSO_SHAPE.OVAL)
+    _dark_decor(slide)
     tsize = 38 if len(topic) <= 50 else (32 if len(topic) <= 85 else 27)
     stats = _highlights(data)
     width = 7.6 if stats else 10.5
@@ -1069,7 +1289,7 @@ def _p_title_slide(prs, data, work_title, lang):
     badge_bits = [b for b in (info.get("fish"), info.get("guruh")) if b]
     badge = "  ·  ".join(badge_bits) or f"{info.get('yil') or '2026'}"
     bw = min(7.2, 0.9 + 0.12 * len(badge))
-    b = _rect(slide, 0.85, 4.9, bw, 0.5, "F7931E", shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.5)
+    b = _rect(slide, 0.85, 4.9, bw, 0.5, "F7931E", shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.5 if P_PILL else 0.08)
     _textbox(slide, 0.85, 4.9, bw, 0.5, badge, size=14, bold=True, color="FFFFFF",
              align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, font="Calibri")
     sub = []
@@ -1085,16 +1305,13 @@ def _p_title_slide(prs, data, work_title, lang):
         for k, st in enumerate(stats):
             x, y, w_, h_ = spots[k]
             _bubble(slide, x, y, w_, h_, st["value"], st["label"], P_COLORS[k % len(P_COLORS)])
-    # pastki rangli chiziq
-    seg = SLIDE_W / len(P_COLORS)
-    for k, col in enumerate(P_COLORS):
-        _rect(slide, k * seg, 7.3, seg, 0.2, col)
     return slide
 
 
 def _p_plan(prs, data, topic, lang, number):
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _gradient(slide, *P_LIGHT)
+    _decor_light(slide, 0)
     _p_title(slide, i18n.t(lang, "plan"))
     items = [x for x in data["plan_slide"]["bullets"] if str(x).strip()][:6]
     imgs = [s["image"] for s in data.get("slides", [])
@@ -1107,7 +1324,7 @@ def _p_plan(prs, data, topic, lang, number):
         y = 1.65 + i * (row_h + gap)
         _card(slide, 0.75, y, width, row_h)
         d = min(0.56, row_h - 0.18)
-        c = _rect(slide, 0.75 + 0.25, y + (row_h - d) / 2, d, d, P_COLORS[i % 5], shape=MSO_SHAPE.OVAL)
+        c = _rect(slide, 0.75 + 0.25, y + (row_h - d) / 2, d, d, P_COLORS[i % 5], shape=MARK)
         tf = c.text_frame
         tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
         tf.vertical_anchor = MSO_ANCHOR.MIDDLE
@@ -1158,7 +1375,7 @@ def _takeaway_bar(slide, text, top):
     h = 0.68
     _card(slide, 0.75, top, 11.83, h, "0B2447", radius=0.25)
     d = 0.42
-    badge = _rect(slide, 0.75 + 0.22, top + (h - d) / 2, d, d, "F7931E", shape=MSO_SHAPE.OVAL)
+    badge = _rect(slide, 0.75 + 0.22, top + (h - d) / 2, d, d, "F7931E", shape=MARK)
     tf = badge.text_frame
     tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
     tf.vertical_anchor = MSO_ANCHOR.MIDDLE
@@ -1399,7 +1616,7 @@ def _chart_box(slide, ch, left, top, width, height, index, colors, text, muted, 
 
 def _chart_card(slide, ch, left, top, width, height, index):
     """Premium dizayn uchun diagramma kartochkasi."""
-    _chart_box(slide, ch, left, top, width, height, index, P_COLORS, "1B2A41", "5B6B82", "D3DEEE", "FFFFFF")
+    _chart_box(slide, ch, left, top, width, height, index, P_COLORS, STYLES_CUR["text"], STYLES_CUR["muted"], "D3DEEE", "FFFFFF")
 
 
 def _theme_palette(th):
@@ -1426,8 +1643,9 @@ def _takeaway_strip(slide, th, text, y=5.95):
 def _p_body(prs, item, topic, number, index):
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _gradient(slide, *P_BGS[index % len(P_BGS)])
+    _decor_light(slide, index)
     _p_title(slide, item["title"], hint=" ".join(str(x) for x in item.get("bullets", [])))
-    _rect(slide, 0.75, 1.3, 1.1, 0.07, P_COLORS[index % len(P_COLORS)])
+    _rule(slide, 0.75, 1.3, P_COLORS[index % len(P_COLORS)])
     bullets = [b for b in item["bullets"] if str(b).strip()][:5]
     stats = _stat_list(item)
     chart = _valid_chart(item.get("chart"))
@@ -1506,7 +1724,7 @@ def _p_body(prs, item, topic, number, index):
                     st["value"], st["label"], P_COLORS[(index + k) % 5])
     elif _plain_variant(index, len(bullets)) != 0:
         v = _plain_variant(index, len(bullets))
-        fn = {1: _v_columns, 2: _v_timeline, 4: _v_zigzag, 5: _v_grid}.get(v)
+        fn = {1: _v_columns, 2: _v_timeline, 4: _v_zigzag, 5: _v_grid, 6: _v_chevron, 7: _v_bignum}.get(v)
         if fn:
             fn(slide, bullets, 0.75, top, 11.83, H, P_COLORS, "FFFFFF", "1B2A41", "Calibri", True, index)
         else:
@@ -1528,7 +1746,7 @@ def _p_body(prs, item, topic, number, index):
                 w_i = 11.83
             _card(slide, cxp, cyp, w_i, ch)
             d = 0.5
-            c = _rect(slide, cxp + 0.25, cyp + (ch - d) / 2, d, d, P_COLORS[(index + i) % 5], shape=MSO_SHAPE.OVAL)
+            c = _rect(slide, cxp + 0.25, cyp + (ch - d) / 2, d, d, P_COLORS[(index + i) % 5], shape=MARK)
             tf = c.text_frame
             tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
             tf.vertical_anchor = MSO_ANCHOR.MIDDLE
@@ -1552,6 +1770,7 @@ def _p_body(prs, item, topic, number, index):
 def _p_conclusion(prs, data, topic, lang, number):
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _gradient(slide, *P_DARK, angle=330)
+    _dark_decor(slide)
     _p_title(slide, i18n.t(lang, "conclusion"), dark=True)
     items = [x for x in data["conclusion"] if str(x).strip()][:6]
     cols = 2 if len(items) > 1 else 1
@@ -1564,7 +1783,7 @@ def _p_conclusion(prs, data, topic, lang, number):
         cy = 1.6 + (i // cols) * (ch + gap)
         _card(slide, cx, cy, cw, ch, "FFFFFF", alpha=10, shadow=False)
         d = 0.62
-        c = _rect(slide, cx + 0.3, cy + (ch - d) / 2, d, d, P_COLORS[i % 5], shape=MSO_SHAPE.OVAL)
+        c = _rect(slide, cx + 0.3, cy + (ch - d) / 2, d, d, P_COLORS[i % 5], shape=MARK)
         tf = c.text_frame
         tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
         tf.vertical_anchor = MSO_ANCHOR.MIDDLE
@@ -1585,6 +1804,7 @@ def _p_conclusion(prs, data, topic, lang, number):
 def _p_references(prs, data, topic, lang, number):
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _gradient(slide, *P_LIGHT)
+    _decor_light(slide, 2)
     _p_title(slide, i18n.t(lang, "references"))
     refs = data.get("references", [])
     _card(slide, 0.75, 1.6, 11.83, min(5.0, 1.0 + 0.62 * max(1, len(refs))))
@@ -1612,18 +1832,15 @@ def _p_references(prs, data, topic, lang, number):
 def _p_closing(prs, lang):
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _gradient(slide, *P_DARK, angle=330)
-    _rect(slide, 9.6, 3.2, 5.6, 5.6, "FFFFFF", alpha_pct=5, shape=MSO_SHAPE.OVAL)
+    _dark_decor(slide, closing=True)
     _textbox(slide, 0.9, 2.8, 11.5, 1.2, i18n.t(lang, "thanks"), size=44, bold=True, color="FFFFFF",
              align=PP_ALIGN.CENTER, font=P_HEAD_FONT)
-    _rect(slide, 6.17, 4.15, 1.0, 0.07, "F7931E")
+    _rect(slide, 6.17, 4.15, 1.0, 0.07, "F7931E") if P_RULE in ("bar", "thin") else _rule(slide, 5.8, 4.15, "F7931E")
     _textbox(slide, 0.9, 4.45, 11.5, 0.6, i18n.t(lang, "thanks_sub"), size=16, color="BFD0EA",
              align=PP_ALIGN.CENTER, font="Calibri")
-    seg = SLIDE_W / len(P_COLORS)
-    for k, col in enumerate(P_COLORS):
-        _rect(slide, k * seg, 7.3, seg, 0.2, col)
 
 
-def _create_premium(data, out_dir, stamp, th):
+def _create_premium_raw(data, out_dir, stamp, th):
     lang = data.get("lang", "uz")
     work_title = i18n.kind_title(lang, data.get("kind") or "prezentatsiya")
     topic = data["topic"]
@@ -1650,8 +1867,41 @@ def _create_premium(data, out_dir, stamp, th):
     os.makedirs(out_dir, exist_ok=True)
     fname = f"{work_title.replace(' ', '_')}_{_safe_filename(topic)}_{stamp}.pptx".replace("__", "_")
     path = os.path.join(out_dir, fname)
+    _restyle(prs, STYLES_CUR)
+    _restyle(prs, STYLES_CUR)
     prs.save(path)
     return path
+
+
+STYLES_CUR = dict(STYLES["premium"])
+
+
+def _restyle(prs, st):
+    """Asosiy (premium) ranglar va shrift o'rniga dizayn ranglari/shriftini qo'yadi."""
+    mp = {"1B2A41": st["text"], "0B2447": st["title"], "2F6BC2": st["lead"], "BFD0EA": st["sub"],
+          "5B6B82": st["muted"], "F7931E": st["colors"][0]}
+    for slide in prs.slides:
+        for el in slide._element.iter():
+            tag = el.tag
+            if tag == qn("a:srgbClr"):
+                v = (el.get("val") or "").upper()
+                if v in mp:
+                    el.set("val", mp[v])
+            elif tag in (qn("a:latin"), qn("a:cs"), qn("a:ea")):
+                if el.get("typeface") == "Calibri":
+                    el.set("typeface", st["body"])
+
+
+def _create_premium(data, out_dir, stamp, th):
+    key = th.get("style") or "premium"
+    with _PREM_LOCK:
+        st = _apply_style(key)
+        STYLES_CUR.clear()
+        STYLES_CUR.update(st)
+        try:
+            return _create_premium_raw(data, out_dir, stamp, th)
+        finally:
+            _apply_style("premium")
 
 
 # ---------------------------------------------------------------------------
@@ -1667,7 +1917,7 @@ def _split_lead(raw):
 
 
 def _num_circle(slide, x, y, d, color, label, font="Calibri", size=14, fg="FFFFFF"):
-    c = _rect(slide, x, y, d, d, color, shape=MSO_SHAPE.OVAL)
+    c = _rect(slide, x, y, d, d, color, shape=MARK)
     tf = c.text_frame
     tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
     tf.vertical_anchor = MSO_ANCHOR.MIDDLE
@@ -1785,7 +2035,7 @@ def _plain_variant(index, n):
     if n < 2:
         return 0
     seed = getattr(_TL, "seed", 0)
-    opts = {2: (3, 4), 3: (1, 2, 3, 4), 4: (1, 2, 3, 4, 5), 5: (3, 4)}.get(n, (3,))
+    opts = {2: (3, 4, 7), 3: (1, 2, 3, 4, 6, 7), 4: (1, 2, 3, 4, 5, 6, 7), 5: (3, 4, 7)}.get(n, (3,))
     return opts[(index + seed) % len(opts)]
 
 
@@ -1843,3 +2093,40 @@ def _v_grid(slide, bullets, x, y, w, h, pal, card_fill, text, font, shadow=True,
         lead, rest = _split_lead(b)
         _lead_rest(slide, cx + 1.55, cy + 0.15, wi - 1.85, ch - 0.3, lead, rest, col, text, font,
                    lead_max=18, rest_max=15, split=0.32)
+
+
+def _v_chevron(slide, bullets, x, y, w, h, pal, card_fill, text, font, shadow=True, offset=0):
+    """Jarayon: tepada chevron (o'q) shaklidagi bosqichlar, pastda izohlar."""
+    n = len(bullets)
+    gap = 0.12
+    cw = (w - gap * (n - 1)) / n
+    for i, b in enumerate(bullets):
+        col = pal[(offset + i) % len(pal)]
+        cx = x + i * (cw + gap)
+        ch_ = _rect(slide, cx, y, cw + 0.18, 0.8, col, shape=MSO_SHAPE.CHEVRON if i else MSO_SHAPE.PENTAGON)
+        _textbox(slide, cx + 0.3, y, cw - 0.4, 0.8, "%02d" % (i + 1), size=24, bold=True, color="FFFFFF",
+                 align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, font=font)
+        cy = y + 1.0
+        chh = h - 1.0
+        (_card(slide, cx, cy, cw, chh, card_fill) if shadow else
+         _rect(slide, cx, cy, cw, chh, card_fill, shape=MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.05))
+        lead, rest = _split_lead(b)
+        _lead_rest(slide, cx + 0.2, cy + 0.15, cw - 0.4, chh - 0.3, lead, rest, col, text, font,
+                   lead_max=18, rest_max=15, split=0.3)
+
+
+def _v_bignum(slide, bullets, x, y, w, h, pal, card_fill, text, font, shadow=True, offset=0):
+    """Katta raqamli ro'yxat: chapda yirik raqam, o'ngda matn, qatorlar orasida chiziq."""
+    n = len(bullets)
+    rh = h / n
+    for i, b in enumerate(bullets):
+        col = pal[(offset + i) % len(pal)]
+        cy = y + i * rh
+        _textbox(slide, x, cy, 1.7, rh, "%d" % (i + 1), size=min(54, int(rh * 52)), bold=True, color=col, font=font,
+                 anchor=MSO_ANCHOR.MIDDLE, align=PP_ALIGN.CENTER)
+        _rect(slide, x + 1.75, cy + rh * 0.15, 0.05, rh * 0.7, col)
+        lead, rest = _split_lead(b)
+        _lead_rest(slide, x + 2.05, cy + 0.04, w - 2.1, rh - 0.08, lead, rest, col, text, font,
+                   lead_max=19, rest_max=16, split=0.34)
+        if i < n - 1:
+            _rect(slide, x + 2.05, cy + rh - 0.01, w - 2.1, 0.012, col, alpha_pct=35)
