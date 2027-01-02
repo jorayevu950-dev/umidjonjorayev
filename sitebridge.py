@@ -379,6 +379,8 @@ async def _process(job):
         await asyncio.to_thread(_set, jid, status="failed", finished_at=_now(),
                                 error="Vaqt tugadi. Pul qaytarildi, qayta urinib ko'ring.")
         await _admin(jid, "vaqt tugadi")
+        if order:
+            await _say(uid, "❌ Saytdan buyurtma qilgan ishingiz vaqtida tayyor bo'lmadi: %s\n💰 %s so'm balansingizga qaytariladi. Saytda «Qayta urinish» ni bosing." % (topic[:80], _money(price)))
     except Exception as exc:  # noqa: BLE001
         log.exception("Sayt buyurtmasi bajarilmadi: %s", jid)
         try:
@@ -387,6 +389,8 @@ async def _process(job):
         except Exception:  # noqa: BLE001
             log.warning("Xato holatini yozib bo'lmadi")
         await _admin(jid, "%s: %s" % (exc.__class__.__name__, str(exc)[:200]))
+        if order:
+            await _say(uid, "❌ Saytdan buyurtma qilgan ishingiz tayyorlanmadi: %s\n💰 %s so'm balansingizga qaytariladi. Saytda «Qayta urinish» ni bosing." % (topic[:80], _money(price)))
     finally:
         if order:
             if _cfg.get("active_orders") is not None:
