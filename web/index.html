@@ -396,6 +396,12 @@ section[id]{scroll-margin-top:84px}
 .lk-i{font-size:46px}.lockbox h2{margin:6px 0}.lockbox input{width:100%;box-sizing:border-box;margin-top:12px;padding:14px;border:2px solid var(--line);border-radius:14px;font-size:24px;letter-spacing:8px;text-align:center;background:var(--card);color:var(--ink)}
 .lk-f{margin-top:14px;border:0;background:none;color:var(--muted);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px}
 .lkrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+
+.bn-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.bn{padding:18px}.bn p{margin:6px 0 10px}
+.bn .opt{display:block;width:100%;text-align:left;margin-top:8px;padding:11px 14px;border:2px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
+.bn .opt:hover{border-color:var(--violet)}
+.bn .rk{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}.bn .rk.me{font-weight:800;color:var(--violet)}
 </style>
 </head>
 <body>
@@ -525,6 +531,21 @@ section[id]{scroll-margin-top:84px}
       <p class="muted" id="loginTimer"></p>
     </div>
     <p class="muted" id="authMsg"></p>
+  </div>
+</section>
+
+<section id="bonusSec" class="hidden">
+  <h2>🎮 Bonuslar</h2>
+  <p class="sub" id="bnSub">Har kuni g'ildirak aylantiring yoki viktorinaga javob bering. Bot va sayt bir xil hisobda.</p>
+  <div class="bn-grid">
+    <div class="card bn"><b>🎰 Omad g'ildiragi</b><p class="muted" id="bnWheelT">Kuniga bir marta</p><button class="btn" id="bnWheel" type="button">Aylantirish</button><p class="msg" id="bnWheelR"></p></div>
+    <div class="card bn"><b>🧠 Kunlik viktorina</b><div id="bnQuiz"><p class="muted">Yuklanmoqda...</p></div></div>
+    <div class="card bn"><b>🏆 Reyting</b><div id="bnRank"><p class="muted">Yuklanmoqda...</p></div></div>
+    <div class="card bn"><b>🎓 Yutuqlarim</b><div id="bnCard"><p class="muted" id="bnBadge"></p><button class="btn ghost" id="bnCardBtn" type="button">Kartochkani ko'rish</button><img id="bnImg" alt="Yutuq kartochkasi" style="display:none;width:100%;border-radius:14px;margin-top:10px"><a id="bnDl" class="go" style="display:none;margin-top:8px" download="maximusx_yutuq.png">Yuklab olish ↓</a></div></div>
+    <div class="card bn"><b>🤝 Pul ulashish</b><p class="muted">Do'stingizga balansdan pul o'tkazing. Uning ID raqami botda «🎮 Bonuslar» → «🆔 Mening ID» da. Sizning ID: <b id="bnMyId"></b></p>
+      <input id="bnTo" inputmode="numeric" placeholder="Do'st ID raqami" style="width:100%;box-sizing:border-box;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font:inherit;background:var(--card);color:var(--ink)">
+      <select id="bnAmt" style="width:100%;margin-top:8px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font:inherit;background:var(--card);color:var(--ink)"><option>1000</option><option>2000</option><option>3000</option><option>5000</option><option>10000</option><option>20000</option></select>
+      <button class="btn" id="bnShare" type="button" style="margin-top:10px;width:100%">Ulashish</button><p class="msg" id="bnShareR"></p></div>
   </div>
 </section>
 
@@ -1573,6 +1594,70 @@ var LK = (function(){
   return {show: show};
 })();
 
+/* ---- Bonuslar (bot bilan bir xil hisob) ---- */
+async function loadBonus(){
+  var sec = $("bonusSec"); if(!sec || !session) return;
+  sec.classList.remove("hidden");
+  try{
+    var d = await api("/bonus");
+    $("bnSub").textContent = "🔥 Ketma-ket kunlar: " + d.streak + ". 7 kun: +1 000, 14 kun: +2 000, 30 kun: +5 000 so'm. Bot va sayt bir xil hisobda.";
+    $("bnWheel").disabled = !!d.wheel_done; $("bnWheelT").textContent = d.wheel_done ? "Bugun aylantirildi ✅. Ertaga qayting!" : "Kuniga bir marta. Mukofot 100 dan 3 000 so'mgacha.";
+    var q = $("bnQuiz");
+    if(d.quiz_done) q.innerHTML = "<p class='muted'>Bugungi savolga javob berildi ✅. Ertaga yangi savol!</p>";
+    else q.innerHTML = "<p><b>" + esc(d.quiz.text) + "</b></p><p class='muted' style='margin:0'>To'g'ri javobga +" + d.quiz_prize + " so'm</p>" + d.quiz.options.map(function(o, i){ return "<button class='opt' data-i='" + i + "'>" + esc(o) + "</button>"; }).join("");
+    $("bnBadge").textContent = d.badge + " · " + d.orders + " ta ish · " + d.points + " ball" + (d.next_in ? " · keyingi nishonga " + d.next_in + " ta ish" : "");
+    $("bnMyId").textContent = (ME.user || {}).telegram_id || "";
+    loadRank(d);
+  }catch(e){ sec.classList.add("hidden"); }
+}
+async function loadRank(d){
+  var el = $("bnRank");
+  if(!d.rating_on){
+    el.innerHTML = "<p class='muted'>Reytingda faqat taxallus ko'rinadi, ismingiz emas.</p><input id='bnNick' maxlength='16' placeholder='Taxallus (3–16 belgi)' style='width:100%;box-sizing:border-box;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font:inherit;background:var(--card);color:var(--ink)'><button class='btn' id='bnNickBtn' type='button' style='margin-top:8px;width:100%'>Reytingga qo'shilish</button><p class='msg' id='bnNickR'></p>";
+    return;
+  }
+  try{
+    var r = await api("/bonus/rank");
+    el.innerHTML = (r.top.length ? r.top.map(function(x, i){ return "<div class='rk" + (x.me ? " me" : "") + "'><span>" + (i + 1) + ". " + esc(x.nick) + "</span><span>" + x.points + " ball</span></div>"; }).join("") : "<p class='muted'>Hozircha hech kim yo'q.</p>")
+      + "<p class='muted' style='font-size:12px'>Ball = ishlar × 10 + ketma-ket kunlar (30 kun). " + (r.my_pos ? "Sizning o'rningiz: " + r.my_pos : "") + "</p><button class='go' id='bnRankOff' type='button' style='border:0;background:none;cursor:pointer'>Reytingdan chiqish</button>";
+  }catch(e){ el.innerHTML = "<p class='muted'>Yuklab bo'lmadi</p>"; }
+}
+document.addEventListener("click", async function(e){
+  var t = e.target.closest("button"); if(!t) return;
+  try{
+    if(t.id === "bnWheel"){
+      t.disabled = true; $("bnWheelR").className = "msg"; $("bnWheelR").textContent = "🎰 Aylanmoqda...";
+      await new Promise(function(r){ setTimeout(r, 900); });
+      var d = await api("/bonus/wheel", {method: "POST", body: {}});
+      $("bnWheelR").className = "msg ok";
+      $("bnWheelR").textContent = !d.prize ? "😅 Bu safar bo'sh chiqdi. Ertaga urinib ko'ring!" : d.got ? "🎉 +" + d.got + " so'm balansingizga tushdi!" : "🎁 " + d.prize + " so'm yutdingiz, lekin bonus chegarasiga yetgansiz. Balansni bir marta to'ldirsangiz, cheklov olinadi.";
+      if(d.streak_prize) toast("🔥 " + d.streak + " kun ketma-ket! +" + d.streak_prize + " so'm");
+      refreshMe(); loadBonus();
+    } else if(t.classList.contains("opt") && t.closest("#bnQuiz")){
+      var r = await api("/bonus/quiz", {method: "POST", body: {idx: Number(t.dataset.i)}});
+      $("bnQuiz").innerHTML = "<p><b>" + (r.ok ? "✅ To'g'ri!" + (r.got ? " +" + r.got + " so'm" : "") : "❌ Noto'g'ri. To'g'ri javob: " + esc(r.correct)) + "</b></p><p class='muted'>💡 " + esc(r.fact) + "</p>";
+      if(r.streak_prize) toast("🔥 " + r.streak + " kun ketma-ket! +" + r.streak_prize + " so'm");
+      refreshMe();
+    } else if(t.id === "bnNickBtn"){
+      await api("/bonus/nick", {method: "POST", body: {nick: $("bnNick").value, on: true}}); loadBonus();
+    } else if(t.id === "bnRankOff"){
+      await api("/bonus/nick", {method: "POST", body: {nick: "", on: false}}); loadBonus();
+    } else if(t.id === "bnCardBtn"){
+      t.disabled = true; var c = await api("/bonus/card"); $("bnImg").src = c.png; $("bnImg").style.display = "block"; $("bnDl").href = c.png; $("bnDl").style.display = "inline-block"; t.disabled = false;
+    } else if(t.id === "bnShare"){
+      var to = Number($("bnTo").value), amt = Number($("bnAmt").value);
+      if(!to){ $("bnShareR").className = "msg err"; $("bnShareR").textContent = "Do'st ID raqamini yozing."; return; }
+      if(!confirm(amt + " so'm " + to + " ID ga o'tkazilsinmi?")) return;
+      await api("/bonus/share", {method: "POST", body: {to: to, amount: amt}});
+      $("bnShareR").className = "msg ok"; $("bnShareR").textContent = "✅ O'tkazildi."; refreshMe();
+    }
+  }catch(err){
+    var tgt = t.id === "bnShare" ? $("bnShareR") : t.id === "bnNickBtn" ? $("bnNickR") : t.id === "bnWheel" ? $("bnWheelR") : null;
+    if(tgt){ tgt.className = "msg err"; tgt.textContent = err.message; } else toast(err.message);
+    if(t.id === "bnCardBtn") t.disabled = false;
+  }
+});
+
 /* ---- narx kalkulyatori ---- */
 (function calc(){
   var K = $("calcKind"), Z = $("calcSize"); if(!K) return;
@@ -1642,6 +1727,7 @@ function setGuide(r){
 }
 function applyRoleUI(){
   try{ showReviewForm(); }catch(e){}
+  try{ loadBonus(); }catch(e){}
   var chip = $("roleChip");
   if(IS_ADM){ chip.classList.add("hidden"); $("guideTabs").classList.remove("hidden"); setGuide("talaba"); }
   else if(ROLE){ chip.classList.remove("hidden"); chip.textContent = RLBL[ROLE]; chip.style.cursor = "default"; $("guideTabs").classList.add("hidden"); setGuide(ROLE); }

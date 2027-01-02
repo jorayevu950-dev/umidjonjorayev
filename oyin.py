@@ -236,6 +236,87 @@ def make_card(name, orders, streak, points):
     return buf
 
 
+# ---------------------------------------------------------------- sayt uchun sof funksiyalar (bot bilan bir xil ma'lumot va qoidalar)
+def quiz_today():
+    from oyin_savollar import BANK
+    return BANK[datetime.date.fromisoformat(today()).toordinal() % len(BANK)]
+
+
+def site_state(uid):
+    u = user(uid)
+    t = today()
+    y = (datetime.date.fromisoformat(t) - datetime.timedelta(days=1)).isoformat()
+    n = orders_count(uid)
+    lvl, bname = badge(n)
+    nxt = next((need for need, _ in BADGES if need > n), None)
+    out = {"streak": u["streak"] if u["last_day"] in (t, y) else 0, "best": u["best"], "wheel_done": done_today(uid, "wheel"),
+           "quiz_done": done_today(uid, "quiz"), "nick": u["nick"], "rating_on": bool(u["rating_on"]), "orders": n,
+           "points": n * 10 + u["streak"], "badge": bname, "level": lvl + 1, "next_in": (nxt - n) if nxt else 0,
+           "quiz_prize": QUIZ_PRIZE, "streak_prizes": STREAK_PRIZE}
+    if not out["quiz_done"]:
+        q = quiz_today()
+        out["quiz"] = {"text": q[0], "options": q[1]}
+    return out
+
+
+def _streak_bonus(uid):
+    streak, prize = touch(uid)
+    got = credit(uid, prize, "streak%d" % streak) if prize else 0
+    return streak, prize, got
+
+
+def site_wheel(uid):
+    if done_today(uid, "wheel"):
+        return {"error": "Bugungi aylantirish ishlatilgan. Ertaga qayting!"}
+    _log(uid, "wheel", 0)
+    prize = spin_prize()
+    got = credit(uid, prize, "wheel") if prize else 0
+    streak, sp, sgot = _streak_bonus(uid)
+    return {"prize": prize, "got": got, "streak": streak, "streak_prize": sgot}
+
+
+def site_quiz_answer(uid, idx):
+    if done_today(uid, "quiz"):
+        return {"error": "Bugun javob bergansiz. Ertaga yangi savol bor!"}
+    text, opts, correct, fact = quiz_today()
+    ok = int(idx) == correct
+    _log(uid, "quiz", 0, 1 if ok else 0)
+    got = credit(uid, QUIZ_PRIZE, "quiz") if ok else 0
+    streak, sp, sgot = _streak_bonus(uid)
+    return {"ok": ok, "got": got, "correct": opts[correct], "fact": fact, "streak": streak, "streak_prize": sgot}
+
+
+def site_set_nick(uid, nick, on=True):
+    nick = str(nick or "").strip()
+    if on and not re.fullmatch(r"[\w' ]{3,16}", nick, re.U):
+        return {"error": "Taxallus 3–16 belgi, faqat harf, raqam va bo'shliq bo'lsin."}
+    _save(uid, nick=nick if on else user(uid)["nick"], rating_on=1 if on else 0)
+    return {"ok": True}
+
+
+def site_rank(uid):
+    board = leaderboard()
+    return {"top": [{"nick": n, "points": p, "me": u == uid} for n, p, u in board[:10]],
+            "my_pos": next((i + 1 for i, b in enumerate(board) if b[2] == uid), None)}
+
+
+def site_share(uid, to, amount):
+    pay = _pay()
+    if amount not in (1000, 2000, 3000, 5000, 10000, 20000):
+        return {"error": "Noto'g'ri summa"}
+    if to == uid or to <= 0:
+        return {"error": "Noto'g'ri ID"}
+    with _LOCK, _Conn() as c:
+        r = c.execute("SELECT COUNT(*), COALESCE(SUM(amount),0) FROM oyin_log WHERE uid=? AND kind='share' AND day=?", (int(uid), today())).fetchone()
+    if int(r[0]) >= SHARE_MAX_DAY or int(r[1]) + amount > SHARE_MAX_AMOUNT:
+        return {"error": "Bugungi ulashish chegarasi tugadi. Ertaga urinib ko'ring."}
+    if not pay.take_balance(uid, amount, "ulash:to:%d" % to):
+        return {"error": "Balansingizda mablag' yetarli emas."}
+    pay.add_balance(to, amount, "ulash:from:%d" % uid)
+    _log(uid, "share", amount)
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------- Telegram
 def install(app, helpers):
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup

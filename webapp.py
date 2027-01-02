@@ -495,6 +495,46 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         reviews.remove(str(jbody(limit=500).get("id") or ""))
         return 200, {"ok": True}
 
+    if path.startswith("/bonus"):
+        import oyin
+        def _run(fn, *a):
+            try:
+                r = fn(*a)
+            except Exception:  # noqa: BLE001
+                log.warning("Bonus xatosi", exc_info=True)
+                raise ApiError(500, "Bonuslar hozircha ishlamayapti")
+            if isinstance(r, dict) and r.get("error"):
+                raise ApiError(400, r["error"])
+            return 200, r
+        if path == "/bonus" and method == "GET":
+            return _run(oyin.site_state, tg)
+        if path == "/bonus/wheel" and method == "POST":
+            return _run(oyin.site_wheel, tg)
+        if path == "/bonus/quiz" and method == "POST":
+            try:
+                idx = int(jbody(limit=500).get("idx"))
+            except (TypeError, ValueError):
+                raise ApiError(400, "Noto'g'ri so'rov")
+            return _run(oyin.site_quiz_answer, tg, idx)
+        if path == "/bonus/rank" and method == "GET":
+            return _run(oyin.site_rank, tg)
+        if path == "/bonus/nick" and method == "POST":
+            b = jbody(limit=500)
+            return _run(oyin.site_set_nick, tg, b.get("nick"), bool(b.get("on", True)))
+        if path == "/bonus/share" and method == "POST":
+            b = jbody(limit=500)
+            try:
+                return _run(oyin.site_share, tg, int(b.get("to")), int(b.get("amount")))
+            except (TypeError, ValueError):
+                raise ApiError(400, "Noto'g'ri so'rov")
+        if path == "/bonus/card" and method == "GET":
+            import base64
+            st = oyin.site_state(tg)
+            rows = sb("optimus_users", "GET", "?telegram_id=eq.%d&select=first_name" % tg) or [{}]
+            nm = st["nick"] or str(rows[0].get("first_name") or "Foydalanuvchi")
+            buf = oyin.make_card(nm, st["orders"], st["streak"], st["points"])
+            return 200, {"png": "data:image/png;base64," + base64.b64encode(buf.read()).decode()}
+
     if path == "/role":
         try:
             import roles as _roles
