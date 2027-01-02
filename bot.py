@@ -327,6 +327,7 @@ BOTTOM_LABELS = {
     "📱 Ilova (Android)": "app",
     "🌐 Til / Язык / Language": "lang",
     "ℹ️ Yordam": "help",
+    "🎬 Video qo'llanma": "guide",
     "⬅️ Orqaga": "back",
 }
 import xizmat  # noqa: E402  (maktab va o'qituvchi xizmatlari)
@@ -414,7 +415,7 @@ def bottom_menu(role=None):
         rows.append([KeyboardButton("🔵 📊 Prezentatsiya"), KeyboardButton("🔵 📝 Mustaqil ish")])
     rows += [
         [KeyboardButton(xizmat.HUJ_LABEL), KeyboardButton(xizmat.PEREV_LABEL)],
-        [KeyboardButton("🧰 Qo'shimcha xizmatlar")],
+        [KeyboardButton("🧰 Qo'shimcha xizmatlar"), KeyboardButton("🎬 Video qo'llanma")],
         [KeyboardButton("🌐 Sayt"), KeyboardButton("✍️ Talab va takliflar")],
     ]
     return ReplyKeyboardMarkup(
@@ -1002,6 +1003,10 @@ async def menu_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reply_markup={"maktab": xizmat.maktab_menu, "oqituvchi": xizmat.oqituvchi_menu}[action](),
             parse_mode=ParseMode.HTML,
         )
+        return MENU
+
+    if action == "guide":
+        await _send_guide(update.message)
         return MENU
 
     if action == "hujjat":
@@ -3488,11 +3493,57 @@ async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return MENU
 
 
+_GUIDE_FILE_ID = {}
+_GUIDE_INFO = {
+    "talaba": ("🎓 <b>Talaba uchun qo'llanma</b>\n1️⃣ Balansni to'ldiring\n2️⃣ Prezentatsiya yoki mustaqil ishni tanlang\n3️⃣ Mavzuni yozing\n4️⃣ Tayyor faylni oling"),
+    "maktab": ("🎒 <b>Maktab o'quvchisi uchun qo'llanma</b>\n1️⃣ Balansni to'ldiring\n2️⃣ Mavzu testi yoki boshqa xizmatni tanlang\n3️⃣ Sinf, fan va mavzuni belgilang\n4️⃣ Tayyor faylni oling"),
+    "oqituvchi": ("👩‍🏫 <b>O'qituvchi uchun qo'llanma</b>\n1️⃣ Balansni to'ldiring\n2️⃣ «O'qituvchilar» bo'limidan hujjatni tanlang\n3️⃣ Sinf, fan va mavzuni belgilang\n4️⃣ Tayyor faylni oling"),
+}
+
+
+async def _send_one_guide(message, role):
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "guide_%s.mp4" % role)
+    caption = _GUIDE_INFO[role]
+    if _GUIDE_FILE_ID.get(role):
+        await message.reply_video(_GUIDE_FILE_ID[role], caption=caption, parse_mode=ParseMode.HTML, supports_streaming=True)
+        return True
+    if not os.path.isfile(path):
+        return False
+    with open(path, "rb") as f:
+        sent = await message.reply_video(f, caption=caption, parse_mode=ParseMode.HTML, supports_streaming=True,
+                                         width=540, height=1108)
+    try:
+        _GUIDE_FILE_ID[role] = sent.video.file_id
+    except Exception:  # noqa: BLE001
+        pass
+    return True
+
+
+async def _send_guide(message):
+    """Rolga mos video qo'llanma (web/guide_<rol>.mp4). Admin uchalasini ko'radi. Faqat foydalanuvchi so'raganda yuboriladi."""
+    role = _cur_role()
+    roles_to_send = ["talaba", "maktab", "oqituvchi"] if (role is None and _viewer_is_admin()) else [role or "talaba"]
+    try:
+        ok = False
+        for r in roles_to_send:
+            ok = await _send_one_guide(message, r) or ok
+        if not ok:
+            await message.reply_text("Video qo'llanma hozircha tayyor emas. Savolingiz bo'lsa «✍️ Talab va takliflar» orqali yozing.")
+    except Exception:  # noqa: BLE001
+        log.exception("Video qo'llanmani yuborib bo'lmadi")
+        await message.reply_text("Videoni yuborib bo'lmadi. Keyinroq urinib ko'ring.")
+
+
+async def guide_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await _send_guide(update.message)
+
+
 async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mode = "🤖 Tizim: faol" if ai_available() else "📦 oflayn rejim"
     await update.message.reply_text(
         "<b>Buyruqlar</b>\n\n"
         "/start — asosiy menyu\n"
+        "/qollanma — video qo'llanma\n"
         "/cancel — jarayonni bekor qilish\n"
         "/stats — bot statistikasi (faqat admin)\n"
         "/hisobot — PDF hisobot (faqat admin)\n"
@@ -4880,6 +4931,7 @@ def main():
     from quiz_ptb import quiz_conv
     app.add_handler(quiz_conv)
     app.add_handler(CommandHandler("help", help_cmd))
+    app.add_handler(CommandHandler(["qollanma", "video"], guide_cmd))
     app.add_handler(CommandHandler(["tizim", "ai"], ai_cmd))
     app.add_handler(CommandHandler("stats", stats_cmd))
     app.add_handler(CommandHandler("myid", myid_cmd))
