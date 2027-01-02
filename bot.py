@@ -421,6 +421,7 @@ def bottom_menu(role=None):
         [KeyboardButton("🧰 Qo'shimcha xizmatlar"), KeyboardButton("🎬 Video qo'llanma")],
         [KeyboardButton("⏰ Eslatma"), KeyboardButton("🌐 Sayt")],
         [KeyboardButton("✍️ Talab va takliflar"), KeyboardButton("🔐 Kod parol")],
+        [KeyboardButton("🎮 Bonuslar")],
     ]
     return ReplyKeyboardMarkup(
         rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="Mavzuni yozing..."
@@ -4856,6 +4857,13 @@ def main():
             zaxira.install(application, {"admin_id": _admin_id})
         except Exception:  # noqa: BLE001
             log.exception("Zaxira nusxa ulanmadi")
+
+        try:
+            import oyin
+            oyin.install(application, {"esc": lambda t: html.escape(str(t), quote=False),
+                                       "labels": set(BOTTOM_LABELS.keys()) | {ADMIN_PANEL_LABEL, "📦 Buyurtmalarim", "⏰ Eslatma", "🔐 Kod parol"}})
+        except Exception:  # noqa: BLE001
+            log.exception("Bonuslar bo'limi ulanmadi")
 
         try:
             import eslatma
