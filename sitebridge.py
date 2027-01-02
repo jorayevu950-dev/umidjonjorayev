@@ -32,6 +32,7 @@ POLL_SECONDS = 5
 PARALLEL = max(1, int(os.environ.get("SITE_JOBS_PARALLEL") or 2))
 JOB_TIMEOUT = 480           # bitta ish uchun eng ko'p vaqt (soniya)
 STUCK_MINUTES = 25
+_LOOP = {}
 
 _cfg = {"today_count": None, "daily_limit": 0, "generate": None, "is_free": None, "paid_kinds": (), "price_for": None,
         "active_orders": None, "send_file": None, "send_text": None, "notify_admin": None,
@@ -447,11 +448,28 @@ def sync_all_balances():
 def housekeeping():
     rest("optimus_auth_codes", "DELETE", "?expires_at=lt.%s" % _q(_ago(hours=1)), prefer="return=minimal")
     stuck = rest("optimus_jobs", "GET",
-                 "?status=eq.working&started_at=lt.%s&select=id" % _q(_ago(minutes=STUCK_MINUTES))) or []
+                 "?status=eq.working&started_at=lt.%s&select=id,telegram_id,order_id,topic" % _q(_ago(minutes=STUCK_MINUTES))) or []
     for r in stuck:
         if r["id"] not in _inflight:
+            back = 0
+            oid = r.get("order_id")
+            if oid and _cfg.get("settle"):
+                try:
+                    back = int(_cfg["settle"](oid, 0) or 0)      # faqat 'held' bo'lsa qaytaradi (ikki marta emas)
+                    if _cfg.get("active_orders") is not None:
+                        _cfg["active_orders"].discard(oid)
+                except Exception:  # noqa: BLE001
+                    log.warning("Qotgan ish pulini qaytarib bo'lmadi: %s", oid, exc_info=True)
             _set(r["id"], status="failed", finished_at=_now(),
-                 error="Ish to'xtab qoldi. Pul qaytariladi, qayta urinib ko'ring.")
+                 error="Ish to'xtab qoldi. Pul balansga qaytarildi, qayta urinib ko'ring." if back else
+                       "Ish to'xtab qoldi. Qayta urinib ko'ring.")
+            if back and r.get("telegram_id"):
+                try:
+                    fut = asyncio.run_coroutine_threadsafe(
+                        _say(int(r["telegram_id"]), "❌ Saytdan buyurtma qilgan ishingiz to'xtab qoldi: %s\n💰 %s so'm balansingizga qaytarildi. Saytda «Qayta urinish» ni bosing." % (str(r.get("topic") or "")[:80], _money(back))),
+                        _LOOP["l"]) if _LOOP.get("l") else None
+                except Exception:  # noqa: BLE001
+                    pass
 
 
 @_safe
@@ -467,6 +485,7 @@ def _fetch_pending():
 
 
 async def worker():
+    _LOOP["l"] = asyncio.get_running_loop()
     if not enabled():
         log.info("Sayt ulanishi o'chiq (SUPABASE_URL/SUPABASE_KEY yo'q)")
         return
