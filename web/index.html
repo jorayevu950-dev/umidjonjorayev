@@ -1454,7 +1454,7 @@ function setGuide(r){
 function applyRoleUI(){
   var chip = $("roleChip");
   if(IS_ADM){ chip.classList.add("hidden"); $("guideTabs").classList.remove("hidden"); setGuide("talaba"); }
-  else if(ROLE){ chip.classList.remove("hidden"); chip.textContent = RLBL[ROLE] + " · o'zgartirish"; $("guideTabs").classList.add("hidden"); setGuide(ROLE); }
+  else if(ROLE){ chip.classList.remove("hidden"); chip.textContent = RLBL[ROLE]; chip.style.cursor = "default"; $("guideTabs").classList.add("hidden"); setGuide(ROLE); }
   var ord = $("buyurtma"), nav = document.querySelector('a.link[href="#buyurtma"]');
   var hideOrd = !!ROLE && !IS_ADM && ROLE !== "talaba";
   ord.classList.toggle("hidden", hideOrd); if(nav) nav.classList.toggle("hidden", hideOrd);
@@ -2224,7 +2224,7 @@ loadXz();
 })();
 </script>
 <script>(function(){var b=document.getElementById("thmBtn");if(!b)return;b.addEventListener("click",function(){var d=document.documentElement,n=d.getAttribute("data-theme")==="dark"?"light":"dark";d.setAttribute("data-theme",n);try{localStorage.setItem("mx_theme",n)}catch(e){}})})();</script>
-<script>(function(){var rc=document.getElementById("roleChip");if(rc)rc.addEventListener("click",function(){openRolePick(false)});var gt=document.getElementById("guideTabs");if(gt)gt.addEventListener("click",function(e){var b=e.target.closest("button[data-r]");if(b)setGuide(b.dataset.r)});var g=document.getElementById("guide");if(!g)return;try{if(localStorage.getItem("mx_guide_hide")==="1")g.classList.add("hidden")}catch(e){}
+<script>(function(){var rc=document.getElementById("roleChip");var gt=document.getElementById("guideTabs");if(gt)gt.addEventListener("click",function(e){var b=e.target.closest("button[data-r]");if(b)setGuide(b.dataset.r)});var g=document.getElementById("guide");if(!g)return;try{if(localStorage.getItem("mx_guide_hide")==="1")g.classList.add("hidden")}catch(e){}
 document.getElementById("guideHide").addEventListener("click",function(){g.classList.add("hidden");try{localStorage.setItem("mx_guide_hide","1")}catch(e){}});})();</script>
 </body>
 </html>

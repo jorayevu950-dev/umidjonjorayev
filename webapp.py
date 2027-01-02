@@ -447,6 +447,8 @@ def handle_api(method, path, query, headers, body_bytes, ip):
             r = str(b.get("role") or "")
             if is_admin:
                 return 200, {"role": None, "is_admin": True}
+            if _roles.get(tg):
+                raise ApiError(403, "Rolni faqat botda o'zgartirish mumkin")
             if not _roles.set_role(tg, r):
                 raise ApiError(400, "Noto'g'ri rol")
             return 200, {"role": r}
