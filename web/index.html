@@ -1455,7 +1455,7 @@ function applyRoleUI(){
 }
 function openRolePick(force){
   var box = $("roleBox");
-  box.innerHTML = '<div class="mh"><h3>Siz kimsiz?</h3>' + (force ? "" : '<button type="button" class="x" id="roleClose" aria-label="Yopish"><svg viewBox="0 0 24 24">' + ICONS.close + '</svg></button>') + '</div><p class="about">Sizga mos xizmatlarni ko\'rsatamiz. Keyin bot va saytdan o\'zgartirishingiz mumkin.</p><div class="rpick">'
+  box.innerHTML = '<div class="mh"><h3>Siz kimsiz?</h3>' + (force ? "" : '<button type="button" class="x" id="roleClose" aria-label="Yopish"><svg viewBox="0 0 24 24">' + ICONS.close + '</svg></button>') + '</div><p class="about">Sizga mos xizmatlarni ko\'rsatamiz. Rol bot bilan bitta: qaysi birida o\'zgartirsangiz, ikkalasida ham o\'zgaradi.</p><div class="rpick">'
     + '<button type="button" data-r="talaba"><i>🎓</i><div><b>Talaba</b><span>Mustaqil ish, referat, prezentatsiya, kurs ishi</span></div></button>'
     + '<button type="button" data-r="maktab"><i>🎒</i><div><b>Maktab o\'quvchisi</b><span>Testlar, insho, uy vazifasi, DTM</span></div></button>'
     + '<button type="button" data-r="oqituvchi"><i>👩‍🏫</i><div><b>O\'qituvchi</b><span>Dars ishlanmasi, reja, nazorat ishi, testlar</span></div></button></div>';
@@ -1475,6 +1475,10 @@ async function loadRole(isAdmin){
   applyRoleUI();
   if(!IS_ADM && !ROLE) openRolePick(true);
 }
+document.addEventListener("visibilitychange", function(){
+  if(document.hidden || !session || IS_ADM) return;
+  api("/role").then(function(d){ var r = d.role || ""; if(r && r !== ROLE){ ROLE = r; applyRoleUI(); toast("Rol botdagi bilan bir xil: " + RLBL[r]); } }).catch(function(){});
+});
 function renderServices(){
   var el = $("svcRoot"); if(!el) return;
   var by = {maktab: [], oqituvchi: [], qoshimcha: [], other: [], sayt: []};
