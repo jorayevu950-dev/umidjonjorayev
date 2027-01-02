@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MaximusX — xavfsizlik</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+body{margin:0;font:17px/1.5 system-ui,Segoe UI,Arial;background:var(--tg-theme-bg-color,#f4f6ff);color:var(--tg-theme-text-color,#0f1530);display:grid;place-items:center;min-height:100vh;text-align:center;padding:24px}
+.c{max-width:340px}.i{font-size:64px}.m{margin:10px 0 20px;font-weight:700}.s{opacity:.7;font-size:14px}
+button{border:0;border-radius:999px;padding:14px 28px;font:inherit;font-weight:800;background:#2347d9;color:#fff;cursor:pointer}
+</style></head><body><div class="c"><div class="i" id="ic">🔐</div><div class="m" id="msg">Tekshirilmoqda...</div><div class="s" id="sub"></div><button id="go" style="display:none">Qayta urinish</button></div>
+<script>
+(function(){
+  var tw = window.Telegram && Telegram.WebApp, mode = (new URLSearchParams(location.search).get("mode") || "unlock");
+  var $ = function(i){ return document.getElementById(i); };
+  function say(ic, m, s){ $("ic").textContent = ic; $("msg").textContent = m; $("sub").textContent = s || ""; }
+  function done(ok){ if(ok) setTimeout(function(){ try{ tw.close(); }catch(e){} }, 1400); else $("go").style.display = ""; }
+  function post(path, body){
+    return fetch("/api/lock/" + path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})
+      .then(function(r){ return r.json().then(function(d){ if(!r.ok) throw new Error(d.error || "xato"); return d; }); });
+  }
+  function run(){
+    $("go").style.display = "none";
+    if(!tw || !tw.initData){ say("⚠️", "Bu sahifa faqat Telegram ichida ochiladi."); return; }
+    tw.ready(); tw.expand();
+    var bm = tw.BiometricManager;
+    if(!bm){ say("⚠️", "Telegram'ni yangilang.", "Biometrik qulf uchun yangi versiya kerak."); return; }
+    bm.init(function(){
+      if(!bm.isBiometricAvailable){ say("⚠️", "Bu qurilmada biometrik yo'q.", "Kod parol bilan ishlating."); return; }
+      var reason = mode === "setup" ? "MaximusX botini biometrik qulf bilan himoyalash" : "MaximusX botini ochish";
+      bm.requestAccess({reason: reason}, function(granted){
+        if(!granted){ say("🚫", "Ruxsat berilmadi.", "Telegram sozlamalarida MaximusX uchun biometrikni yoqing."); done(false); return; }
+        if(mode === "setup"){
+          post("bio-setup", {initData: tw.initData}).then(function(d){
+            bm.updateBiometricToken(d.secret, function(ok){
+              if(ok){ say("✅", "Biometrik qulf yoqildi.", "Endi bot qulflansa, barmoq izi / Face ID bilan ochasiz."); done(true); }
+              else { say("⚠️", "Saqlab bo'lmadi.", "Qayta urinib ko'ring."); done(false); }
+            });
+          }).catch(function(e){ say("⚠️", e.message, "Avval botda kod parolni yoqing."); done(false); });
+        } else {
+          bm.authenticate({reason: reason}, function(ok, token){
+            if(!ok || !token){ say("🚫", "Tasdiqlanmadi.", "Qayta urinib ko'ring yoki kodni chatga yozing."); done(false); return; }
+            post("bio-unlock", {initData: tw.initData, token: token}).then(function(){
+              say("🔓", "Ochildi!", "Chatga qaytishingiz mumkin."); done(true);
+            }).catch(function(e){ say("🚫", e.message, "Kodni chatga yozing."); done(false); });
+          });
+        }
+      });
+    });
+  }
+  $("go").addEventListener("click", run); run();
+})();
+</script></body></html>

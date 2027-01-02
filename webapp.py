@@ -78,7 +78,7 @@ SECURITY = {
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     "Content-Security-Policy": (
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; "
         "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"),
@@ -89,6 +89,7 @@ SECURITY = {
 _IMG = {"Cache-Control": "public, max-age=86400"}
 STATIC = {
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json", {"Cache-Control": "no-cache"}),
+    "/lock.html": ("lock.html", "text/html; charset=utf-8", {"Cache-Control": "no-cache"}),
     "/click_qr.png": ("click_qr.png", "image/png", {"Cache-Control": "public, max-age=3600"}),
     "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8", {"Cache-Control": "no-cache"}),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8", {"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"}),
@@ -324,6 +325,40 @@ def handle_api(method, path, query, headers, body_bytes, ip):
                 if "Supabase 409" not in str(exc):
                     raise
         raise ApiError(500, "Kod yaratilmadi")
+
+    # ---- Bot qulfi: biometrik (Mini App initData imzosi bilan)
+    if path in ("/lock/bio-setup", "/lock/bio-unlock") and method == "POST":
+        b = jbody(limit=4000)
+        init = str(b.get("initData") or "")
+        if not init or not CFG.get("bot_token"):
+            raise ApiError(400, "Noto'g'ri so'rov")
+        pairs = dict(urllib.parse.parse_qsl(init, keep_blank_values=True))
+        got = pairs.pop("hash", "")
+        check = "\n".join("%s=%s" % (k, pairs[k]) for k in sorted(pairs))
+        skey = hmac.new(b"WebAppData", CFG["bot_token"].encode(), hashlib.sha256).digest()
+        if not got or not safe_eq(hmac.new(skey, check.encode(), hashlib.sha256).hexdigest(), got):
+            raise ApiError(403, "Telegram imzosi noto'g'ri")
+        try:
+            if time.time() - int(pairs.get("auth_date", "0")) > 3600:
+                raise ApiError(403, "Seans eskirgan, tugmani qayta bosing")
+            luid = int(json.loads(pairs.get("user", "{}")).get("id"))
+        except (ValueError, TypeError):
+            raise ApiError(400, "Noto'g'ri so'rov")
+        import kodparol
+        if path == "/lock/bio-setup":
+            sec = kodparol.bio_new_secret(luid)
+            if not sec:
+                raise ApiError(400, "Avval botda kod parolni yoqing")
+            return 200, {"secret": sec}
+        if kodparol.blocked_left(luid):
+            raise ApiError(429, "Bloklangan. Birozdan keyin urinib ko'ring.")
+        if not kodparol.bio_unlock(luid, b.get("token")):
+            raise ApiError(403, "Biometrik tasdiq mos kelmadi. Kodni chatga yozing.")
+        try:
+            _tg_api("sendMessage", {"chat_id": luid, "text": "🔓 Ochildi. Davom etishingiz mumkin. Asosiy menyu uchun /start bosing."})
+        except Exception:  # noqa: BLE001
+            pass
+        return 200, {"ok": True}
 
     # ---- Telegram Mini App ichidan avtomatik kirish (initData imzosi tekshiriladi)
     if path == "/auth/webapp" and method == "POST":

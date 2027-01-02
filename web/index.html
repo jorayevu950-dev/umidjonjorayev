@@ -389,6 +389,13 @@ section[id]{scroll-margin-top:84px}
 .revlist{display:grid;gap:10px}.rev{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:14px 16px}
 .rev .st{color:#f5a400;letter-spacing:2px;font-size:16px}.rev b{margin-right:8px}.rev p{margin:6px 0 0}.rev .dx{float:right;border:0;background:none;color:#d33;cursor:pointer;font-size:13px}
 .stars{display:flex;gap:4px;margin-top:8px}.stars button{border:0;background:none;font-size:32px;color:#c9cfe6;cursor:pointer;padding:0 2px}.stars button.on{color:#f5a400}
+
+.lockscr{position:fixed;inset:0;z-index:100000;background:linear-gradient(135deg,#1b2f8f,#3b4fe0 55%,#00b8e6);display:grid;place-items:center;padding:20px}
+.lockscr.hidden{display:none}
+.lockbox{background:var(--card);color:var(--ink);border-radius:24px;padding:26px 22px;width:100%;max-width:360px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.lk-i{font-size:46px}.lockbox h2{margin:6px 0}.lockbox input{width:100%;box-sizing:border-box;margin-top:12px;padding:14px;border:2px solid var(--line);border-radius:14px;font-size:24px;letter-spacing:8px;text-align:center;background:var(--card);color:var(--ink)}
+.lk-f{margin-top:14px;border:0;background:none;color:var(--muted);text-decoration:underline;cursor:pointer;font:inherit;font-size:13px}
+.lkrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 </style>
 </head>
 <body>
@@ -414,6 +421,7 @@ section[id]{scroll-margin-top:84px}
         <button type="button" class="it" id="amTop" data-go="topup"><span class="ico2"><svg viewBox="0 0 24 24"><path d="M4.5 7.5V6.2A2.2 2.2 0 0 1 6.7 4h9.6v3.5"/><rect x="3.5" y="7.5" width="17" height="12.5" rx="2.6"/><path d="M20.5 12.2h-3.6a2 2 0 0 0 0 4h3.6"/><circle class="a" cx="17.2" cy="14.2" r="1"/></svg></span>Hisobni to'ldirish</button>
         <button type="button" class="it hidden" id="amAdmin" data-go="admin"><span class="ico2"><svg viewBox="0 0 24 24"><path d="M12 3.2l7 2.6v5.5c0 4.3-2.9 7.6-7 9.5-4.1-1.9-7-5.2-7-9.5V5.8z"/><path d="M8.8 12l2.2 2.2 4.2-4.4"/></svg></span>Admin panel va analitika</button>
         <a class="it" href="https://t.me/Maximus_Xbot" target="_blank" rel="noopener" style="text-decoration:none"><span class="ico2"><svg viewBox="0 0 24 24"><rect x="4" y="7.5" width="16" height="12" rx="3.2"/><path d="M12 7.5V4.4"/><circle cx="12" cy="3.6" r="1.2"/><path d="M9 12.6v1.6M15 12.6v1.6"/><path d="M9.4 16.8h5.2"/><circle class="a" cx="4" cy="13.5" r=".01"/></svg></span>Telegram bot</a>
+        <button type="button" class="it" id="amLock"><span class="ico2"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg></span>Qulf (kod / biometrik)</button>
         <button type="button" class="it out" id="logoutBtn"><span class="ico2"><svg viewBox="0 0 24 24"><path d="M10 4.5H6.8A1.8 1.8 0 0 0 5 6.3v11.4a1.8 1.8 0 0 0 1.8 1.8H10"/><path d="M14 8l4 4-4 4M18 12H9.5"/></svg></span>Chiqish</button>
       </div>
     </div>
@@ -821,6 +829,14 @@ section[id]{scroll-margin-top:84px}
   <a class="btn" style="font-size:17px;padding:15px 32px" href="https://t.me/Maximus_Xbot" target="_blank" rel="noopener">@Maximus_Xbot — botni ochish</a>
 </section>
 </main>
+<div id="lockScr" class="lockscr hidden" role="dialog" aria-modal="true"><div class="lockbox">
+  <div class="lk-i">🔐</div><h2>MaximusX qulflangan</h2><p class="muted" id="lkMsg">Davom etish uchun kodni kiriting</p>
+  <input id="lkPin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="• • • •">
+  <button class="btn" type="button" id="lkGo" style="width:100%;margin-top:10px">Ochish</button>
+  <button class="btn ghost" type="button" id="lkBio" style="width:100%;margin-top:8px">👆 Barmoq izi / Face ID</button>
+  <button type="button" id="lkForgot" class="lk-f">Kodni unutdim (hisobdan chiqish)</button>
+</div></div>
+<div class="mback" id="lockBack"><div class="modal" id="lockBox" role="dialog" aria-modal="true" style="max-width:440px"></div></div>
 <div class="mback" id="roleBack"><div class="modal" id="roleBox" role="dialog" aria-modal="true" style="max-width:460px"></div></div>
 <div class="mback" id="xzBack"><div class="modal" id="xzBox" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" role="status"></div>
@@ -1463,6 +1479,88 @@ function sCard(attr, icon, title, text, price, tag, cls){
   return '<button type="button" class="scard ' + (cls || "") + '" ' + attr + '><div class="top">' + ico(icon) + (tag ? '<span class="tag">' + tag + '</span>' : '') + '</div><h4>' + esc(title) + '</h4><p>' + esc(text) + '</p><div class="foot"><span class="pr">' + esc(price || "") + '</span>' + (cls === "bot" ? '<span class="go2">Botda <svg viewBox="0 0 24 24">' + ICONS.arrow + '</svg></span>' : goArrow()) + '</div></button>';
 }
 function grp(t, s, cards){ return cards.length ? '<div class="group-h"><h3>' + esc(t) + '</h3><span>' + esc(s || "") + '</span></div><div class="sgrid">' + cards.join("") + '</div>' : ""; }
+
+/* ---- Ixtiyoriy qulf: kod parol + biometrik (faqat shu qurilmada) ---- */
+var LK = (function(){
+  var KEY = "mx_lock", IDLE = 5 * 60 * 1000, fails = 0, until = 0, unlockedAt = 0, hiddenAt = 0;
+  function cfg(){ try{ return JSON.parse(localStorage.getItem(KEY) || "null"); }catch(e){ return null; } }
+  function b2h(buf){ return [].map.call(new Uint8Array(buf), function(x){ return ("0" + x.toString(16)).slice(-2); }).join(""); }
+  function h2b(h){ var a = new Uint8Array(h.length / 2); for(var i = 0; i < a.length; i++) a[i] = parseInt(h.substr(i * 2, 2), 16); return a; }
+  async function hash(pin, saltHex){
+    var k = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
+    return b2h(await crypto.subtle.deriveBits({name: "PBKDF2", salt: h2b(saltHex), iterations: 150000, hash: "SHA-256"}, k, 256));
+  }
+  function show(){ var c = cfg(); if(!c) return; $("lockScr").classList.remove("hidden"); $("lkBio").classList.toggle("hidden", !c.cred); $("lkPin").value = ""; document.body.style.overflow = "hidden"; setTimeout(function(){ $("lkPin").focus(); }, 100); if(c.cred) bio(true); }
+  function open(){ $("lockScr").classList.add("hidden"); document.body.style.overflow = ""; unlockedAt = Date.now(); fails = 0; }
+  async function tryPin(){
+    var c = cfg(); if(!c) return open();
+    if(Date.now() < until){ $("lkMsg").textContent = "Ko'p xato. " + Math.ceil((until - Date.now()) / 1000) + " soniyadan keyin urining."; return; }
+    var pin = $("lkPin").value;
+    if(await hash(pin, c.salt) === c.hash){ open(); return; }
+    fails++; $("lkPin").value = "";
+    if(fails >= 5){ until = Date.now() + 60000; fails = 0; $("lkMsg").textContent = "Ko'p xato. 1 daqiqa kuting."; }
+    else $("lkMsg").textContent = "Kod noto'g'ri (" + fails + "/5)";
+  }
+  async function bio(silent){
+    var c = cfg(); if(!c || !c.cred || !navigator.credentials) return;
+    try{
+      var r = await navigator.credentials.get({publicKey: {challenge: crypto.getRandomValues(new Uint8Array(32)), timeout: 60000, userVerification: "required",
+        allowCredentials: [{type: "public-key", id: h2b(c.cred)}]}});
+      if(r) open();
+    }catch(e){ if(!silent) $("lkMsg").textContent = "Biometrik tasdiq bo'lmadi. Kodni kiriting."; }
+  }
+  async function enableBio(){
+    var c = cfg(); if(!c) return false;
+    if(!window.PublicKeyCredential || !navigator.credentials){ toast("Bu brauzerda biometrik qo'llab-quvvatlanmaydi"); return false; }
+    try{
+      var ok = PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+      if(!ok){ toast("Bu qurilmada barmoq izi / Face ID yo'q"); return false; }
+      var cr = await navigator.credentials.create({publicKey: {challenge: crypto.getRandomValues(new Uint8Array(32)), rp: {name: "MaximusX"},
+        user: {id: crypto.getRandomValues(new Uint8Array(16)), name: "maximusx", displayName: "MaximusX"},
+        pubKeyCredParams: [{type: "public-key", alg: -7}, {type: "public-key", alg: -257}],
+        authenticatorSelection: {authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged"}, timeout: 60000}});
+      c.cred = b2h(cr.rawId); localStorage.setItem(KEY, JSON.stringify(c)); return true;
+    }catch(e){ toast("Biometrik yoqilmadi"); return false; }
+  }
+  function panel(){
+    var c = cfg(), box = $("lockBox");
+    box.innerHTML = '<div class="mh"><h3>🔐 Qulf</h3><button type="button" class="x" id="lkClose" aria-label="Yopish"><svg viewBox="0 0 24 24">' + ICONS.close + '</svg></button></div>'
+      + '<p class="about">Ixtiyoriy. Yoqsangiz, sayt shu qurilmada kod yoki barmoq izi bilan ochiladi. Boshqa odam telefoningizni olsa ham hisobingizni ko\'ra olmaydi.</p>'
+      + (c ? '<p><b>Holat:</b> yoqilgan' + (c.cred ? ' · biometrik ham' : '') + '</p><div class="lkrow"><button class="btn" id="lkNow" type="button">🔒 Hozir qulflash</button>'
+        + (c.cred ? '' : '<button class="btn ghost" id="lkEnBio" type="button">👆 Biometrikni yoqish</button>') + '<button class="btn ghost" id="lkOff" type="button">🗑 O\'chirish</button></div>'
+        : '<label class="f">Yangi kod (4–8 raqam)<input id="lkN1" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label><label class="f">Kodni takrorlang<input id="lkN2" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label><button class="btn" id="lkSet" type="button" style="width:100%">Yoqish</button><p class="msg" id="lkErr"></p>')
+      + '<p class="muted" style="font-size:12px;margin-top:12px">Eslatma: bu qulf faqat shu brauzer/qurilma uchun. Kod serverga yuborilmaydi. Botning qulfi alohida: botda «🔐 Kod parol».</p>';
+    $("lockBack").classList.add("open"); document.body.style.overflow = "hidden";
+  }
+  function closePanel(){ $("lockBack").classList.remove("open"); document.body.style.overflow = ""; }
+  document.addEventListener("click", async function(e){
+    var t = e.target.closest("button"); if(!t) return;
+    if(t.id === "amLock"){ $("acctMenu").classList.remove("open"); panel(); }
+    else if(t.id === "lkClose") closePanel();
+    else if(t.id === "lkSet"){
+      var a = $("lkN1").value, b = $("lkN2").value;
+      if(!/^\d{4,8}$/.test(a)){ $("lkErr").textContent = "Faqat 4–8 ta raqam."; return; }
+      if(a !== b){ $("lkErr").textContent = "Kodlar mos kelmadi."; return; }
+      var salt = b2h(crypto.getRandomValues(new Uint8Array(16)));
+      localStorage.setItem(KEY, JSON.stringify({salt: salt, hash: await hash(a, salt)})); unlockedAt = Date.now();
+      toast("Qulf yoqildi"); panel();
+    }
+    else if(t.id === "lkEnBio"){ if(await enableBio()){ toast("Biometrik yoqildi"); panel(); } }
+    else if(t.id === "lkOff"){ if(confirm("Qulf o'chirilsinmi?")){ localStorage.removeItem(KEY); toast("Qulf o'chirildi"); panel(); } }
+    else if(t.id === "lkNow"){ closePanel(); show(); }
+    else if(t.id === "lkGo") tryPin();
+    else if(t.id === "lkBio") bio(false);
+    else if(t.id === "lkForgot"){ if(confirm("Kod o'chiriladi va hisobingizdan chiqasiz. Qayta kirish bot orqali. Davom etamizmi?")){ localStorage.removeItem(KEY); try{ localStorage.removeItem("optimus_session"); }catch(x){} location.reload(); } }
+  });
+  $("lkPin").addEventListener("keydown", function(e){ if(e.key === "Enter") tryPin(); });
+  $("lkPin").addEventListener("input", function(){ if(this.value.length >= 4 && this.value.length === (cfg() || {}).len) tryPin(); });
+  document.addEventListener("visibilitychange", function(){
+    if(document.hidden){ hiddenAt = Date.now(); return; }
+    if(cfg() && hiddenAt && Date.now() - hiddenAt > IDLE) show();
+  });
+  if(cfg()) show();
+  return {show: show};
+})();
 
 /* ---- narx kalkulyatori ---- */
 (function calc(){

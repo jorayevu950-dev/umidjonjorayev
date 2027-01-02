@@ -420,7 +420,7 @@ def bottom_menu(role=None):
         [KeyboardButton(xizmat.HUJ_LABEL), KeyboardButton(xizmat.PEREV_LABEL)],
         [KeyboardButton("🧰 Qo'shimcha xizmatlar"), KeyboardButton("🎬 Video qo'llanma")],
         [KeyboardButton("⏰ Eslatma"), KeyboardButton("🌐 Sayt")],
-        [KeyboardButton("✍️ Talab va takliflar")],
+        [KeyboardButton("✍️ Talab va takliflar"), KeyboardButton("🔐 Kod parol")],
     ]
     return ReplyKeyboardMarkup(
         rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="Mavzuni yozing..."
@@ -4843,6 +4843,13 @@ def main():
             myfiles.install(application, {"safe_answer": _safe_answer})
         except Exception:  # noqa: BLE001
             log.exception("Buyurtmalarim bo'limini ulab bo'lmadi")
+
+        try:
+            import kodparol
+            kodparol.install(application, {"admin_id": _admin_id, "site_url": NEW_SITE_URL,
+                                           "labels": set(BOTTOM_LABELS.keys()) | {ADMIN_PANEL_LABEL, "📦 Buyurtmalarim", "⏰ Eslatma"}})
+        except Exception:  # noqa: BLE001
+            log.exception("Kod parol ulanmadi")
 
         try:
             import zaxira
