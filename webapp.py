@@ -419,6 +419,10 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         fn = CFG.get("xz_schema_fn")
         return 200, {"services": fn() if fn else []}
 
+    if path == "/reviews" and method == "GET":
+        import reviews
+        return 200, reviews.summary()
+
     if path == "/themes" and method == "GET":
         return 200, {"themes": theme_list()}
 
@@ -434,6 +438,27 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         if not rows:
             raise ApiError(404, "Foydalanuvchi topilmadi")
         return 200, {"user": public_user(rows[0]), "is_admin": is_admin}
+
+    if path == "/reviews" and method == "POST":
+        import reviews
+        b = jbody(limit=3000)
+        done = sb("optimus_jobs", "GET", "?telegram_id=eq.%d&status=eq.done&select=id&limit=1" % tg)
+        if not done and not is_admin:
+            raise ApiError(403, "Fikr yozish uchun kamida bitta tayyor ishingiz bo'lishi kerak")
+        rows = sb("optimus_users", "GET", "?telegram_id=eq.%d&select=first_name" % tg) or [{}]
+        nm = str(rows[0].get("first_name") or "Mijoz").strip().split(" ")[0]
+        try:
+            reviews.put(tg, nm, b.get("stars") or 5, b.get("text"))
+        except ValueError as e:
+            raise ApiError(400, str(e))
+        return 200, {"ok": True}
+
+    if path == "/reviews/delete" and method == "POST":
+        if not is_admin:
+            raise ApiError(403, "Faqat admin")
+        import reviews
+        reviews.remove(str(jbody(limit=500).get("id") or ""))
+        return 200, {"ok": True}
 
     if path == "/role":
         try:
@@ -887,6 +912,74 @@ def client_ip(headers, peer):
     return ip or "unknown"
 
 
+CORE_SEO = {
+    "prezentatsiya": ("Prezentatsiya buyurtma berish", "Chiroyli dizayndagi tayyor slaydlar (.pptx). Mavzuni yozasiz, bir necha daqiqada tayyor bo'ladi.", 3000,
+                      ["Mavzuni yozing", "Slayd sonini tanlang (10–30)", "Dizayn uslubini tanlang", "Tayyor .pptx faylni yuklab oling"]),
+    "referat": ("Referat buyurtma berish", "Mavzu bo'yicha tuzilgan, rasmlar bilan tayyor referat (.docx).", 0,
+                ["Mavzuni yozing", "Betlar sonini tanlang", "Buyurtma bering", "Tayyor .docx faylni yuklab oling"]),
+    "mustaqil-ish": ("Mustaqil ish tayyorlash", "Reja, kirish, asosiy qism va xulosa bilan mustaqil ta'lim ishi (.docx, PDF).", 3000,
+                     ["Mavzuni yozing", "Betlar sonini tanlang (10–30)", "Buyurtma bering", "Word va PDF faylni yuklab oling"]),
+    "kurs-ishi": ("Kurs ishi va loyiha", "Hisob-kitobli, dasturlash yoki nazariy kurs ishi.", 60000,
+                  ["Kurs ishi turini tanlang", "Mavzuni yozing", "Buyurtma bering", "Tayyor faylni yuklab oling"]),
+    "misol-yechish": ("Misol yechish", "Matematika, fizika, informatika va boshqa fanlardan masala yechimi, bosqichma-bosqich.", 8000,
+                      ["Masala matnini yoki rasmini yuboring", "Fanni tanlang", "Yechimni oling"]),
+    "konspekt": ("Qo'l konspekti", "Daftarga qo'lda yozilgandek chiroyli konspekt (PDF).", 2000,
+                 ["Mavzuni yozing", "Betlar sonini tanlang", "PDF faylni yuklab oling"]),
+}
+
+
+def _seo_services():
+    out = {}
+    for k, v in CORE_SEO.items():
+        out[k] = {"title": v[0], "about": v[1], "price": v[2], "steps": v[3]}
+    fn = CFG.get("xz_schema_fn")
+    try:
+        for s in (fn() if fn else []):
+            if s["key"] in out or s["key"] in ("hujjat_r",):
+                continue
+            out[s["key"]] = {"title": s["title"], "about": s["about"], "price": s.get("from_price") or 0,
+                             "steps": [f["label"] for f in s["fields"] if f.get("label")][:5] + ["Tayyor faylni yuklab oling"]}
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def service_pages():
+    return list(_seo_services().keys())
+
+
+def render_service_page(slug, host_hint):
+    import html as _h
+    sv = _seo_services().get(slug)
+    if not sv:
+        return None
+    base = (CFG["public_url"] or (("https://" + host_hint) if host_hint else "")).rstrip("/")
+    e = _h.escape
+    price = ("%s so'mdan" % "{:,}".format(sv["price"]).replace(",", " ")) if sv["price"] else "Narxi hajmga qarab"
+    title = "%s | MaximusX" % sv["title"]
+    desc = "%s %s. Telegram bot va saytda." % (sv["about"], price)
+    ld = json.dumps({"@context": "https://schema.org", "@type": "Service", "name": sv["title"], "description": sv["about"],
+                     "provider": {"@type": "Organization", "name": "MaximusX", "url": base + "/"},
+                     "areaServed": "UZ", "inLanguage": "uz"}, ensure_ascii=False)
+    steps = "".join("<li>%s</li>" % e(x) for x in sv["steps"])
+    others = "".join('<a href="/x/%s">%s</a>' % (k, e(v["title"])) for k, v in list(_seo_services().items())[:14] if k != slug)
+    return ("<!doctype html><html lang=\"uz\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            "<title>%s</title><meta name=\"description\" content=\"%s\"><link rel=\"canonical\" href=\"%s/x/%s\">"
+            "<meta property=\"og:title\" content=\"%s\"><meta property=\"og:description\" content=\"%s\">"
+            "<meta property=\"og:image\" content=\"%s/icons/icon-512.png\"><link rel=\"icon\" href=\"/icons/icon-192.png\">"
+            "<script type=\"application/ld+json\">%s</script>"
+            "<style>body{font:16px/1.6 system-ui,Segoe UI,Arial;margin:0;background:#f4f6ff;color:#0f1530}main{max-width:720px;margin:0 auto;padding:28px 18px}"
+            "h1{font-size:30px;line-height:1.2}.c{background:#fff;border:1px solid #dfe4f7;border-radius:18px;padding:20px;margin:16px 0}"
+            ".b{display:inline-block;background:linear-gradient(135deg,#2347d9,#6b3cf0);color:#fff;text-decoration:none;font-weight:800;padding:14px 26px;border-radius:999px}"
+            ".o a{display:inline-block;margin:4px 6px 4px 0;padding:6px 12px;border:1px solid #dfe4f7;border-radius:999px;color:#2347d9;text-decoration:none;font-size:14px;background:#fff}"
+            "</style></head><body><main><p><a href=\"/\">&larr; MaximusX</a></p><h1>%s</h1><p>%s</p>"
+            "<div class=\"c\"><b>%s</b><ol>%s</ol></div>"
+            "<p><a class=\"b\" href=\"/\">Saytda buyurtma berish</a> &nbsp; <a href=\"https://t.me/Maximus_Xbot\">yoki Telegram bot</a></p>"
+            "<h2 style=\"font-size:18px;margin-top:28px\">Boshqa xizmatlar</h2><div class=\"o\">%s</div></main></body></html>"
+            % (e(title), e(desc), base, e(slug), e(title), e(desc), base, ld.replace("</", "<\\/"), e(sv["title"]), e(sv["about"]),
+               e(price), steps, others))
+
+
 def render_index(host_hint):
     with open(INDEX_PATH, "rb") as f:
         html = f.read().decode("utf-8")
@@ -1026,10 +1119,19 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/sitemap.xml":
                 host = hdrs.get("x-forwarded-host") or hdrs.get("host") or ""
                 base = (CFG["public_url"] or (("https://" + host) if host else "")).rstrip("/")
+                urls = "".join('<url><loc>%s/x/%s</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>' % (base, k)
+                               for k in service_pages())
                 xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-                       '<url><loc>%s/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url></urlset>' % base)
+                       '<url><loc>%s/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>%s</urlset>' % (base, urls))
                 return self._send(200, xml.encode("utf-8"), "application/xml; charset=utf-8",
                                   extra={"Cache-Control": "public, max-age=3600"})
+            if path.startswith("/x/") and method == "GET":
+                host = hdrs.get("x-forwarded-host") or hdrs.get("host") or ""
+                page = render_service_page(path[3:].strip("/"), host)
+                if page:
+                    return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8",
+                                      extra={"Cache-Control": "public, max-age=3600"})
+                return self._json(404, {"error": "Topilmadi"})
             if not path.startswith("/api/"):
                 return self._json(404, {"error": "Topilmadi"})
             body = b""

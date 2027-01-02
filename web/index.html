@@ -382,6 +382,13 @@ section[id]{scroll-margin-top:84px}
 .gtabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.gtabs button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-weight:700;font-size:13px;cursor:pointer}.gtabs button.on{background:var(--violet);border-color:var(--violet);color:#fff}
 .rpick{display:grid;gap:10px;margin-top:14px}.rpick button{display:flex;align-items:center;gap:14px;text-align:left;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:16px;padding:14px 16px;font:inherit;cursor:pointer}.rpick button:hover{border-color:var(--violet)}
 .rpick b{display:block;font-size:16px}.rpick span{font-size:13px;color:var(--muted)}.rpick i{font-style:normal;font-size:28px}
+
+.calc{padding:18px;border:1px solid var(--line);border-radius:18px;background:var(--card);margin-bottom:18px}
+.calc select{display:block;width:100%;margin-top:6px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font:inherit;background:var(--card);color:var(--ink)}
+.calc .f{display:block;margin-bottom:12px}.calc .pricebar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:var(--soft)}.calc .pricebar b{font-size:20px;color:var(--violet)}
+.revlist{display:grid;gap:10px}.rev{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:14px 16px}
+.rev .st{color:#f5a400;letter-spacing:2px;font-size:16px}.rev b{margin-right:8px}.rev p{margin:6px 0 0}.rev .dx{float:right;border:0;background:none;color:#d33;cursor:pointer;font-size:13px}
+.stars{display:flex;gap:4px;margin-top:8px}.stars button{border:0;background:none;font-size:32px;color:#c9cfe6;cursor:pointer;padding:0 2px}.stars button.on{color:#f5a400}
 </style>
 </head>
 <body>
@@ -728,6 +735,17 @@ section[id]{scroll-margin-top:84px}
 
 <section id="narxlar">
   <h2>Narxlar</h2>
+  <div class="calc card" id="calc">
+    <h3 style="margin:0 0 10px;font-size:19px">🧮 Narx kalkulyatori</h3>
+    <label class="f" style="font-weight:700;font-size:14px">Nimani buyurtma qilasiz?
+      <select id="calcKind"><option value="mustaqil">Mustaqil ish</option><option value="prezentatsiya">Prezentatsiya</option><option value="konspekt">Qo'l konspekti</option><option value="misol">Misol yechish</option><option value="kurs">Kurs ishi</option></select></label>
+    <label class="f" id="calcSizeRow" style="font-weight:700;font-size:14px"><span id="calcSizeLbl">Bet soni</span>: <b id="calcSizeV">15</b>
+      <input type="range" id="calcSize" min="10" max="30" value="15" style="width:100%"></label>
+    <label class="f hidden" id="calcLvlRow" style="font-weight:700;font-size:14px">Qiyinchilik
+      <select id="calcLvl"><option value="8000">Oson</option><option value="12000">O'rta</option><option value="18000">Qiyin</option></select></label>
+    <div class="pricebar"><span>Taxminiy narx</span><b id="calcOut">—</b></div>
+    <p class="muted" id="calcNote" style="margin:8px 0 0"></p>
+  </div>
   <p class="sub">Prezentatsiya va mustaqil ish narxi bet/slayd soniga qarab:</p>
   <div class="pricebox" style="margin-bottom:18px"><table>
     <tr><th>Hajmi</th><th>Narxi</th></tr>
@@ -771,6 +789,20 @@ section[id]{scroll-margin-top:84px}
   </div>
 </section>
 
+<section id="fikrlar">
+  <h2>Mijozlar fikri</h2>
+  <p class="sub" id="revSum">Fikrlar yuklanmoqda...</p>
+  <div id="revList" class="revlist"></div>
+  <div class="card hidden" id="revForm" style="margin-top:14px">
+    <b>Siz ham fikringizni yozing</b>
+    <div class="stars" id="revStars" role="radiogroup" aria-label="Baho">
+      <button type="button" data-s="1">★</button><button type="button" data-s="2">★</button><button type="button" data-s="3">★</button><button type="button" data-s="4">★</button><button type="button" data-s="5">★</button></div>
+    <textarea id="revText" maxlength="300" rows="3" placeholder="Ish sizga yoqdimi? Qisqa yozing (300 belgigacha)" style="width:100%;margin-top:8px;padding:11px 12px;border:2px solid var(--line);border-radius:12px;font:inherit;background:var(--card);color:var(--ink)"></textarea>
+    <button class="btn" type="button" id="revSend" style="margin-top:10px">Yuborish</button> <span class="muted" id="revMsg"></span>
+    <p class="muted" style="margin:8px 0 0;font-size:13px">Fikr yozish uchun kamida bitta tayyor ishingiz bo'lishi kerak.</p>
+  </div>
+</section>
+
 <section>
   <h2>Ko'p so'raladigan savollar</h2>
   <div class="faq"><b>Fayl qanday formatda keladi?</b><span>Referat va yozma ishlar — .docx, prezentatsiya va slaydlar — .pptx formatida.</span></div>
@@ -793,7 +825,7 @@ section[id]{scroll-margin-top:84px}
 <div class="mback" id="xzBack"><div class="modal" id="xzBox" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" role="status"></div>
 
-<footer><div class="wrap f">
+<footer><div class="wrap f" style="flex-wrap:wrap"><span class="seo" style="flex-basis:100%;font-size:13px;line-height:2"><a href="/x/prezentatsiya">Prezentatsiya</a> · <a href="/x/mustaqil-ish">Mustaqil ish</a> · <a href="/x/referat">Referat</a> · <a href="/x/kurs-ishi">Kurs ishi</a> · <a href="/x/misol-yechish">Misol yechish</a> · <a href="/x/konspekt">Qo'l konspekti</a></span>
   <span><b style="color:var(--ink)">MAXIMUSX</b> — Talaba yordamchisi · © 2026</span>
   <span class="soc">Bot: <a href="https://t.me/Maximus_Xbot" target="_blank" rel="noopener"><b>@Maximus_Xbot</b></a><a href="https://t.me/MaximusXkanal" target="_blank" rel="noopener">Kanal</a><a id="igLink" class="hidden" href="#" target="_blank" rel="noopener">Instagram</a></span>
 </div></footer>
@@ -1431,6 +1463,54 @@ function sCard(attr, icon, title, text, price, tag, cls){
   return '<button type="button" class="scard ' + (cls || "") + '" ' + attr + '><div class="top">' + ico(icon) + (tag ? '<span class="tag">' + tag + '</span>' : '') + '</div><h4>' + esc(title) + '</h4><p>' + esc(text) + '</p><div class="foot"><span class="pr">' + esc(price || "") + '</span>' + (cls === "bot" ? '<span class="go2">Botda <svg viewBox="0 0 24 24">' + ICONS.arrow + '</svg></span>' : goArrow()) + '</div></button>';
 }
 function grp(t, s, cards){ return cards.length ? '<div class="group-h"><h3>' + esc(t) + '</h3><span>' + esc(s || "") + '</span></div><div class="sgrid">' + cards.join("") + '</div>' : ""; }
+
+/* ---- narx kalkulyatori ---- */
+(function calc(){
+  var K = $("calcKind"), Z = $("calcSize"); if(!K) return;
+  function upd(){
+    var k = K.value, n = Number(Z.value), out = 0, note = "";
+    var lvl = $("calcLvlRow"), sr = $("calcSizeRow");
+    lvl.classList.toggle("hidden", k !== "misol"); sr.classList.toggle("hidden", k === "misol" || k === "kurs");
+    if(k === "mustaqil" || k === "prezentatsiya"){ Z.min = 10; Z.max = 30; if(n < 10){ Z.value = 10; n = 10; } $("calcSizeLbl").textContent = k === "mustaqil" ? "Bet soni" : "Slayd soni"; out = paidPrice(n); note = "10–11: 3 000, 12–17: 4 000, 18–24: 5 000, 25–30: 6 000 so'm."; }
+    else if(k === "konspekt"){ Z.min = 1; Z.max = 100; $("calcSizeLbl").textContent = "Bet soni"; out = n <= 6 ? 2000 : 2000 + (n - 6) * 300; note = "6 betgacha 2 000 so'm, keyin har bet +300 so'm."; }
+    else if(k === "misol"){ out = Number($("calcLvl").value); note = "Matematika va kimyo uchun. Fizika va boshqa fanlar 8 000 so'm, informatika 10 000 so'mdan."; }
+    else { out = 60000; note = "Kurs ishi 60 000 so'mdan. Aniq narx turiga qarab chiqadi."; }
+    $("calcSizeV").textContent = n; $("calcOut").textContent = fmtMoney(out) + (k === "kurs" ? "dan" : "");
+    $("calcNote").textContent = note;
+  }
+  K.addEventListener("change", upd); Z.addEventListener("input", upd); $("calcLvl").addEventListener("change", upd); upd();
+})();
+
+/* ---- mijozlar fikri ---- */
+var REVSTARS = 5;
+function starsTxt(n){ return "★★★★★".slice(0, n) + "☆☆☆☆☆".slice(0, 5 - n); }
+async function loadReviews(){
+  var list = $("revList"); if(!list) return;
+  try{
+    var d = await api("/reviews");
+    $("revSum").textContent = d.count ? "O'rtacha baho: " + d.avg + " / 5 · " + d.count + " ta fikr" : "Hozircha fikr yo'q. Birinchi bo'lib yozing!";
+    list.innerHTML = (d.items || []).map(function(r){
+      return "<div class='rev'>" + (IS_ADM ? "<button class='dx' data-id='" + esc(r.id) + "'>o'chirish</button>" : "") + "<span class='st'>" + starsTxt(r.stars) + "</span><div><b>" + esc(r.name) + "</b><span class='muted'>" + new Date(r.ts * 1000).toLocaleDateString('uz-UZ') + "</span></div><p>" + esc(r.text) + "</p></div>";
+    }).join("");
+  }catch(e){ $("revSum").textContent = ""; }
+}
+function paintStars(){ [].forEach.call($("revStars").querySelectorAll("button"), function(b){ b.classList.toggle("on", Number(b.dataset.s) <= REVSTARS); }); }
+(function revInit(){
+  if(!$("revStars")) return; paintStars();
+  $("revStars").addEventListener("click", function(e){ var b = e.target.closest("button"); if(b){ REVSTARS = Number(b.dataset.s); paintStars(); } });
+  $("revList").addEventListener("click", async function(e){
+    var b = e.target.closest(".dx"); if(!b || !confirm("Bu fikr o'chirilsinmi?")) return;
+    try{ await api("/reviews/delete", {method: "POST", body: {id: b.dataset.id}}); loadReviews(); }catch(err){ toast(err.message); }
+  });
+  $("revSend").addEventListener("click", async function(){
+    var m = $("revMsg"); m.textContent = "";
+    try{ await api("/reviews", {method: "POST", body: {stars: REVSTARS, text: $("revText").value}}); $("revText").value = ""; toast("Rahmat! Fikringiz saqlandi."); loadReviews(); }
+    catch(err){ m.textContent = err.message; }
+  });
+  loadReviews();
+})();
+function showReviewForm(){ var f = $("revForm"); if(f && session) f.classList.remove("hidden"); loadReviews(); }
+
 var ROLE = "", IS_ADM = false;
 var RLBL = {talaba: "🎓 Talaba", maktab: "🎒 Maktab o'quvchisi", oqituvchi: "👩‍🏫 O'qituvchi"};
 function roleShows(s){
@@ -1452,6 +1532,7 @@ function setGuide(r){
   [].forEach.call($("guideTabs").querySelectorAll("button"), function(b){ b.classList.toggle("on", b.dataset.r === r); });
 }
 function applyRoleUI(){
+  try{ showReviewForm(); }catch(e){}
   var chip = $("roleChip");
   if(IS_ADM){ chip.classList.add("hidden"); $("guideTabs").classList.remove("hidden"); setGuide("talaba"); }
   else if(ROLE){ chip.classList.remove("hidden"); chip.textContent = RLBL[ROLE]; chip.style.cursor = "default"; $("guideTabs").classList.add("hidden"); setGuide(ROLE); }

@@ -416,7 +416,8 @@ def bottom_menu(role=None):
     rows += [
         [KeyboardButton(xizmat.HUJ_LABEL), KeyboardButton(xizmat.PEREV_LABEL)],
         [KeyboardButton("🧰 Qo'shimcha xizmatlar"), KeyboardButton("🎬 Video qo'llanma")],
-        [KeyboardButton("🌐 Sayt"), KeyboardButton("✍️ Talab va takliflar")],
+        [KeyboardButton("⏰ Eslatma"), KeyboardButton("🌐 Sayt")],
+        [KeyboardButton("✍️ Talab va takliflar")],
     ]
     return ReplyKeyboardMarkup(
         rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="Mavzuni yozing..."
@@ -4783,6 +4784,13 @@ def main():
             myfiles.install(application, {"safe_answer": _safe_answer})
         except Exception:  # noqa: BLE001
             log.exception("Buyurtmalarim bo'limini ulab bo'lmadi")
+
+        try:
+            import eslatma
+            eslatma.install(application, {"labels": set(BOTTOM_LABELS.keys()) | {ADMIN_PANEL_LABEL, "📦 Buyurtmalarim"},
+                                          "esc": lambda t: html.escape(str(t), quote=False)})
+        except Exception:  # noqa: BLE001
+            log.exception("Eslatma bo'limini ulab bo'lmadi")
 
     app = (
         ApplicationBuilder().token(config.BOT_TOKEN).concurrent_updates(16)
