@@ -183,6 +183,7 @@ section[id]{scroll-margin-top:84px}
 .acctmenu .it:hover{background:var(--soft)}
 .acctmenu .it .ico2 svg{width:20px;height:20px;color:var(--violet)}
 .acctmenu .it.out{color:#b42318}.acctmenu .it.out .ico2 svg{color:#b42318}
+@media(max-width:430px){.logo>span:last-child{display:none}.thm{width:34px;height:34px}}
 @media(max-width:820px){.acctbtn .nm{display:none}.balpill{padding-left:10px}.logo small{display:none}}
 .dash{padding:22px 0 6px}
 .dashgrid{display:grid;grid-template-columns:1.5fr 1fr;gap:16px}
@@ -194,7 +195,7 @@ section[id]{scroll-margin-top:84px}
 .mini{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
 .mini div{flex:1;min-width:96px;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
 .mini b{display:block;font-size:20px}.mini span{font-size:12px;color:var(--muted)}
-.balcard{background:linear-gradient(135deg,#1b2f8f 0%,#6d28d9 55%,#5b8cff 100%);color:#fff;border-radius:22px;padding:24px;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:18px;min-height:190px}
+.balcard{background:linear-gradient(135deg,#1b2f8f 0%,#3b4fe0 55%,#00b8e6 100%);color:#fff;border-radius:22px;padding:24px;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:18px;min-height:190px}
 .balcard:after{content:"";position:absolute;right:-50px;top:-50px;width:190px;height:190px;border-radius:50%;background:rgba(255,255,255,.09)}
 .balcard small{letter-spacing:1.4px;font-weight:700;font-size:12px;opacity:.85}
 .balcard .sum{font-size:clamp(30px,4.6vw,40px);font-weight:900;line-height:1.1;margin-top:4px}
@@ -367,6 +368,15 @@ section[id]{scroll-margin-top:84px}
 .thm{width:38px;height:38px;border-radius:11px;border:2px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:none}
 .thm svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .thm .sun{display:none}[data-theme=dark] .thm .sun{display:block}[data-theme=dark] .thm .moon{display:none}
+
+.guide{margin:18px 0 0;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;display:grid;grid-template-columns:230px 1fr;gap:20px;align-items:center}
+.guide .gv{position:relative;border-radius:16px;overflow:hidden;background:#000;aspect-ratio:390/800;max-height:420px;margin:0 auto;width:100%}
+.guide video{width:100%;height:100%;display:block;object-fit:cover}
+.guide h3{font-size:20px;margin-bottom:6px}
+.guide p{color:var(--muted);font-size:14.5px;margin-bottom:10px}
+.guide ol{margin:0 0 12px 20px;color:var(--ink);font-size:14.5px;font-weight:600;display:grid;gap:4px}
+.guide .gx{background:none;border:0;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;text-decoration:underline;padding:0}
+@media(max-width:640px){.guide{grid-template-columns:1fr}.guide .gv{max-width:260px}}
 </style>
 </head>
 <body>
@@ -411,6 +421,15 @@ section[id]{scroll-margin-top:84px}
       <div><small>BALANS</small><div class="sum" id="dashBal">—</div></div>
       <p>Hisob botdagi balans bilan bir xil: qayerdan to'ldirsangiz, ikkalasida ko'rinadi.</p>
       <button class="btn" type="button" id="dashTop">Hisobni to'ldirish</button>
+    </div>
+  </div>
+  <div class="guide" id="guide">
+    <div class="gv"><video id="guideVid" controls playsinline preload="none" poster="/guide_poster.jpg" src="/guide.mp4?v=2"></video></div>
+    <div>
+      <h3>🎬 Saytdan qanday foydalaniladi?</h3>
+      <p>1 daqiqalik qisqa video. Ko'rib chiqing, hammasi tushunarli bo'ladi.</p>
+      <ol><li>Balansni to'ldiring</li><li>Xizmatni tanlang</li><li>Mavzuni yozib, buyurtma bering</li><li>Tayyor faylni yuklab oling</li></ol>
+      <button type="button" class="gx" id="guideHide">Videoni yashirish</button>
     </div>
   </div>
 </section>
@@ -2132,5 +2151,7 @@ loadXz();
 })();
 </script>
 <script>(function(){var b=document.getElementById("thmBtn");if(!b)return;b.addEventListener("click",function(){var d=document.documentElement,n=d.getAttribute("data-theme")==="dark"?"light":"dark";d.setAttribute("data-theme",n);try{localStorage.setItem("mx_theme",n)}catch(e){}})})();</script>
+<script>(function(){var g=document.getElementById("guide");if(!g)return;try{if(localStorage.getItem("mx_guide_hide")==="1")g.classList.add("hidden")}catch(e){}
+document.getElementById("guideHide").addEventListener("click",function(){g.classList.add("hidden");try{localStorage.setItem("mx_guide_hide","1")}catch(e){}});})();</script>
 </body>
 </html>

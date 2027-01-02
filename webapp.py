@@ -89,6 +89,8 @@ SECURITY = {
 _IMG = {"Cache-Control": "public, max-age=86400"}
 STATIC = {
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json", {"Cache-Control": "no-cache"}),
+    "/guide.mp4": ("guide.mp4", "video/mp4", {"Cache-Control": "public, max-age=3600", "Accept-Ranges": "bytes"}),
+    "/guide_poster.jpg": ("guide_poster.jpg", "image/jpeg", {"Cache-Control": "public, max-age=3600"}),
     "/click_qr.png": ("click_qr.png", "image/png", {"Cache-Control": "public, max-age=3600"}),
     "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8", {"Cache-Control": "no-cache"}),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8", {"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"}),
@@ -964,7 +966,23 @@ class Handler(BaseHTTPRequestHandler):
             if static:
                 fp = os.path.join(HERE, "web", static[0])
                 with open(fp, "rb") as f:
-                    return self._send(200, f.read(), static[1], extra=static[2])
+                    data = f.read()
+                rng = hdrs.get("range", "")
+                if static[1] == "video/mp4" and rng.startswith("bytes="):
+                    # Video uchun Range (iPhone/Safari talab qiladi)
+                    try:
+                        a, _, b = rng[6:].split(",")[0].partition("-")
+                        start = int(a) if a else max(0, len(data) - int(b))
+                        end = int(b) if (a and b) else len(data) - 1
+                        end = min(end, len(data) - 1)
+                        if start > end:
+                            raise ValueError
+                    except ValueError:
+                        return self._send(416, b"", extra={"Content-Range": "bytes */%d" % len(data)})
+                    ex = dict(static[2])
+                    ex["Content-Range"] = "bytes %d-%d/%d" % (start, end, len(data))
+                    return self._send(206, data[start:end + 1], static[1], extra=ex)
+                return self._send(200, data, static[1], extra=static[2])
             if path == "/api/avatar":
                 q = dict(urllib.parse.parse_qsl(parsed.query))
                 try:
