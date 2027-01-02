@@ -40,8 +40,8 @@ ADMIN_MAX_AGE = 3 * 24 * 3600
 CODE_TTL = 10 * 60
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
-JOB_KINDS = {"referat": (5, 25), "mustaqil": (10, 30), "amaliy": (5, 20),
-             "tezis": (3, 10), "prezentatsiya": (10, 30), "konspekt": (1, 1000),
+JOB_KINDS = {"mustaqil": (10, 30),
+             "prezentatsiya": (10, 30), "konspekt": (1, 1000),
              "misol": (1, 1), "kurs": (1, 1), "test": (5, 40)}
 SINGLE_KINDS = ("misol", "kurs")
 SOLVE_CODES = ("oliymat", "matqar", "nazmex", "fizika", "inform", "other")
@@ -950,8 +950,6 @@ def client_ip(headers, peer):
 CORE_SEO = {
     "prezentatsiya": ("Prezentatsiya buyurtma berish", "Chiroyli dizayndagi tayyor slaydlar (.pptx). Mavzuni yozasiz, bir necha daqiqada tayyor bo'ladi.", 3000,
                       ["Mavzuni yozing", "Slayd sonini tanlang (10–30)", "Dizayn uslubini tanlang", "Tayyor .pptx faylni yuklab oling"]),
-    "referat": ("Referat buyurtma berish", "Mavzu bo'yicha tuzilgan, rasmlar bilan tayyor referat (.docx).", 0,
-                ["Mavzuni yozing", "Betlar sonini tanlang", "Buyurtma bering", "Tayyor .docx faylni yuklab oling"]),
     "mustaqil-ish": ("Mustaqil ish tayyorlash", "Reja, kirish, asosiy qism va xulosa bilan mustaqil ta'lim ishi (.docx, PDF).", 3000,
                      ["Mavzuni yozing", "Betlar sonini tanlang (10–30)", "Buyurtma bering", "Word va PDF faylni yuklab oling"]),
     "kurs-ishi": ("Kurs ishi va loyiha", "Hisob-kitobli, dasturlash yoki nazariy kurs ishi.", 60000,

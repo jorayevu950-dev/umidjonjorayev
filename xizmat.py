@@ -1155,6 +1155,11 @@ def _in_group(s, g):
     return s["group"] == g or g in s.get("also", ())
 
 
+# Olib tashlangan xizmatlar (bot menyusi va saytda ko'rinmaydi)
+HIDDEN_SERVICES = ("referat_m", "amaliy", "tezis")
+for _hk in HIDDEN_SERVICES:
+    SERVICES.pop(_hk, None)
+
 MAKTAB_KEYS = [k for k, s in SERVICES.items() if _in_group(s, "maktab")]
 OTA_KEYS = [k for k, s in SERVICES.items() if _in_group(s, "otaona")]
 OQ_KEYS = [k for k, s in SERVICES.items() if _in_group(s, "oqituvchi")]
@@ -4337,11 +4342,14 @@ def _plain_txt(s):
     return re.sub(r"[ \t]+", " ", s).strip()
 
 
+SITE_HIDDEN = {"amaliy", "tezis", "referat_m"}     # saytda ko'rsatilmaydi va buyurtma qilinmaydi
+
+
 def site_schema():
     out = []
     flow = Flow({})
     for key, s in SERVICES.items():
-        if s.get("botonly"):
+        if s.get("botonly") or key in SITE_HIDDEN:
             continue
         fields = []
         for step in s["steps"]:
@@ -4367,7 +4375,7 @@ def site_schema():
 
 def site_clean(key, raw, file_bytes=None, file_name=""):
     """Sayt formasini tekshiradi. (v, narx) qaytaradi; xato bo'lsa ValueError."""
-    if key not in SERVICES:
+    if key not in SERVICES or key in SITE_HIDDEN:
         raise ValueError("Bunday xizmat yo'q")
     v = {}
     for step in SERVICES[key]["steps"]:
