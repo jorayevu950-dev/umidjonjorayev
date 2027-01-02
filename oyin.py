@@ -105,7 +105,16 @@ def touch(uid):
     return streak, STREAK_PRIZE.get(streak, 0)
 
 
+def is_admin(uid):
+    try:
+        return int(uid) == int(os.environ.get("ADMIN_ID") or 0)
+    except (TypeError, ValueError):
+        return False
+
+
 def done_today(uid, kind):
+    if is_admin(uid):      # admin uchun kunlik cheklov yo'q
+        return False
     with _LOCK, _Conn() as c:
         return c.execute("SELECT COUNT(*) FROM oyin_log WHERE uid=? AND kind=? AND day=?", (int(uid), kind, today())).fetchone()[0] > 0
 
@@ -128,7 +137,7 @@ def credit(uid, amount, reason):
     if amount <= 0:
         return 0
     u = user(uid)
-    if not has_paid(uid):
+    if not is_admin(uid) and not has_paid(uid):
         amount = max(0, min(amount, FREE_CAP - u["bonus_total"]))
     if amount <= 0:
         return 0
@@ -308,7 +317,7 @@ def site_share(uid, to, amount):
         return {"error": "Noto'g'ri ID"}
     with _LOCK, _Conn() as c:
         r = c.execute("SELECT COUNT(*), COALESCE(SUM(amount),0) FROM oyin_log WHERE uid=? AND kind='share' AND day=?", (int(uid), today())).fetchone()
-    if int(r[0]) >= SHARE_MAX_DAY or int(r[1]) + amount > SHARE_MAX_AMOUNT:
+    if not is_admin(uid) and (int(r[0]) >= SHARE_MAX_DAY or int(r[1]) + amount > SHARE_MAX_AMOUNT):
         return {"error": "Bugungi ulashish chegarasi tugadi. Ertaga urinib ko'ring."}
     if not pay.take_balance(uid, amount, "ulash:to:%d" % to):
         return {"error": "Balansingizda mablag' yetarli emas."}
@@ -513,7 +522,7 @@ def install(app, helpers):
                 pass
             pay = _pay()
             n, s = await asyncio.to_thread(_shared_today, uid)
-            if n >= SHARE_MAX_DAY or s + amt > SHARE_MAX_AMOUNT:
+            if not is_admin(uid) and (n >= SHARE_MAX_DAY or s + amt > SHARE_MAX_AMOUNT):
                 await q.message.reply_text("Bugungi ulashish chegarasi tugadi. Ertaga urinib ko'ring.")
             elif to == uid:
                 await q.message.reply_text("O'zingizga pul o'tkazib bo'lmaydi.")
