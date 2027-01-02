@@ -868,8 +868,9 @@ async function loadWorks(){
     try{ var jd = await api("/jobs"); jobs = jd.jobs || []; }catch(e){}
     LASTJOBS = jobs;
     dashStats(jobs);
-    var works = [];
+    var works = [], saved = [];
     try{ var wd = await api("/my-works"); works = wd.works || []; }catch(e){}
+    try{ var fd = await api("/my-files"); saved = (fd.files || []).slice(); }catch(e){}
     var out = "";
     if(jobs.length){
       out += "<h3 style='font-size:17px;margin:6px 0 8px'>Saytdagi buyurtmalarim</h3><input id='jobSearch' class='jsearch' type='search' placeholder='Qidirish: xizmat turi yoki mavzu...' value='" + esc(JOBQ) + "'><div class='tablewrap'><table><tr><th>Tur</th><th>Mavzu</th><th>Hajm</th><th>Holat</th><th>Natija</th></tr>" + jobs.map(function(j){
@@ -888,9 +889,15 @@ async function loadWorks(){
       }).join("") + "</table></div>";
     }
     if(works.length){
-      out += "<h3 style='font-size:17px;margin:18px 0 8px'>Botdagi ishlarim</h3><div class='tablewrap'><table><tr><th>Tur</th><th>Mavzu</th><th>Hajm</th><th>Holat</th><th>Sana</th></tr>" + works.map(function(w){
+      out += "<h3 style='font-size:17px;margin:18px 0 8px'>Botdagi ishlarim</h3><div class='tablewrap'><table><tr><th>Tur</th><th>Mavzu</th><th>Hajm</th><th>Holat</th><th>Sana</th><th>Fayl</th></tr>" + works.map(function(w){
+        var fbtn = "<span class='muted'>—</span>";
+        if(saved.length && w.created_at){
+          var t0 = new Date(w.created_at).getTime() / 1000, bi = -1, bd = 1e12;
+          saved.forEach(function(x, i){ var dd = Math.abs((x.ts || 0) - t0); if(dd < bd){ bd = dd; bi = i; } });
+          if(bi >= 0 && bd <= 10800){ fbtn = "<button type='button' class='go mfdl' data-id='" + esc(saved[bi].id) + "'>Yuklab olish ↓</button>"; saved.splice(bi, 1); }
+        }
         var st = w.status === "done" ? "<span class='pill ok'>Tayyor</span>" : w.status === "paid" ? "<span class='pill ok'>To'langan</span>" : "<span class='pill wait'>Jarayonda</span>";
-        return "<tr><td>" + esc(w.kind || "—") + "</td><td>" + esc(w.topic || "—") + "</td><td>" + esc(w.size || "—") + "</td><td>" + st + "</td><td>" + fmtDate(w.created_at) + "</td></tr>";
+        return "<tr><td>" + esc(w.kind || "—") + "</td><td>" + esc(w.topic || "—") + "</td><td>" + esc(w.size || "—") + "</td><td>" + st + "</td><td>" + fmtDate(w.created_at) + "</td><td>" + fbtn + "</td></tr>";
       }).join("") + "</table></div>";
     }
     if(!out) out = "<p class='muted'>Hali ishlaringiz yo'q. Yuqoridagi formadan buyurtma bering.</p>";

@@ -2828,13 +2828,35 @@ def _my_works_view(uid, user_data):
         return "Siz hali ish yaratmagansiz.", None
     lines = ["<b>So'nggi ishlaringiz:</b>", ""]
     names, btns = [], []
+    saved = []
+    try:
+        import myfiles as _mf
+        if _mf.enabled():
+            saved = [dict(x) for x in (_mf.list_files(uid) or [])]
+    except Exception:  # noqa: BLE001
+        saved = []
+    nb = 0
     for r in rows:
         fn = _row_file(r)
         mark = ""
         if fn and os.path.exists(os.path.join(config.OUT_DIR, fn)) and len(names) < 10:
             names.append(fn)
-            mark = " 📥<b>%d</b>" % len(names)
-            btns.append(InlineKeyboardButton("📥 %d" % len(names), callback_data="mw:%d" % (len(names) - 1)))
+            nb += 1
+            mark = " 📥<b>%d</b>" % nb
+            btns.append(InlineKeyboardButton("📥 %d" % nb, callback_data="mw:%d" % (len(names) - 1)))
+        elif saved and nb < 10:
+            # Serverda fayl o'chgan bo'lsa — doimiy saqlangan nusxadan topamiz (vaqti eng yaqini)
+            try:
+                import datetime as _dt
+                t0 = _dt.datetime.fromisoformat(str(r["created_at"]).replace("Z", "+00:00")).timestamp()
+                best = min(saved, key=lambda x: abs(float(x.get("ts") or 0) - t0))
+                if abs(float(best.get("ts") or 0) - t0) <= 3 * 3600:
+                    saved.remove(best)
+                    nb += 1
+                    mark = " 📥<b>%d</b>" % nb
+                    btns.append(InlineKeyboardButton("📥 %d" % nb, callback_data="mf:g:%s" % best["id"]))
+            except Exception:  # noqa: BLE001
+                pass
         lines.append(f"• {KIND_TITLES.get(r['kind'], r['kind'])} — {r['topic']} <i>({r['created_at'][:10]})</i>{mark}")
     user_data["mw_files"] = names
     kb = []
