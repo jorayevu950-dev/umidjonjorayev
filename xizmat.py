@@ -4360,7 +4360,7 @@ def site_schema():
         except Exception:  # noqa: BLE001
             lo = 0
         out.append({"key": key, "title": s["title"], "about": s["about"], "group": s.get("group", ""),
-                    "fields": fields, "from_price": lo, "wait": s.get("wait") or "1–5 daqiqa",
+                    "also": list(s.get("also") or ()), "fields": fields, "from_price": lo, "wait": s.get("wait") or "1–5 daqiqa",
                     "file": key == "tarjima", "custom": s.get("custom", "")})
     return out
 

@@ -377,6 +377,11 @@ section[id]{scroll-margin-top:84px}
 .guide ol{margin:0 0 12px 20px;color:var(--ink);font-size:14.5px;font-weight:600;display:grid;gap:4px}
 .guide .gx{background:none;border:0;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;text-decoration:underline;padding:0}
 @media(max-width:640px){.guide{grid-template-columns:1fr}.guide .gv{max-width:260px}}
+
+.rchip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:999px;padding:5px 12px;font:inherit;font-weight:700;font-size:13px;cursor:pointer;margin:2px 0 8px}
+.gtabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.gtabs button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-weight:700;font-size:13px;cursor:pointer}.gtabs button.on{background:var(--violet);border-color:var(--violet);color:#fff}
+.rpick{display:grid;gap:10px;margin-top:14px}.rpick button{display:flex;align-items:center;gap:14px;text-align:left;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:16px;padding:14px 16px;font:inherit;cursor:pointer}.rpick button:hover{border-color:var(--violet)}
+.rpick b{display:block;font-size:16px}.rpick span{font-size:13px;color:var(--muted)}.rpick i{font-style:normal;font-size:28px}
 </style>
 </head>
 <body>
@@ -413,6 +418,7 @@ section[id]{scroll-margin-top:84px}
   <div class="dashgrid">
     <div class="hello">
       <h1>Salom, <span id="dashName"></span></h1>
+      <button type="button" class="rchip hidden" id="roleChip"></button>
       <p>MaximusX: bugun nima tayyorlaymiz? Bot va sayt bitta hisobda ishlaydi, balans ikkalasida ham bir xil.</p>
       <div class="row"><a class="btn" href="#xizmatlar">Xizmatlarni ko'rish</a><a class="btn ghost" href="https://t.me/Maximus_Xbot" target="_blank" rel="noopener">Telegram bot</a></div>
       <div class="mini"><div><b id="dsAll">0</b><span>buyurtmalar</span></div><div><b id="dsDone">0</b><span>tayyor</span></div><div><b id="dsWait">0</b><span>jarayonda</span></div></div>
@@ -424,11 +430,12 @@ section[id]{scroll-margin-top:84px}
     </div>
   </div>
   <div class="guide" id="guide">
-    <div class="gv"><video id="guideVid" controls playsinline preload="none" poster="/guide_poster.jpg" src="/guide.mp4?v=2"></video></div>
+    <div class="gv"><video id="guideVid" controls playsinline preload="none" poster="/site_talaba.jpg" src="/site_talaba.mp4?v=1"></video></div>
     <div>
-      <h3>🎬 Saytdan qanday foydalaniladi?</h3>
+      <div class="gtabs hidden" id="guideTabs"><button type="button" data-r="talaba">🎓 Talaba</button><button type="button" data-r="maktab">🎒 Maktab</button><button type="button" data-r="oqituvchi">👩‍🏫 O'qituvchi</button></div>
+      <h3 id="guideH">🎬 Saytdan qanday foydalaniladi?</h3>
       <p>1 daqiqalik qisqa video. Ko'rib chiqing, hammasi tushunarli bo'ladi.</p>
-      <ol><li>Balansni to'ldiring</li><li>Xizmatni tanlang</li><li>Mavzuni yozib, buyurtma bering</li><li>Tayyor faylni yuklab oling</li></ol>
+      <ol id="guideOl"><li>Balansni to'ldiring</li><li>Xizmatni tanlang</li><li>Mavzuni yozib, buyurtma bering</li><li>Tayyor faylni yuklab oling</li></ol>
       <button type="button" class="gx" id="guideHide">Videoni yashirish</button>
     </div>
   </div>
@@ -782,6 +789,7 @@ section[id]{scroll-margin-top:84px}
   <a class="btn" style="font-size:17px;padding:15px 32px" href="https://t.me/Maximus_Xbot" target="_blank" rel="noopener">@Maximus_Xbot — botni ochish</a>
 </section>
 </main>
+<div class="mback" id="roleBack"><div class="modal" id="roleBox" role="dialog" aria-modal="true" style="max-width:460px"></div></div>
 <div class="mback" id="xzBack"><div class="modal" id="xzBox" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" role="status"></div>
 
@@ -1356,6 +1364,7 @@ function showLoggedIn(user, isAdmin){
   $("dash").classList.remove("hidden");
   $("hero").classList.add("hidden");
   applyUser(user, isAdmin);
+  loadRole(isAdmin);
   $("amAdmin").classList.toggle("hidden", !isAdmin);
   $("amTop").classList.toggle("hidden", !!isAdmin);
   if(isAdmin){
@@ -1415,16 +1424,69 @@ function sCard(attr, icon, title, text, price, tag, cls){
   return '<button type="button" class="scard ' + (cls || "") + '" ' + attr + '><div class="top">' + ico(icon) + (tag ? '<span class="tag">' + tag + '</span>' : '') + '</div><h4>' + esc(title) + '</h4><p>' + esc(text) + '</p><div class="foot"><span class="pr">' + esc(price || "") + '</span>' + (cls === "bot" ? '<span class="go2">Botda <svg viewBox="0 0 24 24">' + ICONS.arrow + '</svg></span>' : goArrow()) + '</div></button>';
 }
 function grp(t, s, cards){ return cards.length ? '<div class="group-h"><h3>' + esc(t) + '</h3><span>' + esc(s || "") + '</span></div><div class="sgrid">' + cards.join("") + '</div>' : ""; }
+var ROLE = "", IS_ADM = false;
+var RLBL = {talaba: "🎓 Talaba", maktab: "🎒 Maktab o'quvchisi", oqituvchi: "👩‍🏫 O'qituvchi"};
+function roleShows(s){
+  if(!ROLE || IS_ADM) return true;
+  if(s.group !== "maktab" && s.group !== "oqituvchi") return true;
+  return s.group === ROLE || (s.also || []).indexOf(ROLE) >= 0;
+}
+var GUIDE_TXT = {
+  talaba: ["🎬 Talaba uchun: saytdan qanday foydalaniladi?", ["Balansni to'ldiring", "Xizmatni tanlang", "Mavzuni yozib, buyurtma bering", "Tayyor faylni yuklab oling"]],
+  maktab: ["🎬 Maktab o'quvchisi uchun qo'llanma", ["Balansni to'ldiring", "«Maktab o'quvchilari» xizmatidan tanlang", "Sinf, fan va mavzuni belgilang", "Tayyor faylni yuklab oling"]],
+  oqituvchi: ["🎬 O'qituvchi uchun qo'llanma", ["Balansni to'ldiring", "«O'qituvchilar uchun» xizmatidan tanlang", "Sinf, fan va mavzuni belgilang", "Tayyor faylni yuklab oling"]]
+};
+function setGuide(r){
+  r = GUIDE_TXT[r] ? r : "talaba";
+  var v = $("guideVid"); var src = "/site_" + r + ".mp4?v=1";
+  if(v.getAttribute("src") !== src){ v.pause(); v.setAttribute("poster", "/site_" + r + ".jpg"); v.setAttribute("src", src); v.load(); }
+  $("guideH").textContent = GUIDE_TXT[r][0];
+  $("guideOl").innerHTML = GUIDE_TXT[r][1].map(function(t){ return "<li>" + t + "</li>"; }).join("");
+  [].forEach.call($("guideTabs").querySelectorAll("button"), function(b){ b.classList.toggle("on", b.dataset.r === r); });
+}
+function applyRoleUI(){
+  var chip = $("roleChip");
+  if(IS_ADM){ chip.classList.add("hidden"); $("guideTabs").classList.remove("hidden"); setGuide("talaba"); }
+  else if(ROLE){ chip.classList.remove("hidden"); chip.textContent = RLBL[ROLE] + " · o'zgartirish"; $("guideTabs").classList.add("hidden"); setGuide(ROLE); }
+  var ord = $("buyurtma"), nav = document.querySelector('a.link[href="#buyurtma"]');
+  var hideOrd = !!ROLE && !IS_ADM && ROLE !== "talaba";
+  ord.classList.toggle("hidden", hideOrd); if(nav) nav.classList.toggle("hidden", hideOrd);
+  renderServices();
+}
+function openRolePick(force){
+  var box = $("roleBox");
+  box.innerHTML = '<div class="mh"><h3>Siz kimsiz?</h3>' + (force ? "" : '<button type="button" class="x" id="roleClose" aria-label="Yopish"><svg viewBox="0 0 24 24">' + ICONS.close + '</svg></button>') + '</div><p class="about">Sizga mos xizmatlarni ko\'rsatamiz. Keyin bot va saytdan o\'zgartirishingiz mumkin.</p><div class="rpick">'
+    + '<button type="button" data-r="talaba"><i>🎓</i><div><b>Talaba</b><span>Mustaqil ish, referat, prezentatsiya, kurs ishi</span></div></button>'
+    + '<button type="button" data-r="maktab"><i>🎒</i><div><b>Maktab o\'quvchisi</b><span>Testlar, insho, uy vazifasi, DTM</span></div></button>'
+    + '<button type="button" data-r="oqituvchi"><i>👩‍🏫</i><div><b>O\'qituvchi</b><span>Dars ishlanmasi, reja, nazorat ishi, testlar</span></div></button></div>';
+  $("roleBack").classList.add("open"); document.body.style.overflow = "hidden";
+  box.onclick = async function(ev){
+    var c = ev.target.closest("#roleClose"); if(c){ $("roleBack").classList.remove("open"); document.body.style.overflow = ""; return; }
+    var b = ev.target.closest("[data-r]"); if(!b) return;
+    try{ var d = await api("/role", {method: "POST", body: {role: b.dataset.r}}); ROLE = d.role || b.dataset.r; }
+    catch(e){ toast("Rol saqlanmadi: " + e.message); return; }
+    $("roleBack").classList.remove("open"); document.body.style.overflow = "";
+    applyRoleUI(); toast("Tanlandi: " + RLBL[ROLE]);
+  };
+}
+async function loadRole(isAdmin){
+  IS_ADM = !!isAdmin;
+  try{ var d = await api("/role"); ROLE = d.role || ""; }catch(e){ ROLE = ""; }
+  applyRoleUI();
+  if(!IS_ADM && !ROLE) openRolePick(true);
+}
 function renderServices(){
   var el = $("svcRoot"); if(!el) return;
   var by = {maktab: [], oqituvchi: [], qoshimcha: [], other: [], sayt: []};
   Object.keys(XZ).forEach(function(k){
     var s = XZ[k], g = by[s.group] ? s.group : "other";
+    if(!roleShows(s)) return;
     by[g].push(sCard('data-xz="' + esc(k) + '"', XICON[k] || k, s.title, s.about, s.from_price ? s.from_price.toLocaleString("uz-UZ") + (s.custom ? " so'm" : " so'mdan") : (s.custom ? "Bepul" : ""), ""));
   });
   by.qoshimcha.unshift('<button type="button" class="scard" data-pv="1"><div class="top">' + ico("tarjima") + '<span class="price">Bepul</span></div><h3>Perevodchik</h3><p>Qisqa matnni zumda tarjima qiling: o\'zbek, rus, ingliz tillari. Tez va bepul.</p>' + goArrow() + '</button>');
   var core = CORE.map(function(c){ return sCard('data-core="' + c.kind + '"', c.icon, c.title, c.text, c.price, ""); });
   var bot = BOTONLY.map(function(c){ return sCard('data-bot="1"', c.icon, c.title, c.text, "", "Botda", "bot"); });
+  if(ROLE && !IS_ADM && ROLE !== "talaba") core = [];
   el.innerHTML = grp("Asosiy xizmatlar", "Saytning o'zida buyurtma berasiz", core)
     + grp("Rasmiy hujjatlar", "Obyektivka, rezyume, ariza, tarjimai hol, motivatsion xat va boshqalar: formani to'ldirasiz, Word va PDF olasiz", by.sayt)
     + grp("Maktab o'quvchilari va abituriyentlar", "DTM testlari, insho, asar tahlili, ingliz tili", by.maktab)
@@ -2151,7 +2213,7 @@ loadXz();
 })();
 </script>
 <script>(function(){var b=document.getElementById("thmBtn");if(!b)return;b.addEventListener("click",function(){var d=document.documentElement,n=d.getAttribute("data-theme")==="dark"?"light":"dark";d.setAttribute("data-theme",n);try{localStorage.setItem("mx_theme",n)}catch(e){}})})();</script>
-<script>(function(){var g=document.getElementById("guide");if(!g)return;try{if(localStorage.getItem("mx_guide_hide")==="1")g.classList.add("hidden")}catch(e){}
+<script>(function(){var rc=document.getElementById("roleChip");if(rc)rc.addEventListener("click",function(){openRolePick(false)});var gt=document.getElementById("guideTabs");if(gt)gt.addEventListener("click",function(e){var b=e.target.closest("button[data-r]");if(b)setGuide(b.dataset.r)});var g=document.getElementById("guide");if(!g)return;try{if(localStorage.getItem("mx_guide_hide")==="1")g.classList.add("hidden")}catch(e){}
 document.getElementById("guideHide").addEventListener("click",function(){g.classList.add("hidden");try{localStorage.setItem("mx_guide_hide","1")}catch(e){}});})();</script>
 </body>
 </html>

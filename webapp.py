@@ -89,8 +89,6 @@ SECURITY = {
 _IMG = {"Cache-Control": "public, max-age=86400"}
 STATIC = {
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json", {"Cache-Control": "no-cache"}),
-    "/guide.mp4": ("guide.mp4", "video/mp4", {"Cache-Control": "public, max-age=3600", "Accept-Ranges": "bytes"}),
-    "/guide_poster.jpg": ("guide_poster.jpg", "image/jpeg", {"Cache-Control": "public, max-age=3600"}),
     "/click_qr.png": ("click_qr.png", "image/png", {"Cache-Control": "public, max-age=3600"}),
     "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8", {"Cache-Control": "no-cache"}),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8", {"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"}),
@@ -99,6 +97,11 @@ STATIC = {
     "/icons/maskable-512.png": ("icons/maskable-512.png", "image/png", _IMG),
     "/icons/apple-touch-icon.png": ("icons/apple-touch-icon.png", "image/png", _IMG),
 }
+
+
+for _r in ("talaba", "maktab", "oqituvchi"):
+    STATIC["/site_%s.mp4" % _r] = ("site_%s.mp4" % _r, "video/mp4", {"Cache-Control": "public, max-age=3600", "Accept-Ranges": "bytes"})
+    STATIC["/site_%s.jpg" % _r] = ("site_%s.jpg" % _r, "image/jpeg", {"Cache-Control": "public, max-age=3600"})
 
 
 # Namunalar: web/namuna/ ichidagi rasm va PDF fayllar avtomatik beriladi
@@ -431,6 +434,22 @@ def handle_api(method, path, query, headers, body_bytes, ip):
         if not rows:
             raise ApiError(404, "Foydalanuvchi topilmadi")
         return 200, {"user": public_user(rows[0]), "is_admin": is_admin}
+
+    if path == "/role":
+        try:
+            import roles as _roles
+        except Exception:  # noqa: BLE001
+            raise ApiError(503, "Rollar hozircha ishlamaydi")
+        if method == "GET":
+            return 200, {"role": _roles.get(tg), "is_admin": is_admin, "roles": list(_roles.ROLES.keys())}
+        if method == "POST":
+            b = jbody(limit=2000)
+            r = str(b.get("role") or "")
+            if is_admin:
+                return 200, {"role": None, "is_admin": True}
+            if not _roles.set_role(tg, r):
+                raise ApiError(400, "Noto'g'ri rol")
+            return 200, {"role": r}
 
     if path == "/ref" and method == "GET":
         import referral
