@@ -211,6 +211,7 @@ def install(app, helpers):
         if has_bio(uid):
             kb = [_bio_button("unlock", "👆 Barmoq izi / Face ID bilan ochish")]
             kb = [kb] if kb[0] else []
+        kb.append([InlineKeyboardButton("🆘 Kodni unutdim", callback_data="kp:forgot")])
         await msg.reply_text("🔐 <b>Bot qulflangan.</b>%s\nKod parolni yozing (4–8 raqam). Yozgan kodingiz darhol o'chiriladi."
                              % extra, reply_markup=InlineKeyboardMarkup(kb) if kb else None, parse_mode=ParseMode.HTML)
 
@@ -279,6 +280,8 @@ def install(app, helpers):
                 blocked = register_fail(uid)
                 await msg.reply_text("⛔ Ko'p xato. 15 daqiqaga bloklandi." if blocked else "❌ Kod noto'g'ri. Qayta urinib ko'ring.")
             raise ApplicationHandlerStop
+        if update.callback_query and (update.callback_query.data or "") == "kp:forgot":
+            return                      # «Kodni unutdim» qulfda ham ishlaydi
         if update.callback_query:
             try:
                 await update.callback_query.answer("🔐 Bot qulflangan. Chatga kodni yozing.", show_alert=True)
@@ -328,8 +331,33 @@ def install(app, helpers):
         elif a == "off":
             _WAIT[uid] = ("off", "")
             await q.message.reply_text("O'chirish uchun joriy kodni yozing:")
+        elif a == "forgot":
+            aid = admin_id()
+            u = update.effective_user
+            if aid:
+                try:
+                    await context.bot.send_message(
+                        aid, "🆘 Kod parolni unutgan foydalanuvchi:\n%s (@%s)\nID: %d\n\nKodni o'chirib, botni ochib bersinmi?"
+                        % (u.full_name, u.username or "—", uid),
+                        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Kodni o'chirish", callback_data="kp:reset:%d" % uid)],
+                                                           [InlineKeyboardButton("❌ Rad etish", callback_data="kp:deny:%d" % uid)]]))
+                except Exception:  # noqa: BLE001
+                    log.warning("Adminga so'rov yuborilmadi", exc_info=True)
+            await q.message.reply_text("📨 So'rovingiz adminga yuborildi. Tasdiqlangach botga xabar keladi.")
+        elif a in ("reset", "deny") and uid == admin_id():
+            target = int(q.data.split(":")[2])
+            if a == "reset":
+                disable(target)
+                txt, note = "✅ %d uchun kod parol o'chirildi." % target, "🔓 Admin kod parolingizni o'chirdi. Botdan erkin foydalanishingiz mumkin. Xohlasangiz, «🔐 Kod parol» dan qayta o'rnating."
+            else:
+                txt, note = "❌ Rad etildi.", "Admin so'rovni rad etdi."
+            try:
+                await q.message.edit_text(txt)
+                await context.bot.send_message(target, note)
+            except Exception:  # noqa: BLE001
+                pass
         raise ApplicationHandlerStop
 
-    app.add_handler(TypeHandler(Update, gate), group=-30)
-    app.add_handler(CallbackQueryHandler(on_cb, pattern="^kp:"), group=-4)
-    app.add_handler(MessageHandler(filters.TEXT, on_msg), group=-4)
+    app.add_handler(TypeHandler(Update, gate), group=-40)   # boshqa modullar guruhlari bilan to'qnashmasin
+    app.add_handler(CallbackQueryHandler(on_cb, pattern="^kp:"), group=-29)
+    app.add_handler(MessageHandler(filters.TEXT, on_msg), group=-29)

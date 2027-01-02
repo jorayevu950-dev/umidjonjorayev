@@ -68,7 +68,7 @@ def install(app, helpers):
             except Exception:  # noqa: BLE001
                 log.warning("Kunlik zaxira yuborilmadi", exc_info=True)
 
-    app.add_handler(MessageHandler(filters.TEXT, on_msg), group=-5)
+    app.add_handler(MessageHandler(filters.TEXT, on_msg), group=-27)
     try:
         app.job_queue.run_daily(daily, time=datetime.time(22, 0, tzinfo=datetime.timezone.utc))
     except Exception:  # noqa: BLE001

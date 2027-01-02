@@ -1481,7 +1481,7 @@ var LK = (function(){
     var k = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
     return b2h(await crypto.subtle.deriveBits({name: "PBKDF2", salt: h2b(saltHex), iterations: 150000, hash: "SHA-256"}, k, 256));
   }
-  function show(){ var c = cfg(); if(!c) return; $("lockScr").classList.remove("hidden"); $("lkBio").classList.toggle("hidden", !c.cred); $("lkPin").value = ""; document.body.style.overflow = "hidden"; setTimeout(function(){ $("lkPin").focus(); }, 100); if(c.cred) bio(true); }
+  function show(){ var c = cfg(); if(!c) return; $("lockScr").classList.remove("hidden"); $("lkBio").classList.toggle("hidden", !c.cred); $("lkPin").value = ""; document.body.style.overflow = "hidden"; setTimeout(function(){ $("lkPin").focus(); }, 100); if(c.cred && c.cred !== "tg") bio(true); }
   function open(){ $("lockScr").classList.add("hidden"); document.body.style.overflow = ""; unlockedAt = Date.now(); fails = 0; }
   async function tryPin(){
     var c = cfg(); if(!c) return open();
@@ -1492,26 +1492,46 @@ var LK = (function(){
     if(fails >= 5){ until = Date.now() + 60000; fails = 0; $("lkMsg").textContent = "Ko'p xato. 1 daqiqa kuting."; }
     else $("lkMsg").textContent = "Kod noto'g'ri (" + fails + "/5)";
   }
+  function tgBio(){ var w = window.Telegram && Telegram.WebApp; return (w && w.initData && w.BiometricManager) ? w.BiometricManager : null; }
+  function tgInit(bm){ return new Promise(function(res){ bm.init(function(){ res(); }); }); }
   async function bio(silent){
-    var c = cfg(); if(!c || !c.cred || !navigator.credentials) return;
+    var c = cfg(); if(!c || !c.cred) return;
+    var bm = tgBio();
+    if(c.cred === "tg"){
+      if(!bm){ if(!silent) $("lkMsg").textContent = "Biometrik faqat Telegram ichida ishlaydi. Kodni kiriting."; return; }
+      await tgInit(bm);
+      bm.authenticate({reason: "MaximusX ni ochish"}, function(ok){ if(ok) open(); else if(!silent) $("lkMsg").textContent = "Biometrik tasdiq bo'lmadi. Kodni kiriting."; });
+      return;
+    }
+    if(!navigator.credentials) return;
     try{
       var r = await navigator.credentials.get({publicKey: {challenge: crypto.getRandomValues(new Uint8Array(32)), timeout: 60000, userVerification: "required",
         allowCredentials: [{type: "public-key", id: h2b(c.cred)}]}});
       if(r) open();
-    }catch(e){ if(!silent) $("lkMsg").textContent = "Biometrik tasdiq bo'lmadi. Kodni kiriting."; }
+    }catch(e){ if(!silent) $("lkMsg").textContent = "Biometrik tasdiq bo'lmadi (" + (e.name || "xato") + "). Kodni kiriting."; }
   }
   async function enableBio(){
     var c = cfg(); if(!c) return false;
-    if(!window.PublicKeyCredential || !navigator.credentials){ toast("Bu brauzerda biometrik qo'llab-quvvatlanmaydi"); return false; }
+    var bm = tgBio();
+    if(bm){      // Telegram ichida: Telegram'ning o'z biometrik modulidan foydalanamiz
+      await tgInit(bm);
+      if(!bm.isBiometricAvailable){ toast("Bu qurilmada barmoq izi / Face ID yo'q"); return false; }
+      var granted = await new Promise(function(res){ bm.requestAccess({reason: "MaximusX ni biometrik qulf bilan himoyalash"}, res); });
+      if(!granted){ toast("Ruxsat berilmadi. Telegram sozlamalarida MaximusX uchun biometrikni yoqing"); return false; }
+      var saved = await new Promise(function(res){ bm.updateBiometricToken("mx-" + b2h(crypto.getRandomValues(new Uint8Array(8))), res); });
+      if(!saved){ toast("Biometrik saqlanmadi"); return false; }
+      c.cred = "tg"; localStorage.setItem(KEY, JSON.stringify(c)); return true;
+    }
+    if(!window.PublicKeyCredential || !navigator.credentials){ toast("Bu brauzer biometrikni qo'llamaydi. Safari yoki Chrome'da oching"); return false; }
     try{
       var ok = PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
-      if(!ok){ toast("Bu qurilmada barmoq izi / Face ID yo'q"); return false; }
+      if(!ok){ toast("Bu qurilma/brauzerda barmoq izi yoki Face ID topilmadi. Telefonda ekran qulfi (barmoq izi) yoqilganini tekshiring"); return false; }
       var cr = await navigator.credentials.create({publicKey: {challenge: crypto.getRandomValues(new Uint8Array(32)), rp: {name: "MaximusX"},
         user: {id: crypto.getRandomValues(new Uint8Array(16)), name: "maximusx", displayName: "MaximusX"},
         pubKeyCredParams: [{type: "public-key", alg: -7}, {type: "public-key", alg: -257}],
         authenticatorSelection: {authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged"}, timeout: 60000}});
       c.cred = b2h(cr.rawId); localStorage.setItem(KEY, JSON.stringify(c)); return true;
-    }catch(e){ toast("Biometrik yoqilmadi"); return false; }
+    }catch(e){ toast("Biometrik yoqilmadi (" + (e.name || "xato") + "). Saytni Chrome yoki Safari'da oching"); return false; }
   }
   function panel(){
     var c = cfg(), box = $("lockBox");

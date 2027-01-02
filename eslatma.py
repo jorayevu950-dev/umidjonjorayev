@@ -222,8 +222,8 @@ def install(app, helpers):
                 log.info("Eslatma yuborilmadi: %s", uid)
             mark(eid, col)
 
-    app.add_handler(CallbackQueryHandler(on_cb, pattern="^es:"), group=-4)
-    app.add_handler(MessageHandler(filters.TEXT, on_msg), group=-4)
+    app.add_handler(CallbackQueryHandler(on_cb, pattern="^es:"), group=-28)
+    app.add_handler(MessageHandler(filters.TEXT, on_msg), group=-28)
     try:
         app.job_queue.run_repeating(tick, interval=900, first=60)
     except Exception:  # noqa: BLE001
