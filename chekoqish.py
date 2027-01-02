@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Chekni tizim o'qib, kichik summalarni avtomatik tasdiqlaydi.
-Shartlar: summa so'ralgan summaga teng (yoki bank komissiyasi qadar ko'proq, standart +2%), <= CHEK_AVTO_LIMIT (standart 50 000), qabul qiluvchi karta bizniki,
+Shartlar: summa so'ralgan summaga teng (yoki bank komissiyasi qadar ko'proq, standart +2%), <= CHEK_AVTO_LIMIT (standart 20 000), qabul qiluvchi karta bizniki,
 chek yangi (36 soat ichida), holati muvaffaqiyatli, takrorlanmagan, tahrirlangan ko'rinmaydi.
 Aks holda hech narsa o'zgarmaydi - chek avvalgidek adminga tasdiqlashga qoladi."""
 import asyncio
@@ -18,7 +18,7 @@ import threading
 log = logging.getLogger("chekoqish")
 
 ENABLED = os.environ.get("CHEK_AVTO", "1") != "0"
-LIMIT = int(os.environ.get("CHEK_AVTO_LIMIT", "50000"))
+LIMIT = int(os.environ.get("CHEK_AVTO_LIMIT", "20000"))
 KOM_PCT = float(os.environ.get("CHEK_KOMISSIYA_FOIZ", "2"))   # bank komissiyasi uchun yo'l qo'yiladigan ortiqcha foiz
 QABUL_ISM = os.environ.get("CHEK_QABUL_ISM", "Jo'rayev Umidjon")   # Click QR cheklarida karta ko'rinmaydi: qabul qiluvchi ismi bo'yicha tekshiriladi
 MAX_AGE_H = float(os.environ.get("CHEK_AVTO_SOAT", "36"))

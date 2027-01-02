@@ -23,7 +23,51 @@ def _db():
     return con
 
 
+_DB_OK = {"v": None}
+
+
+def _pg():
+    """Asosiy (doimiy) baza: payments bilan bir xil db.tx. Bo'lmasa None."""
+    if _DB_OK["v"] is False:
+        return None
+    try:
+        import db
+        with db.tx() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS user_roles (uid BIGINT PRIMARY KEY, role TEXT)")
+        _DB_OK["v"] = True
+        return db
+    except Exception:  # noqa: BLE001
+        _DB_OK["v"] = False
+        return None
+
+
+def _migrate(db):
+    """Eski roles.db (sqlite) dagi rollarni bir marta doimiy bazaga ko'chiradi."""
+    if _DB_OK.get("m"):
+        return
+    _DB_OK["m"] = True
+    try:
+        con = _db()
+        rows = con.execute("SELECT uid, role FROM r").fetchall()
+        con.close()
+        with db.tx() as c:
+            for uid, role in rows:
+                c.execute("INSERT INTO user_roles(uid, role) VALUES(?, ?) ON CONFLICT(uid) DO NOTHING", (int(uid), role))
+    except Exception:  # noqa: BLE001
+        log.warning("Eski rollarni ko'chirib bo'lmadi", exc_info=True)
+
+
 def get(uid):
+    d = _pg()
+    if d:
+        try:
+            _migrate(d)
+            with _LOCK, d.tx() as c:
+                row = c.execute("SELECT role FROM user_roles WHERE uid=?", (int(uid),)).fetchone()
+            role = row[0] if row else None
+            return role if role in ROLES else None
+        except Exception:  # noqa: BLE001
+            log.warning("Rol bazadan o'qilmadi", exc_info=True)
     try:
         with _LOCK:
             con = _db()
@@ -40,6 +84,15 @@ def get(uid):
 def set_role(uid, role):
     if role not in ROLES:
         return False
+    d = _pg()
+    if d:
+        try:
+            with _LOCK, d.tx() as c:
+                c.execute("INSERT INTO user_roles(uid, role) VALUES(?, ?) ON CONFLICT(uid) DO UPDATE SET role=excluded.role",
+                          (int(uid), role))
+            return True
+        except Exception:  # noqa: BLE001
+            log.warning("Rol bazaga yozilmadi, sqlite'ga yoziladi", exc_info=True)
     with _LOCK:
         con = _db()
         try:
@@ -51,6 +104,13 @@ def set_role(uid, role):
 
 
 def counts():
+    d = _pg()
+    if d:
+        try:
+            with _LOCK, d.tx() as c:
+                return {row[0]: row[1] for row in c.execute("SELECT role, COUNT(*) FROM user_roles GROUP BY role").fetchall()}
+        except Exception:  # noqa: BLE001
+            pass
     with _LOCK:
         con = _db()
         try:

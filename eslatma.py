@@ -2,7 +2,7 @@
 """⏰ Eslatma: topshiriq muddatini yozasiz, bot 1 kun oldin va o'sha kuni ertalab eslatadi.
 
 Tugmalar bilan ishlaydi: ➕ Yangi eslatma -> nomini yozasiz -> muddatni tugmadan tanlaysiz.
-Saqlash: sqlite (roles.db kabi /app/data ichida).
+Saqlash: asosiy doimiy baza (db.tx, payments bilan bir xil); bo'lmasa mahalliy sqlite.
 """
 import datetime
 import logging
@@ -19,45 +19,61 @@ _LOCK = threading.Lock()
 MAX_PER_USER = 20
 
 
-def _db():
-    d = "/app/data" if os.path.isdir("/app/data") else "."
-    con = sqlite3.connect(os.path.join(d, "eslatma.db"), timeout=10)
-    con.execute("CREATE TABLE IF NOT EXISTS e(id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, title TEXT, "
-                "due TEXT, s1 INTEGER DEFAULT 0, s0 INTEGER DEFAULT 0, ts INTEGER)")
-    return con
+_DBX = {"v": None}
+
+
+class _Conn:
+    """db.tx() (doimiy baza) bo'lsa shuni, bo'lmasa mahalliy sqlite ni ishlatadi."""
+
+    def __enter__(self):
+        if _DBX["v"] is not False:
+            try:
+                import db
+                self._cm = db.tx()
+                c = self._cm.__enter__()
+                c.execute("CREATE TABLE IF NOT EXISTS eslatma (id %s, uid BIGINT, title TEXT, due TEXT, "
+                          "s1 INTEGER DEFAULT 0, s0 INTEGER DEFAULT 0, ts BIGINT)" % db.ID_PK)
+                _DBX["v"] = True
+                self._sq = None
+                return c
+            except Exception:  # noqa: BLE001
+                _DBX["v"] = False
+        d = "/app/data" if os.path.isdir("/app/data") else "."
+        self._cm = None
+        self._sq = sqlite3.connect(os.path.join(d, "eslatma.db"), timeout=10)
+        self._sq.execute("CREATE TABLE IF NOT EXISTS eslatma(id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, title TEXT, "
+                         "due TEXT, s1 INTEGER DEFAULT 0, s0 INTEGER DEFAULT 0, ts INTEGER)")
+        return self._sq
+
+    def __exit__(self, *exc):
+        if self._cm is not None:
+            return self._cm.__exit__(*exc)
+        try:
+            if exc[0] is None:
+                self._sq.commit()
+        finally:
+            self._sq.close()
+        return False
 
 
 def add(uid, title, due):
-    with _LOCK:
-        con = _db()
-        try:
-            n = con.execute("SELECT COUNT(*) FROM e WHERE uid=?", (uid,)).fetchone()[0]
-            if n >= MAX_PER_USER:
-                return None
-            cur = con.execute("INSERT INTO e(uid,title,due,ts) VALUES(?,?,?,?)", (uid, title[:120], due, int(time.time())))
-            con.commit()
-            return cur.lastrowid
-        finally:
-            con.close()
+    with _LOCK, _Conn() as c:
+        n = c.execute("SELECT COUNT(*) FROM eslatma WHERE uid=?", (uid,)).fetchone()[0]
+        if n >= MAX_PER_USER:
+            return None
+        cur = c.execute("INSERT INTO eslatma(uid,title,due,ts) VALUES(?,?,?,?) RETURNING id",
+                        (uid, title[:120], due, int(time.time())))
+        return int(cur.fetchone()[0])
 
 
 def items(uid):
-    with _LOCK:
-        con = _db()
-        try:
-            return con.execute("SELECT id,title,due FROM e WHERE uid=? ORDER BY due", (uid,)).fetchall()
-        finally:
-            con.close()
+    with _LOCK, _Conn() as c:
+        return [tuple(r) for r in c.execute("SELECT id,title,due FROM eslatma WHERE uid=? ORDER BY due", (uid,)).fetchall()]
 
 
 def delete(uid, eid):
-    with _LOCK:
-        con = _db()
-        try:
-            con.execute("DELETE FROM e WHERE uid=? AND id=?", (uid, eid))
-            con.commit()
-        finally:
-            con.close()
+    with _LOCK, _Conn() as c:
+        c.execute("DELETE FROM eslatma WHERE uid=? AND id=?", (uid, eid))
 
 
 def due_now(now=None):
@@ -67,15 +83,10 @@ def due_now(now=None):
     if now.hour < HOUR:
         return out
     today = now.date()
-    with _LOCK:
-        con = _db()
-        try:
-            rows = con.execute("SELECT id,uid,title,due,s1,s0 FROM e").fetchall()
-            old = (today - datetime.timedelta(days=3)).isoformat()
-            con.execute("DELETE FROM e WHERE due < ?", (old,))
-            con.commit()
-        finally:
-            con.close()
+    with _LOCK, _Conn() as c:
+        rows = [tuple(r) for r in c.execute("SELECT id,uid,title,due,s1,s0 FROM eslatma").fetchall()]
+        old = (today - datetime.timedelta(days=3)).isoformat()
+        c.execute("DELETE FROM eslatma WHERE due < ?", (old,))
     for eid, uid, title, due, s1, s0 in rows:
         try:
             d = datetime.date.fromisoformat(due)
@@ -94,13 +105,8 @@ def due_now(now=None):
 def mark(eid, col):
     if col not in ("s1", "s0"):
         return
-    with _LOCK:
-        con = _db()
-        try:
-            con.execute("UPDATE e SET %s=1 WHERE id=?" % col, (eid,))
-            con.commit()
-        finally:
-            con.close()
+    with _LOCK, _Conn() as c:
+        c.execute("UPDATE eslatma SET %s=1 WHERE id=?" % col, (eid,))
 
 
 def _fmt(due):

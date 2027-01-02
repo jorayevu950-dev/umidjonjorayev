@@ -4786,6 +4786,12 @@ def main():
             log.exception("Buyurtmalarim bo'limini ulab bo'lmadi")
 
         try:
+            import zaxira
+            zaxira.install(application, {"admin_id": _admin_id})
+        except Exception:  # noqa: BLE001
+            log.exception("Zaxira nusxa ulanmadi")
+
+        try:
             import eslatma
             eslatma.install(application, {"labels": set(BOTTOM_LABELS.keys()) | {ADMIN_PANEL_LABEL, "📦 Buyurtmalarim"},
                                           "esc": lambda t: html.escape(str(t), quote=False)})
