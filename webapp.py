@@ -928,6 +928,21 @@ CORE_SEO = {
 }
 
 
+SEO_TEXT = {
+    "mustaqil-ish": [
+        ("Mustaqil ish nima?", "Mustaqil ish — talaba fan bo'yicha mavzuni o'zi o'rganib, reja, kirish, asosiy qism, xulosa va adabiyotlar ro'yxati bilan yozadigan ta'lim ishi. MaximusX mavzuni yozishingiz bilan shu tuzilishda tayyor Word (.docx) va PDF fayl beradi."),
+        ("Bet sonini qanday tanlayman?", "10 dan 30 betgacha tanlanadi. 10–11 bet 3 000 so'm, 12–17 bet 4 000 so'm, 18–24 bet 5 000 so'm, 25–30 bet 6 000 so'm."),
+        ("Titul varaq bormi?", "Ha. Universitet, fakultet, kafedra, ism va guruhni bir marta yozasiz — keyingi buyurtmalarda bot o'zi eslab qoladi."),
+        ("Qancha vaqtda tayyor bo'ladi?", "Odatda bir necha daqiqada. Tayyor bo'lgach fayl Telegramga keladi va saytdagi «Mening ishlarim» bo'limida saqlanadi."),
+    ],
+    "prezentatsiya": [
+        ("Qanday dizaynlar bor?", "9 xil professional dizayn uslubi: har birida o'z ranglari, shriftlari va shakllari bor. Buyurtma berayotganda o'zingizga yoqqanini tanlaysiz."),
+        ("Slayd soni va narx?", "10–30 slayd. 10–11 slayd 3 000 so'm, 12–17 slayd 4 000 so'm, 18–24 slayd 5 000 so'm, 25–30 slayd 6 000 so'm."),
+        ("Faylni tahrirlash mumkinmi?", "Ha, fayl .pptx formatida — PowerPoint va Google Slides'da erkin tahrirlanadi."),
+    ],
+}
+
+
 def _seo_services():
     out = {}
     for k, v in CORE_SEO.items():
@@ -962,22 +977,30 @@ def render_service_page(slug, host_hint):
                      "provider": {"@type": "Organization", "name": "MaximusX", "url": base + "/"},
                      "areaServed": "UZ", "inLanguage": "uz"}, ensure_ascii=False)
     steps = "".join("<li>%s</li>" % e(x) for x in sv["steps"])
+    faq = SEO_TEXT.get(slug) or [
+        ("Fayl qanday formatda keladi?", "Tayyor fayl Word (.docx), PDF yoki PowerPoint (.pptx) ko'rinishida Telegramga va saytga keladi."),
+        ("Narxi qancha?", price + ". To'lov kartaga o'tkazma yoki Click orqali, balans bot va saytda bitta."),
+        ("Qancha vaqt ketadi?", "Odatda bir necha daqiqa."),
+    ]
+    faq_html = "".join("<div class='c'><b>%s</b><p style='margin:6px 0 0'>%s</p></div>" % (e(q_), e(a_)) for q_, a_ in faq)
+    ld_faq = json.dumps({"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+        {"@type": "Question", "name": q_, "acceptedAnswer": {"@type": "Answer", "text": a_}} for q_, a_ in faq]}, ensure_ascii=False)
     others = "".join('<a href="/x/%s">%s</a>' % (k, e(v["title"])) for k, v in list(_seo_services().items())[:14] if k != slug)
     return ("<!doctype html><html lang=\"uz\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<title>%s</title><meta name=\"description\" content=\"%s\"><link rel=\"canonical\" href=\"%s/x/%s\">"
             "<meta property=\"og:title\" content=\"%s\"><meta property=\"og:description\" content=\"%s\">"
             "<meta property=\"og:image\" content=\"%s/icons/icon-512.png\"><link rel=\"icon\" href=\"/icons/icon-192.png\">"
-            "<script type=\"application/ld+json\">%s</script>"
+            "<script type=\"application/ld+json\">%s</script><script type=\"application/ld+json\">%s</script>"
             "<style>body{font:16px/1.6 system-ui,Segoe UI,Arial;margin:0;background:#f4f6ff;color:#0f1530}main{max-width:720px;margin:0 auto;padding:28px 18px}"
             "h1{font-size:30px;line-height:1.2}.c{background:#fff;border:1px solid #dfe4f7;border-radius:18px;padding:20px;margin:16px 0}"
             ".b{display:inline-block;background:linear-gradient(135deg,#2347d9,#6b3cf0);color:#fff;text-decoration:none;font-weight:800;padding:14px 26px;border-radius:999px}"
             ".o a{display:inline-block;margin:4px 6px 4px 0;padding:6px 12px;border:1px solid #dfe4f7;border-radius:999px;color:#2347d9;text-decoration:none;font-size:14px;background:#fff}"
             "</style></head><body><main><p><a href=\"/\">&larr; MaximusX</a></p><h1>%s</h1><p>%s</p>"
-            "<div class=\"c\"><b>%s</b><ol>%s</ol></div>"
+            "<div class=\"c\"><b>%s</b><ol>%s</ol></div>%s"
             "<p><a class=\"b\" href=\"/\">Saytda buyurtma berish</a> &nbsp; <a href=\"https://t.me/Maximus_Xbot\">yoki Telegram bot</a></p>"
             "<h2 style=\"font-size:18px;margin-top:28px\">Boshqa xizmatlar</h2><div class=\"o\">%s</div></main></body></html>"
-            % (e(title), e(desc), base, e(slug), e(title), e(desc), base, ld.replace("</", "<\\/"), e(sv["title"]), e(sv["about"]),
-               e(price), steps, others))
+            % (e(title), e(desc), base, e(slug), e(title), e(desc), base, ld.replace("</", "<\\/"), ld_faq.replace("</", "<\\/"), e(sv["title"]), e(sv["about"]),
+               e(price), steps, faq_html, others))
 
 
 def render_index(host_hint):

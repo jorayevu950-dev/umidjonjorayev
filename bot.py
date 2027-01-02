@@ -296,6 +296,9 @@ KIND_TITLES = {
 # Pastdagi doimiy tugmalar (matn -> amal)
 # Pullik xizmatlar 🔵 bilan belgilangan (Telegram tugma rangini o'zgartirib bo'lmaydi,
 # shuning uchun pullik ekanligi 🔵 belgisi bilan ko'rsatiladi).
+BUNDLE_PCT = 20        # mustaqil ish olganga shu mavzuga slayd — chegirma (%)
+BUNDLE_HOURS = 24
+
 BOTTOM_LABELS = {
     "💳 Balans va to'lov": "paymenu",
     "🔵 📊 Prezentatsiya": "prezentatsiya",
@@ -782,8 +785,20 @@ async def choose_kind(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _safe_answer(query)
 
     kind = query.data.split(":", 1)[1]
+    _bundle = kind.endswith(":b")
+    kind = kind.split(":", 1)[0]
     context.user_data.clear()
     context.user_data["kind"] = kind
+    if _bundle and kind == "prezentatsiya":
+        _b = (context.application.bot_data.get("bundle") or {}).get(query.from_user.id)
+        if _b and time.time() - _b[1] < BUNDLE_HOURS * 3600:
+            context.user_data["bundle"] = True
+            context.application.bot_data["bundle"].pop(query.from_user.id, None)   # bir marta ishlaydi
+            try:
+                await query.message.reply_text("🎁 <b>%d%% chegirma</b> qo'llanadi. Mavzuni o'sha-o'sha yozing: <code>%s</code>"
+                                               % (BUNDLE_PCT, html.escape(_b[0])), parse_mode=ParseMode.HTML)
+            except Exception:  # noqa: BLE001
+                pass
 
     if await _ask_work_lang(query.message, kind):
         return WLANG
@@ -1363,7 +1378,7 @@ async def get_pages(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if context.user_data.get("kind") in payments.PAID_KINDS:
         count = len(context.user_data.get("topics") or []) or 1
         await update.message.reply_text("💵 Buyurtma: %d ta ish × %s so‘m = %s so‘m."
-            % (count, _money(payments.price_for(size)), _money(payments.price_for(size) * count)))
+            % (count, _money(_unit_price(context)), _money(_unit_price(context) * count)))
     if context.user_data.get("kind") == "prezentatsiya":
         await _ask_template(update.message, context)
         return TPL
@@ -1533,6 +1548,13 @@ async def _tt_finish(message, context):
     st = context.user_data.pop("tt")
     info = context.user_data.get("info") or {}
     info["titul"] = {"key": st["key"], "fields": st["f"]}
+    try:
+        import profil
+        _u = getattr(getattr(message, "chat", None), "id", 0)
+        if _u:
+            profil.save(_u, st["f"])
+    except Exception:  # noqa: BLE001
+        pass
     if context.user_data.get("kind") == "mustaqil":
         info["no_title"] = True            # botning oddiy titulini qo'shmaymiz — shablon ishlatiladi
     fan = context.user_data.get("fan")
@@ -1565,11 +1587,35 @@ async def tt_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         key = parts[2]
         context.user_data["tt"] = {"key": key, "i": 0, "f": {}}
         try:
+            import profil
+            _prof = profil.load(query.message.chat.id)
+        except Exception:  # noqa: BLE001
+            _prof = {}
+        if _prof:
+            context.user_data["tt"]["saved"] = _prof
+            _lab = {"otm": "Universitet", "city": "Shahar", "fak": "Fakultet", "kaf": "Kafedra", "name": "Talaba",
+                    "group": "Guruh", "teacher": "O'qituvchi"}
+            _txt = "\n".join("• %s: %s" % (_lab[k], html.escape(v)) for k, v in _prof.items() if k in _lab)
+            await query.message.edit_text(
+                "Titul: <b>%s</b> ✅\n\n💾 <b>Oldingi ma'lumotlaringiz saqlangan:</b>\n%s\n\nShular bilan davom etamizmi?"
+                % (html.escape(titul.CATALOG[key][2]), _txt),
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ Shu bilan davom etish", callback_data="tt:use")],
+                                                   [InlineKeyboardButton("✏️ O'zgartirish", callback_data="tt:edit")]]),
+                parse_mode=ParseMode.HTML)
+            return INFO
+        try:
             await query.message.edit_text(
                 "Titul: <b>%s</b> ✅\n<i>Mavzu avtomatik yoziladi. Universitet nomi va shaharni hozir yozasiz, qolganini (fakultet, kafedra, ism, guruh) qalamda to'ldirasiz.</i>"
                 % html.escape(titul.CATALOG[key][2]), parse_mode=ParseMode.HTML)
         except Exception:  # noqa: BLE001
             pass
+        return await _tt_ask_next(query.message, context)
+    if action == "use" and context.user_data.get("tt"):
+        st = context.user_data["tt"]
+        st["f"] = dict(st.get("saved") or {})
+        st["i"] = len(titul.fields_for(st["key"]))
+        return await _tt_ask_next(query.message, context)
+    if action == "edit" and context.user_data.get("tt"):
         return await _tt_ask_next(query.message, context)
     if action == "blank" and context.user_data.get("tt"):
         st = context.user_data["tt"]
@@ -2285,7 +2331,10 @@ def _unit_price(context):
         size = int(context.user_data.get("size") or 10)
     except (TypeError, ValueError):
         size = 10
-    return payments.price_for(size)
+    base = payments.price_for(size)
+    if context.user_data.get("bundle") and context.user_data.get("kind") == "prezentatsiya":
+        return max(1000, int(round(base * (100 - BUNDLE_PCT) / 100.0 / 100.0)) * 100)   # mustaqil ish bilan birga: chegirma
+    return base
 
 
 def _reserve(user, context, count=1):
@@ -3245,6 +3294,16 @@ async def _paid_run(update, context, count, action):
                     asyncio.create_task(rating.prompt(context.bot, update.effective_chat.id, context.user_data.get("kind") or "ish"))
                 except Exception:  # noqa: BLE001
                     pass
+            if delivered > 0 and context.user_data.get("kind") == "mustaqil" and context.user_data.get("topic"):
+                try:
+                    context.application.bot_data.setdefault("bundle", {})[uid] = (str(context.user_data["topic"])[:120], time.time())
+                    await context.bot.send_message(
+                        chat_id=update.effective_chat.id,
+                        text="🎁 <b>Shu mavzuga slayd ham kerakmi?</b>\nMustaqil ish olganlarga prezentatsiya <b>%d%% arzon</b> (%d soat ichida)." % (BUNDLE_PCT, BUNDLE_HOURS),
+                        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("📊 Arzon narxda slayd olish", callback_data="kind:prezentatsiya:b")]]),
+                        parse_mode=ParseMode.HTML)
+                except Exception:  # noqa: BLE001
+                    log.warning("Bundle taklifi yuborilmadi", exc_info=True)
 
 
 async def _generate(update, context, plan, use_images, via_message=None, img_target=None, **kwargs):
